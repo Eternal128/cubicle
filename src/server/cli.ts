@@ -45,6 +45,11 @@ async function claudeVersion(): Promise<string | null> {
   }
 }
 
+function envNumber(name: string): number | undefined {
+  const value = Number(process.env[name]);
+  return process.env[name] && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -80,7 +85,9 @@ async function main() {
     demo,
     port,
     webRoot: existsSync(join(webRoot, "assets")) ? webRoot : null,
-    demoAutoMergeMs: demo ? 25_000 : undefined,
+    // Demo pacing; the browser test speeds these up.
+    demoStepMs: envNumber("CUBICLE_DEMO_STEP_MS"),
+    demoAutoMergeMs: demo ? (envNumber("CUBICLE_DEMO_MERGE_MS") ?? 25_000) : undefined,
   });
 
   const team = app.store.agents().map((a) => a.name).join(", ");

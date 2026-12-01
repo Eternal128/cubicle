@@ -138,6 +138,12 @@ export function People({ state, places, selectedId, onSelect }: { state: TeamSta
 
   // Draw back to front (by y), so people lower on screen stand in front.
   const order = state.agents.filter((a) => drawn[a.id]).sort((a, b) => drawn[a.id]!.y - drawn[b.id]!.y);
+  // People sitting side by side on the sofa: stagger their tags so they don't overlap.
+  const lift = new Map<string, number>();
+  order
+    .filter((a) => drawn[a.id]!.pose === "lounging")
+    .sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x)
+    .forEach((a, i) => lift.set(a.id, (i % 2) * 22));
   return (
     <g className="people">
       {order.map((agent: Agent) => {
@@ -152,7 +158,7 @@ export function People({ state, places, selectedId, onSelect }: { state: TeamSta
         const d = drawn[agent.id]!;
         return (
           <g key={`tag-${agent.id}`} className="tag-layer" onClick={() => onSelect(agent.id)}>
-            <NameTag agent={agent} x={d.x} y={d.y} showActivity={d.pose === "seated" && agent.status !== "off"} />
+            <NameTag agent={agent} x={d.x} y={d.y - (lift.get(agent.id) ?? 0)} showActivity={d.pose === "seated" && agent.status !== "off"} />
           </g>
         );
       })}

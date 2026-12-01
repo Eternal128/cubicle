@@ -1,7 +1,7 @@
 // Agent names and branch names. Pure, shared by server and UI.
 
 /** The lead's name. Workers get names from WORKER_NAMES, in order. */
-export const LEAD_NAME = "Morgan";
+export const LEAD_NAME = "James";
 
 /** Named after computing pioneers. Eight is the most the office has room for. */
 export const WORKER_NAMES = ["Ada", "Linus", "Grace", "Alan", "Barbara", "Dennis", "Margaret", "Ken"] as const;

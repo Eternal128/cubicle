@@ -56,11 +56,11 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         </div>
       </dl>
 
-      {(task || agent.branch) && (
+      {agent.role === "worker" && (
         <div className="drawer-task">
           <p className="muted small">Current task</p>
-          <p className="strong">{task?.title ?? "None"}</p>
-          {agent.branch && <code className="branch">{agent.branch}</code>}
+          <p className="strong">{task?.title ?? "None. Free for the next one."}</p>
+          {task?.branch && <code className="branch">{task.branch}</code>}
         </div>
       )}
 
