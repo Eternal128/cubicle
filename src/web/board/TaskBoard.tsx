@@ -10,7 +10,10 @@ export function TaskBoard({ tasks, agents, onSelectAgent }: { tasks: Task[]; age
     <section className="board" aria-labelledby="board-title">
       <header className="section-head">
         <h2 id="board-title">Task board</h2>
-        <span className="muted">One task, one branch, one pull request</span>
+        <span className="board-actions">
+          <span className="muted">One task, one branch, one pull request</span>
+          {tasks.some((t) => t.status === "review" && t.prUrl) && <CheckPrsButton />}
+        </span>
       </header>
       <div className="columns">
         {TASK_COLUMNS.map((col) => {
@@ -33,6 +36,25 @@ export function TaskBoard({ tasks, agents, onSelectAgent }: { tasks: Task[]; age
         })}
       </div>
     </section>
+  );
+}
+
+/** Merged PRs are noticed every minute; this checks right away. */
+function CheckPrsButton() {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      className="btn small"
+      disabled={busy}
+      title="Ask GitHub now whether any pull request was merged or closed"
+      onClick={async () => {
+        setBusy(true);
+        await api.syncPullRequests();
+        setBusy(false);
+      }}
+    >
+      {busy ? "Checking…" : "Check PRs"}
+    </button>
   );
 }
 
@@ -59,10 +81,10 @@ function TaskCard({ task, agent, onSelectAgent }: { task: Task; agent: Agent | u
         <span className="muted small">{timeAgo(task.updatedAt)}</span>
         {task.prUrl && (
           <a className="link" href={task.prUrl} target="_blank" rel="noreferrer">
-            PR #{prNumber ?? "?"} ↗
+            {prNumber ? `PR #${prNumber} ↗` : "Open PR ↗"}
           </a>
         )}
-        {task.status === "review" && !task.prUrl && (
+        {task.status === "review" && !prNumber && (
           <button
             className="btn small"
             onClick={async () => setError(await api.markDone(task.id))}

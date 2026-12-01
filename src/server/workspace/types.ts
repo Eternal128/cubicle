@@ -13,6 +13,11 @@ export type PullRequestState = "open" | "merged" | "closed";
 export interface PullRequest {
   url: string;
   number: number | null;
+  /**
+   * True when the branch was pushed but the PR couldn't be opened for you
+   * (no signed-in gh): `url` is GitHub's "open a pull request" page.
+   */
+  manual?: boolean;
 }
 
 export interface Workspace {

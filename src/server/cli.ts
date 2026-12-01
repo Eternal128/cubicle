@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // `cubicle`: start the office for the repo you're in, and open it in the browser.
-import { execFile, spawn } from "node:child_process";
+// `cubicle doctor`: check that everything Cubicle needs is installed.
+import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs, promisify } from "node:util";
+import { parseArgs } from "node:util";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { formatChecks, runChecks } from "./doctor.js";
+import { logError, setLogFile } from "./log.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(here, "..", "..", "package.json"), "utf8")) as { version: string };
@@ -15,12 +18,13 @@ const HELP = `cubicle ${pkg.version}
 Run a small team of AI coding agents on your repo, and watch them work.
 
 Usage
-  cubicle [options]
+  cubicle [options]          Start the office for this repo
+  cubicle doctor [--repo p]  Check that everything Cubicle needs is ready
 
 Options
   --repo <path>     The repo to work on (default: the current folder)
   --workers <n>     How many workers, 1-8 (default: 2, or .cubicle/config.json)
-  --port <n>        Port for the office (default: 4747)
+  --port <n>        Port for the office (default: 4747; the next free one if taken)
   --demo            A simulated team on a made-up repo. No API key, no cost.
   --no-open         Don't open the browser
   -v, --version     Print the version
@@ -28,7 +32,8 @@ Options
 
 Config
   .cubicle/config.json in your repo: workers, model, turnBudgetUsd,
-  agentBudgetUsd, workerAllowedTools, baseBranch.`;
+  agentBudgetUsd, workerAllowedTools, baseBranch.
+  Cubicle's own errors are logged to .cubicle/cubicle.log.`;
 
 function openBrowser(url: string) {
   const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
@@ -36,22 +41,21 @@ function openBrowser(url: string) {
   spawn(cmd, args, { stdio: "ignore", detached: true }).on("error", () => undefined).unref();
 }
 
-async function claudeVersion(): Promise<string | null> {
-  try {
-    const { stdout } = await promisify(execFile)("claude", ["--version"]);
-    return stdout.trim();
-  } catch {
-    return null;
-  }
-}
-
 function envNumber(name: string): number | undefined {
   const value = Number(process.env[name]);
   return process.env[name] && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+async function doctor(repoDir: string): Promise<boolean> {
+  console.log(`\n  Cubicle ${pkg.version}: checking ${repoDir}`);
+  const { text, ok } = formatChecks(await runChecks(repoDir));
+  console.log(text);
+  return ok;
+}
+
 async function main() {
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
     options: {
       repo: { type: "string" },
       workers: { type: "string" },
@@ -65,16 +69,24 @@ async function main() {
   if (values.help) return console.log(HELP);
   if (values.version) return console.log(pkg.version);
 
-  const demo = values.demo;
   const repoDir = resolve(values.repo ?? process.cwd());
+  if (positionals[0] === "doctor") {
+    process.exitCode = (await doctor(repoDir)) ? 0 : 1;
+    return;
+  }
+  if (positionals.length > 0) throw new Error(`Unknown command "${positionals[0]}". Try \`cubicle --help\`.`);
+
+  const demo = values.demo;
   const port = Number(values.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port must be a number from 0 to 65535.`);
 
   if (!demo) {
-    const version = await claudeVersion();
-    if (!version) {
-      throw new Error("Claude Code isn't installed (no `claude` on PATH). Install it from https://claude.com/claude-code, or try `cubicle --demo`.");
+    const { ok } = formatChecks(await runChecks(repoDir));
+    if (!ok) {
+      await doctor(repoDir);
+      throw new Error("Cubicle can't start until the ✗ items are fixed. Or try `cubicle --demo`.");
     }
+    setLogFile(join(repoDir, ".cubicle", "cubicle.log"));
   }
 
   const config = loadConfig(demo ? null : repoDir, { workers: values.workers ? Number(values.workers) : undefined });
@@ -91,12 +103,18 @@ async function main() {
   });
 
   const team = app.store.agents().map((a) => a.name).join(", ");
+  const unfinished = app.store.tasksWithStatus("backlog", "assigned", "in_progress").length;
   console.log(`\n  Cubicle ${pkg.version}${demo ? "  (demo: simulated team, no cost)" : ""}`);
   console.log(`  Repo:   ${app.workspace.repoName}${demo ? "" : `  (${app.workspace.root})`}`);
   console.log(`  Team:   ${team}`);
-  console.log(`  Office: ${app.url}\n`);
-  console.log("  Press Ctrl+C to stop.\n");
+  console.log(`  Office: ${app.url}`);
+  if (unfinished > 0) console.log(`\n  ${unfinished} unfinished task(s) from last time. Click "Start team" to pick them back up.`);
+  console.log("\n  Press Ctrl+C to stop.\n");
   if (!values["no-open"]) openBrowser(app.url);
+
+  // A bug in one request or turn should be logged, not take the whole team down.
+  process.on("unhandledRejection", (reason) => logError("unhandled rejection", reason));
+  process.on("uncaughtException", (error) => logError("uncaught exception", error));
 
   let closing = false;
   const shutdown = async () => {

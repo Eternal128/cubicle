@@ -48,6 +48,42 @@ describe("a demo team", () => {
     expect(ws.desks.size).toBe(0);
   });
 
+  it("picks unfinished work back up after a stop", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("Polish the store");
+    await orchestrator.whenIdle(); // Linus is waiting on a question; Ada's work is done
+    const question = store.snapshot().actionItems.find((i) => i.answer === null)!;
+    orchestrator.stop();
+
+    // While stopped, the answer arrives; on start, Linus resumes and finishes.
+    tools.answer(question.id, "Business days");
+    orchestrator.start();
+    await orchestrator.whenIdle();
+    expect(store.tasks().every((t) => t.status === "review")).toBe(true);
+  });
+
+  it("reminds a worker with an unfinished task when the team restarts", async () => {
+    const { store, tools, orchestrator } = app;
+    const task = store.addTask("Add a dark mode toggle", "Header switch.");
+    await tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
+    orchestrator.stop(); // assignment mail can't run while stopped
+    const before = store.snapshot().log.length;
+    orchestrator.start();
+    await orchestrator.whenIdle();
+    expect(store.task(task.id)!.status).toBe("review");
+    expect(store.snapshot().log.slice(before).some((l) => l.agentId === "ada" && l.kind === "system")).toBe(true);
+  });
+
+  it("nudges an agent on request", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.nudge("linus");
+    await orchestrator.whenIdle();
+    expect(store.snapshot().messages.at(-1)).toMatchObject({ from: "human", to: "linus" });
+    expect(store.agent("linus")!.turns).toBe(1);
+  });
+
   it("stops every agent at once", async () => {
     const slow = app;
     slow.orchestrator.start();

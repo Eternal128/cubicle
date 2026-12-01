@@ -29,6 +29,8 @@ export interface TurnRequest {
   cwd: string;
   /** URL of this agent's MCP endpoint. */
   mcpUrl: string;
+  /** Secret for this agent's MCP endpoint, sent as a Bearer token. New every run. */
+  mcpToken: string;
   /** Spend cap for this turn, in USD. */
   budgetUsd: number;
   signal: AbortSignal;

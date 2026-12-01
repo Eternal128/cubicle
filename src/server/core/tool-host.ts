@@ -190,8 +190,13 @@ export class ToolHost {
       throw new ToolError(`Couldn't open the pull request: ${(error as Error).message}`);
     }
 
-    const where = pr ? `PR ${pr.number ? `#${pr.number}` : pr.url}` : `branch ${branch} (no GitHub remote, ready for local review)`;
-    this.moveTask(task, "review", { prUrl: pr?.url ?? null, note: pr ? "Pull request open" : "Ready for review on the branch" });
+    const where = !pr
+      ? `branch ${branch} (no GitHub remote, ready for local review)`
+      : pr.manual
+        ? `branch ${branch} (pushed; gh isn't signed in, so open the PR here: ${pr.url})`
+        : `PR ${pr.number ? `#${pr.number}` : pr.url}`;
+    const note = !pr ? "Ready for review on the branch" : pr.manual ? "Branch pushed; open the PR from the link" : "Pull request open";
+    this.moveTask(task, "review", { prUrl: pr?.url ?? null, note });
     this.store.updateAgent(agent.id, { taskId: null });
     const lead = this.store.lead();
     this.store.addMessage(agent.id, lead.id, `Opened ${where} for "${task.title}".`);
@@ -205,6 +210,16 @@ export class ToolHost {
     const to = toId ? this.agent(toId) : this.store.lead();
     this.store.addMessage("human", to.id, text);
     this.notify(to.id, "human", text);
+  }
+
+  /** The human asks a stuck or idle agent to carry on. */
+  nudge(agentId: string): void {
+    const agent = this.agent(agentId);
+    const text = agent.taskId
+      ? "Please carry on with your task from where you left off. If something is blocking you, say what with ask_human."
+      : "Anything you need from me? If not, carry on.";
+    this.store.addMessage("human", agent.id, text);
+    this.notify(agent.id, "human", text);
   }
 
   answer(itemId: string, answer: string): void {

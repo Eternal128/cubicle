@@ -15,6 +15,8 @@ export interface OrchestratorOptions {
   agentBudgetUsd: number;
   /** URL of an agent's MCP endpoint. */
   mcpUrl: (agentId: string) => string;
+  /** Secret for an agent's MCP endpoint. */
+  mcpToken: (agentId: string) => string;
 }
 
 const BUBBLE_MAX = 80;
@@ -46,7 +48,33 @@ export class Orchestrator {
     for (const agent of this.store.agents()) {
       this.store.updateAgent(agent.id, { status: this.hasOpenQuestion(agent.id) ? "waiting" : "idle", activity: null });
     }
+    this.resumeUnfinishedWork();
     for (const agent of this.store.agents()) this.schedule(agent.id);
+  }
+
+  /**
+   * After a stop or a restart of Cubicle, workers that were mid-task get a
+   * note to carry on (their worktree and session are as they left them), and
+   * the lead hears about backlog waiting for free workers. Agents waiting on
+   * the human are left alone until the answer arrives.
+   */
+  private resumeUnfinishedWork() {
+    for (const worker of this.store.workers()) {
+      const task = worker.taskId ? this.store.task(worker.taskId) : undefined;
+      if (!task || (task.status !== "assigned" && task.status !== "in_progress")) continue;
+      if (this.hasOpenQuestion(worker.id) || this.pendingMail(worker.id) > 0) continue;
+      this.notify(
+        worker.id,
+        "Cubicle",
+        `Cubicle was restarted. Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first.`,
+      );
+    }
+    const backlog = this.store.tasksWithStatus("backlog").length;
+    const free = this.store.workers().filter((w) => !w.taskId).length;
+    const lead = this.store.lead();
+    if (backlog > 0 && free > 0 && this.pendingMail(lead.id) === 0 && !this.hasOpenQuestion(lead.id)) {
+      this.notify(lead.id, "Cubicle", `Cubicle was restarted. ${backlog} task(s) wait in the backlog and ${free} worker(s) are free.`);
+    }
   }
 
   stop() {
@@ -97,7 +125,7 @@ export class Orchestrator {
         this.store.updateAgent(agentId, { status: "waiting", activity: "Out of budget" });
         this.store.addActionItem(
           agentId,
-          `${agent.name} has spent $${agent.costUsd.toFixed(2)}, which is the $${this.options.agentBudgetUsd} budget. Raise agentBudgetUsd in .cubicle/config.json and restart Cubicle to let them continue.`,
+          `${agent.name} has spent $${agent.costUsd.toFixed(2)}, which reaches the $${this.options.agentBudgetUsd.toFixed(2)} budget, so they've stopped. To let them continue, raise agentBudgetUsd in .cubicle/config.json and restart Cubicle.`,
         );
       }
       return;
@@ -144,7 +172,8 @@ export class Orchestrator {
         brief,
         cwd,
         mcpUrl: this.options.mcpUrl(agent.id),
-        budgetUsd: Math.max(0.05, Math.min(this.options.turnBudgetUsd, remaining)),
+        mcpToken: this.options.mcpToken(agent.id),
+        budgetUsd: Math.max(0.01, Math.min(this.options.turnBudgetUsd, remaining)),
         signal: controller.signal,
       });
       for await (const event of events) {

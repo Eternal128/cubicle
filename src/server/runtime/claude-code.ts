@@ -3,6 +3,9 @@
 // turns. The agent reaches Cubicle only through the MCP server we pass in, and
 // can use only the tools on its role's allow-list.
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Role } from "../../shared/types.js";
 import { StreamParser } from "./stream-parser.js";
@@ -61,11 +64,24 @@ export interface ClaudeCodeOptions {
   workerAllowedTools?: string[];
 }
 
-export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt">, options: ClaudeCodeOptions = {}): string[] {
+/** Claude Code's MCP config for one agent: only Cubicle's server, with the agent's secret. */
+export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken">): string {
+  return JSON.stringify({
+    mcpServers: {
+      [MCP_SERVER_NAME]: { type: "http", url: request.mcpUrl, headers: { Authorization: `Bearer ${request.mcpToken}` } },
+    },
+  });
+}
+
+/**
+ * The CLI arguments for one turn. `mcpConfigPath` is a file holding
+ * mcpConfig(): the secret goes in a private file, never on the command line
+ * where other users on the machine could read it with `ps`.
+ */
+export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">, mcpConfigPath: string, options: ClaudeCodeOptions = {}): string[] {
   const role: Role = request.agent.role;
   const allowed = role === "lead" ? LEAD_TOOLS : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? [])];
   const denied = role === "lead" ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
-  const mcpConfig = JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: { type: "http", url: request.mcpUrl } } });
 
   return [
     "-p",
@@ -75,7 +91,7 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt">, opti
     "--append-system-prompt",
     request.brief,
     "--mcp-config",
-    mcpConfig,
+    mcpConfigPath,
     "--strict-mcp-config",
     "--permission-mode",
     role === "lead" ? "default" : "acceptEdits",
@@ -98,7 +114,11 @@ export class ClaudeCodeRuntime implements AgentRuntime {
   constructor(private readonly options: ClaudeCodeOptions = {}) {}
 
   async *runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
-    const child = spawn(this.options.command ?? "claude", claudeArgs(request, this.options), {
+    const configDir = mkdtempSync(join(tmpdir(), "cubicle-"));
+    const configPath = join(configDir, "mcp.json");
+    writeFileSync(configPath, mcpConfig(request), { mode: 0o600 });
+
+    const child = spawn(this.options.command ?? "claude", claudeArgs(request, configPath, this.options), {
       cwd: request.cwd,
       stdio: ["pipe", "pipe", "pipe"],
       env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: "cubicle" },
@@ -144,6 +164,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     } finally {
       request.signal.removeEventListener("abort", onAbort);
       if (child.exitCode === null) child.kill("SIGTERM");
+      rmSync(configDir, { recursive: true, force: true });
     }
   }
 }

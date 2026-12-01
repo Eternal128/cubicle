@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/app.js";
 import { assignmentNotice, briefFor, turnPrompt } from "../../src/server/core/prompts.js";
-import { claudeArgs } from "../../src/server/runtime/claude-code.js";
+import { claudeArgs, mcpConfig } from "../../src/server/runtime/claude-code.js";
 
 const state = initialState("acme", 2, false);
 const lead = state.agents[0]!;
@@ -41,7 +41,7 @@ describe("claudeArgs", () => {
   const base = { brief: "brief", cwd: "/repo", mcpUrl: "http://127.0.0.1:4747/mcp/lead", budgetUsd: 1 };
 
   it("gives the lead read-only tools and no shell", () => {
-    const args = claudeArgs({ ...base, agent: lead });
+    const args = claudeArgs({ ...base, agent: lead }, "/tmp/mcp.json");
     const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
     expect(allowed).toEqual(expect.arrayContaining(["Read", "Grep", "mcp__cubicle"]));
     expect(allowed).not.toContain("Edit");
@@ -50,7 +50,7 @@ describe("claudeArgs", () => {
   });
 
   it("lets workers edit in acceptEdits mode, never push or merge, and resumes their session", () => {
-    const args = claudeArgs({ ...base, agent: ada }, { workerAllowedTools: ["Bash(make test:*)"], model: "sonnet" });
+    const args = claudeArgs({ ...base, agent: ada }, "/tmp/mcp.json", { workerAllowedTools: ["Bash(make test:*)"], model: "sonnet" });
     expect(args).toEqual(expect.arrayContaining(["Edit", "Bash(git commit:*)", "Bash(make test:*)", "Bash(git push:*)", "Bash(gh pr merge:*)"]));
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     expect(args[args.indexOf("--resume") + 1]).toBe("s1");
@@ -58,10 +58,12 @@ describe("claudeArgs", () => {
     expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("1.00");
   });
 
-  it("points Claude Code at only Cubicle's MCP server, and turns attribution off", () => {
-    const args = claudeArgs({ ...base, agent: lead });
-    expect(JSON.parse(args[args.indexOf("--mcp-config") + 1]!)).toEqual({
-      mcpServers: { cubicle: { type: "http", url: "http://127.0.0.1:4747/mcp/lead" } },
+  it("points Claude Code at only Cubicle's MCP server, with the secret in a file, and turns attribution off", () => {
+    const args = claudeArgs({ ...base, agent: lead }, "/tmp/mcp.json");
+    expect(args[args.indexOf("--mcp-config") + 1]).toBe("/tmp/mcp.json");
+    expect(args.join(" ")).not.toContain("Bearer");
+    expect(JSON.parse(mcpConfig({ mcpUrl: base.mcpUrl, mcpToken: "s3cret" }))).toEqual({
+      mcpServers: { cubicle: { type: "http", url: "http://127.0.0.1:4747/mcp/lead", headers: { Authorization: "Bearer s3cret" } } },
     });
     expect(args).toContain("--strict-mcp-config");
     expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toMatchObject({ includeCoAuthoredBy: false });

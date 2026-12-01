@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../data/client.js";
 import { initials } from "../../shared/names.js";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor, STATUS_LABEL } from "../office/colors.js";
@@ -12,6 +13,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
   const closeRef = useRef<HTMLButtonElement>(null);
   const logRef = useRef<HTMLOListElement>(null);
   const entries = state.log.filter((e) => e.agentId === agentId);
+  const [nudgeNote, setNudgeNote] = useState<string | null>(null);
 
   useEffect(() => closeRef.current?.focus(), [agentId]);
   useEffect(() => {
@@ -61,6 +63,21 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
           <p className="muted small">Current task</p>
           <p className="strong">{task?.title ?? "None. Free for the next one."}</p>
           {task?.branch && <code className="branch">{task.branch}</code>}
+        </div>
+      )}
+
+      {(agent.status === "error" || (agent.status === "idle" && agent.taskId)) && (
+        <div className="nudge">
+          <p className="small muted">
+            {agent.status === "error" ? `${agent.name}'s last turn failed (see below).` : `${agent.name} has a task but isn't working on it.`}
+          </p>
+          <button
+            className="btn small"
+            onClick={async () => setNudgeNote((await api.nudge(agent.id)) ?? `Sent. ${agent.name} will pick it back up.`)}
+          >
+            Nudge {agent.name}
+          </button>
+          {nudgeNote && <p className="small muted">{nudgeNote}</p>}
         </div>
       )}
 
