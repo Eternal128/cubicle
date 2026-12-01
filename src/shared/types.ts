@@ -105,6 +105,12 @@ export interface Task {
   checks?: CheckStep[];
   createdAt: number;
   updatedAt: number;
+  /** What it cost so far: every turn of the agent working on it, from Claude Code's reports. */
+  costUsd?: number;
+  turns?: number;
+  /** When work on it first started (in progress), and when it was done. */
+  startedAt?: number;
+  doneAt?: number;
 }
 
 /** How an open pull request is doing. */

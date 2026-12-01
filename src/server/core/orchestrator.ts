@@ -28,6 +28,11 @@ export class Orchestrator {
   private idleWaiters: (() => void)[] = [];
   /** Messages delivered into running turns, in case one arrives too late and must go to the next turn. */
   private liveSent = new Map<string, { from: string; text: string }>();
+  /**
+   * The task each agent was on when its turn began. A turn's cost is reported at
+   * its end, by which time opening the PR has freed the agent from the task.
+   */
+  private turnTask = new Map<string, string>();
   /** Cubicle is closing and leaving the agents to finish: start nothing new. */
   private detached = false;
 
@@ -309,6 +314,9 @@ export class Orchestrator {
         cwd,
       });
       const remaining = this.options.agentBudgetUsd - agent.costUsd;
+      const onTask = store.agent(agent.id)?.taskId;
+      if (onTask) this.turnTask.set(agent.id, onTask);
+      else this.turnTask.delete(agent.id);
       return await this.consume(agent, this.runtime.runTurn({
         agent: { ...agent },
         prompt: turnPrompt(agent, inbox),
@@ -403,6 +411,11 @@ export class Orchestrator {
       case "done": {
         const agent = store.agent(agentId);
         if (agent) store.updateAgent(agentId, { costUsd: round(agent.costUsd + event.costUsd) });
+        // A worker's turn counts toward the task it began on (or, if it began on none, the one
+        // it picked up); the lead's is planning and coordination.
+        const taskId = this.turnTask.get(agentId) ?? agent?.taskId;
+        this.turnTask.delete(agentId);
+        if (taskId && agent && agent.role !== "lead") store.addTaskCost(taskId, event.costUsd);
         if (event.summary) store.log(agentId, "result", event.summary);
         return false;
       }

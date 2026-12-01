@@ -190,10 +190,25 @@ export class Store {
   updateTask(id: string, patch: Partial<Omit<Task, "id" | "createdAt">>): Task {
     const task = this.task(id);
     if (!task) throw new Error(`Unknown task ${id}`);
-    if (patch.status && patch.status !== task.status) transition(task, patch.status); // throws on an illegal move
-    Object.assign(task, patch, { updatedAt: Date.now() });
+    const now = Date.now();
+    if (patch.status && patch.status !== task.status) {
+      transition(task, patch.status); // throws on an illegal move
+      // How long tasks take: from first being worked on to done.
+      if (patch.status === "in_progress" && task.startedAt === undefined) task.startedAt = now;
+      if (patch.status === "done") task.doneAt = now;
+    }
+    Object.assign(task, patch, { updatedAt: now });
     this.emit({ type: "task", task: { ...task } });
     return task;
+  }
+
+  /** A turn's cost, counted toward the task its agent was working on. */
+  addTaskCost(id: string, costUsd: number) {
+    const task = this.task(id);
+    if (!task) return;
+    task.costUsd = Math.round(((task.costUsd ?? 0) + costUsd) * 10_000) / 10_000;
+    task.turns = (task.turns ?? 0) + 1;
+    this.emit({ type: "task", task: { ...task } });
   }
 
   tasksWithStatus(...statuses: TaskStatus[]): Task[] {

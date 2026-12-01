@@ -298,4 +298,27 @@ describe("a demo team", () => {
     // The testing specialist got the testing task.
     expect(store.tasks().find((t) => t.title === "Add tests for the cart total")?.assigneeId).toBe("grace");
   });
+
+  it("counts each builder's turns toward their task, and times each task from start to merge", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+    const ws = app.workspace as MemoryWorkspace;
+    for (const url of ws.pullRequests.keys()) ws.merge(url);
+    await tools.syncPullRequests();
+
+    for (const task of store.tasks()) {
+      expect(task.turns, task.title).toBeGreaterThan(0);
+      expect(task.costUsd, task.title).toBeGreaterThan(0);
+      expect(task.startedAt, task.title).toBeLessThanOrEqual(task.doneAt!);
+    }
+    // Every worker dollar lands on a task; only the lead's planning is left over.
+    const workers = store.workers().reduce((sum, w) => sum + w.costUsd, 0);
+    const onTasks = store.tasks().reduce((sum, t) => sum + (t.costUsd ?? 0), 0);
+    expect(onTasks).toBeCloseTo(workers, 4);
+  });
 });
+
