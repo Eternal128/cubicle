@@ -1,3 +1,4 @@
+import { checker, isChecker } from "../../shared/checkers.js";
 import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../data/client.js";
@@ -65,11 +66,9 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
           <p className="muted small">
             {agent.role === "lead"
               ? "Lead · plans and assigns"
-              : agent.role === "qa"
-                ? "QA tester · writes tests against each spec and runs the suite"
-                : agent.role === "reviewer"
-                  ? "Code reviewer · reads each change against its spec, approves or asks for changes"
-                  : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
+              : isChecker(agent.role)
+                ? `${checker(agent.role).title} · ${checker(agent.role).does}`
+                : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
           </p>
         </div>
         <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">

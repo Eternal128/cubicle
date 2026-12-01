@@ -2,57 +2,100 @@ import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/app.js";
 import type { TeamState } from "../../src/shared/types.js";
 import { errandsBetween, homeFor, resolve } from "../../src/web/office/choreography.js";
-import { layoutOffice, type Rect } from "../../src/web/office/layout.js";
+import { layoutOffice, overlaps, type Rect, type Room } from "../../src/web/office/layout.js";
 import { length, places, pointAt, route, simplify, type Spot } from "../../src/web/office/paths.js";
 
 const within = (pt: { x: number; y: number }, r: Rect) => pt.x > r.x && pt.x < r.x + r.w && pt.y > r.y && pt.y < r.y + r.h;
 
-describe("walking routes", () => {
-  it.each([1, 2, 4, 5, 8])("never walks through a wall (%i workers)", (n) => {
-    const layout = layoutOffice(n);
-    const p = places(layout);
-    const named: [Spot, Rect | null][] = [
-      [p.leadDesk, layout.lead.room],
-      [p.leadVisit, layout.lead.room],
-      [p.tray, null],
-      [p.whiteboard, null],
-      ...p.sofa.map((s): [Spot, Rect | null] => [s, layout.lounge]),
-      ...p.workerDesks.map((s, i): [Spot, Rect | null] => [s, layout.workers[i]!.room]),
-      ...p.visit.map((s, i): [Spot, Rect | null] => [s, layout.workers[i]!.room]),
-    ];
-    const obstacles = [layout.lead.room, ...layout.workers.map((w) => w.room), ...layout.vacant, layout.whiteboard, layout.tray, layout.lounge];
+const ALL = ["qa", "security", "accessibility", "performance", "reviewer"] as const;
 
-    for (const [from, fromRoom] of named) {
-      for (const [to, toRoom] of named) {
+/** Is a point on a room's wall within one of its doorways? */
+function inDoorway(pt: { x: number; y: number }, room: Room): boolean {
+  const { x, y, w, h } = room.rect;
+  return room.doors.some((d) => {
+    const along = d.side === "top" || d.side === "bottom" ? pt.x : pt.y;
+    const near = d.side === "top" ? Math.abs(pt.y - y) : d.side === "bottom" ? Math.abs(pt.y - (y + h)) : d.side === "left" ? Math.abs(pt.x - x) : Math.abs(pt.x - (x + w));
+    return near <= 6 && along >= d.from && along <= d.to;
+  });
+}
+
+describe("walking routes", () => {
+  it.each([0, 2, 5, 8])("goes in and out of rooms only through doorways, through no other room, and never over furniture (%i builders)", (n) => {
+    const layout = layoutOffice(n, ALL);
+    const p = places(layout);
+    const spots: Spot[] = [p.leadDesk, p.leadVisit, p.tray, p.whiteboard, ...p.sofa, ...p.workerDesks, ...p.visit];
+    // Everything solid: every desk (empty or not), the whiteboard, the hand-in table, and every piece of furniture but rugs.
+    const solid: Rect[] = [
+      layout.lead.desk,
+      ...layout.workers.map((s) => s.desk),
+      ...layout.vacant.map((r) => ({ x: r.x + 12, y: r.y + 12, w: r.w - 24, h: 60 })),
+      ...layout.checkRooms.map((c) => c.seat.desk),
+      layout.whiteboard,
+      layout.tray,
+      ...layout.props.filter((x) => !x.flat).map((x) => x.rect),
+    ];
+    // Every chair, and whoever sits in it: a walk's centre line never goes through one.
+    const seatAt = (cx: number, cy: number): Rect => ({ x: cx - 21, y: cy - 10, w: 42, h: 55 });
+    const chairs: Rect[] = [
+      layout.lead,
+      ...layout.workers,
+      ...layout.checkRooms.map((c) => c.seat),
+    ].map((s) => seatAt(s.seat.cx, s.seat.cy));
+    chairs.push(...layout.vacant.map((r) => seatAt(r.x + r.w / 2, r.y + 12 + 74)));
+    const building: Rect = { x: 24, y: layout.corridors.top, w: layout.width - 48, h: layout.corridors.bottom - layout.corridors.top };
+    // A walker's sprite around the point it stands on (an avatar is about 36 wide; head 26 above, feet 22 below).
+    const sprite = (pt: { x: number; y: number }): Rect => ({ x: pt.x - 16, y: pt.y - 24, w: 32, h: 46 });
+    for (const from of spots) {
+      for (const to of spots) {
         const path = route(from, to, p);
         const total = length(path);
-        for (let d = 0; d <= total; d += 4) {
-          const pt = pointAt(path, d);
-          for (const room of obstacles) {
-            if (room === fromRoom || room === toRoom) continue;
-            expect(within(pt, room), `${JSON.stringify(from)} → ${JSON.stringify(to)} crosses a room at ${pt.x},${pt.y}`).toBe(false);
+        // The first step (getting up) and the last (sitting down, or stepping up beside a desk) may touch the furniture they're at.
+        // (At most 80 units: the longest real one is the 76 from the sofa to its walkway.)
+        const getUp = Math.min(80, length(path.slice(0, 2)));
+        const sitDown = Math.min(80, length(path.slice(-2)));
+        let prev = pointAt(path, 0);
+        for (let d = 4; d <= total + 4; d += 4) {
+          const at = Math.min(d, total);
+          const pt = pointAt(path, at);
+          const where = `${from.room} (${from.x},${from.y}) → ${to.room} (${to.x},${to.y}) at ${pt.x},${pt.y}`;
+          expect(within(pt, building), `outside the building: ${where}`).toBe(true);
+          for (const room of layout.rooms) {
+            const own = room.kind === from.room || room.kind === to.room;
+            if (!own) expect(within(pt, room.rect), `through the ${room.kind} room: ${where}`).toBe(false);
+            if (within(pt, room.rect) !== within(prev, room.rect)) expect(inDoorway(pt, room) || inDoorway(prev, room), `through the ${room.kind} wall: ${where}`).toBe(true);
           }
+          // Everywhere else, the whole sprite clears everything solid.
+          if (at > getUp && at < total - sitDown) {
+            for (const r of solid) expect(overlaps(sprite(pt), r), `over furniture at ${JSON.stringify(r)}: ${where}`).toBe(false);
+            for (const c of chairs) expect(within(pt, c), `through a chair at ${JSON.stringify(c)}: ${where}`).toBe(false);
+          }
+          prev = pt;
         }
       }
     }
+  }, 120_000);
+
+  it("meets on the room's walkway when both spots are in the same room", () => {
+    const p = places(layoutOffice(8, ALL));
+    const { c1x, c2x, h1y } = p.corridors;
+    const onCorridor = (pt: { x: number; y: number }) => pt.x === c1x || pt.x === c2x || pt.y === h1y;
+    const layout = layoutOffice(8, ALL);
+    const aisle = layout.workers[0]!.room.y + layout.workers[0]!.room.h + 12;
+    const along = route(p.workerDesks[0]!, p.workerDesks[3]!, p);
+    expect(along.some(onCorridor)).toBe(false);
+    expect(along.length).toBeGreaterThan(2);
+    expect(along.slice(1, -1).every((pt) => pt.y === aisle)).toBe(true); // along the row's aisle, not past the seats
+    expect(route(p.workerDesks[0]!, p.workerDesks[4]!, p).some(onCorridor)).toBe(false); // down the edge walkway to the next row
+    expect(route(p.workerDesks[6]!, p.tray, p).some(onCorridor)).toBe(false); // to the hand-in table without leaving the floor
+    expect(route(p.leadDesk, p.leadVisit, p).some(onCorridor)).toBe(false);
   });
 
-  it("leaves the lead's room through the door", () => {
-    const layout = layoutOffice(2);
-    const p = places(layout);
-    const path = route(p.leadDesk, p.workerDesks[0]!, p);
-    // Some straight stretch runs along the door's line, across the doorway.
-    const crossesDoor = path.slice(1).some((b, i) => {
-      const a = path[i]!;
-      return a.y === p.door.y && b.y === p.door.y && Math.min(a.x, b.x) <= p.door.x && Math.max(a.x, b.x) >= p.door.x;
-    });
-    expect(crossesDoor).toBe(true);
-  });
-
-  it("walks straight along a shared aisle", () => {
-    const p = places(layoutOffice(4));
-    const path = route(p.workerDesks[0]!, p.workerDesks[3]!, p);
-    expect(path.some((pt) => pt.x === p.corridorX)).toBe(false);
+  it("takes the corridors between rooms", () => {
+    const p = places(layoutOffice(2, ALL));
+    const { c1x, c2x, h1y } = p.corridors;
+    // The lead to the performance lab: out on the left corridor, across the middle, up the right one.
+    const path = route(p.leadDesk, p.workerDesks[2 + 3]!, p);
+    expect(path).toEqual(expect.arrayContaining([{ x: c1x, y: h1y }, { x: c2x, y: h1y }]));
   });
 
   it("follows a path at a given distance", () => {
@@ -107,7 +150,7 @@ describe("choreography", () => {
   });
 
   it("has a builder drop a built task at the review table, and QA pick it up there", () => {
-    const before: TeamState = { ...initialState("acme", 1, true, undefined, { enabled: true, name: "Margaret" }), running: true };
+    const before: TeamState = { ...initialState("acme", 1, true, undefined, { qa: { enabled: true, name: "Margaret" } }), running: true };
     before.tasks = [{ id: "a", title: "A", description: "", status: "in_progress", assigneeId: "ada", branch: "feat/a", prUrl: null, note: null, createdAt: 1, updatedAt: 1 }];
     const built = structuredClone(before);
     built.tasks[0]!.status = "checks";
@@ -130,6 +173,12 @@ describe("choreography", () => {
       { id: "m2", from: "lead", to: "human", text: "hello", at: 2 },
     ];
     expect(errandsBetween(before, after)).toEqual([]);
+  });
+
+  it("keeps checkers in their own rooms when they're free; only builders take the sofa", () => {
+    const state: TeamState = { ...initialState("acme", 2, true, undefined, { reviewer: { enabled: true, name: "Edsger" } }), running: true };
+    const edsger = state.agents.find((a) => a.role === "reviewer")!;
+    expect(homeFor({ ...edsger, status: "idle" }, state)).toEqual({ kind: "desk" });
   });
 
   it("puts free workers on the sofa and busy ones at their desk", () => {

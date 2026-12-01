@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LEAD_NAME, QA_NAME, WORKER_NAMES } from "../../src/shared/names.js";
+import { CHECKERS } from "../../src/shared/checkers.js";
+import { LEAD_NAME, WORKER_NAMES } from "../../src/shared/names.js";
 import { allPersonFrames, PERSON_H, PERSON_W, paletteFor } from "../../src/web/office/pixel/person.js";
 import { toRuns } from "../../src/web/office/pixel/Px.js";
 
@@ -16,7 +17,7 @@ describe("pixel people", () => {
   });
 
   it("gives every team member their own look", () => {
-    const shirts = [LEAD_NAME, ...WORKER_NAMES, QA_NAME].map((n) => paletteFor(n).T);
+    const shirts = [LEAD_NAME, ...WORKER_NAMES, ...CHECKERS.map((c) => c.name)].map((n) => paletteFor(n).T);
     expect(new Set(shirts).size).toBe(shirts.length);
   });
 });

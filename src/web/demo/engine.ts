@@ -9,7 +9,7 @@ import { ToolError, ToolHost } from "../../server/core/tool-host.js";
 import { TransitionError } from "../../server/core/tasks.js";
 import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
-import { QA_NAME, REVIEWER_NAME } from "../../shared/names.js";
+import { CHECKERS } from "../../shared/checkers.js";
 import { configSchema, type Settings } from "../../shared/schemas.js";
 import type { ServerEvent, SetupCheck } from "../../shared/types.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
@@ -24,13 +24,15 @@ const AUTO_MERGE_MS = fast ? 3_000 : 20_000;
 const REVIEW_MS = fast ? 800 : 6_000;
 const PR_SYNC_MS = 2_000;
 
-// Like a person, the pretend merger waits until a task is ready for review (past QA and the reviewer).
+// The demo hires every checker, so each room in the office has someone in it.
+const EVERY_CHECKER = Object.fromEntries(CHECKERS.map((c) => [c.role, { enabled: true, name: c.name }]));
+// Like a person, the pretend merger waits until a task is ready for review (past every check).
 const workspace = new MemoryWorkspace(undefined, undefined, {
   autoMergeMs: AUTO_MERGE_MS,
   reviewFirstPrMs: REVIEW_MS,
   readyToMerge: (url) => store.tasks().some((t) => t.prUrl === url && t.status === "review"),
 });
-const store = Store.load(initialState(workspace.repoName, 2, true, undefined, { enabled: true, name: QA_NAME }, { enabled: true, name: REVIEWER_NAME }), null);
+const store = Store.load(initialState(workspace.repoName, 2, true, undefined, EVERY_CHECKER), null);
 let tools: ToolHost | null = null;
 const runtime = new ScriptedRuntime({ store, tools: () => tools!, workspace, stepMs: STEP_MS });
 const orchestrator = new Orchestrator(store, runtime, workspace, {
@@ -38,10 +40,11 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   agentBudgetUsd: 5,
   mcpUrl: () => "",
   mcpToken: () => "",
+  afterTurn: (agentId) => tools?.afterTurn(agentId),
 });
 const host = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
 tools = host;
-let config = configSchema.parse({ workers: 2, qa: { enabled: true }, reviewer: { enabled: true } });
+let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
 store.setStack(DEMO_STACK);
 const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 

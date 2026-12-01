@@ -1,10 +1,11 @@
 // The shapes the server and the web UI share. The server owns the state; the
 // UI receives a full snapshot on connect and then one event per change.
 
+import type { AuditGate, CheckerRole } from "./checkers.js";
 import type { Skill } from "./skills.js";
 
-/** lead plans; workers build; qa tests what's built against its spec; reviewer reads the diff and approves or asks for changes. */
-export type Role = "lead" | "worker" | "qa" | "reviewer";
+/** lead plans; workers build; checkers (QA, the auditors, the reviewer) check what's built: see shared/checkers.ts. */
+export type Role = "lead" | "worker" | CheckerRole;
 
 /** What an agent is doing right now. Drives the desk light in the office. */
 export type AgentStatus =
@@ -89,8 +90,8 @@ export interface QaResult {
 
 /** How much a review finding matters. Critical and required block the task; optional and nit don't. */
 export type ReviewSeverity = "critical" | "required" | "optional" | "nit";
-/** The five things a review looks at. */
-export type ReviewAxis = "correctness" | "readability" | "architecture" | "security" | "performance";
+/** What a finding is about: the reviewer's five areas, plus accessibility for the accessibility auditor. */
+export type ReviewAxis = "correctness" | "readability" | "architecture" | "security" | "performance" | "accessibility";
 
 export interface ReviewFinding {
   severity: ReviewSeverity;
@@ -103,7 +104,7 @@ export interface ReviewFinding {
   fix?: string;
 }
 
-/** What the reviewer handed back, after Cubicle checked it. */
+/** What a reviewer or auditor handed back, after Cubicle checked it. */
 export interface CodeReview {
   approved: boolean;
   summary: string;
@@ -112,13 +113,13 @@ export interface CodeReview {
   doneWell: string[];
   /** The commit that was reviewed: a later push needs a new review. */
   commit: string;
-  /** How many times the reviewer has asked for changes to this task, this review included. */
+  /** How many times this check has asked for changes to the task, this time included. */
   changesAsked: number;
   at: number;
 }
 
 /** A check a built task goes through. */
-export type CheckGate = "qa" | "security" | "review";
+export type CheckGate = "qa" | "security" | "accessibility" | "performance" | "review";
 export interface CheckStep {
   gate: CheckGate;
   /** skipped: nobody hired for it. */
@@ -161,9 +162,9 @@ export interface Task {
   qaHead?: string;
   /** The branch's last commit when QA picked it up: QA's changes are everything after it. */
   qaStart?: string;
-  /** The reviewer's last review of this task. */
-  codeReview?: CodeReview;
-  /** The branch's last commit when the reviewer picked it up: the review covers exactly this. */
+  /** Each auditor's and the reviewer's last verdict on this task. */
+  reviews?: Partial<Record<AuditGate, CodeReview>>;
+  /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */
   reviewStart?: string;
   createdAt: number;
   updatedAt: number;

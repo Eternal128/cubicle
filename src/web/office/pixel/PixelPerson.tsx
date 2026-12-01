@@ -1,6 +1,7 @@
 // One person in the office: their sprite in the right pose and direction,
 // a two-frame animation (walking, typing), the chair when seated, a "?" or "!"
 // when they need you, and a name tag that follows them around.
+import { checker, isChecker } from "../../../shared/checkers.js";
 import { SKILLS } from "../../../shared/skills.js";
 import type { Agent } from "../../../shared/types.js";
 import { Chair } from "./furniture.js";
@@ -108,22 +109,27 @@ function Alert({ x, y, kind }: { x: number; y: number; kind: "?" | "!" }) {
 }
 
 /** The dark name tag above a person: status dot, name, and what they're doing. */
-export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number; y: number; showActivity: boolean }) {
+export function NameTag({ agent, x, y, showActivity, talking = false }: { agent: Agent; x: number; y: number; showActivity: boolean; talking?: boolean }) {
   const activity = showActivity ? (agent.activity ?? null) : null;
   const height = activity || agent.paused ? 40 : 24;
   return (
     <foreignObject x={x - 95} y={y - TOP - height - 4} width={190} height={height} className="tag-fo">
       <div className="tag-wrap">
-        <div className={`tag tag-${agent.status}`}>
+        <div className={`tag tag-${agent.status}${talking ? " tag-talking" : ""}`}>
           <span className="tag-name">
             <span className={`status-dot s-${agent.status}`} />
             {agent.name}
+            {talking && (
+              <span className="talking" aria-hidden="true" title="Talking: see the caption">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
             {agent.role === "lead" ? (
               <span className="tag-role">Lead</span>
-            ) : agent.role === "qa" ? (
-              <span className="tag-role tag-skill skill-qa">QA</span>
-            ) : agent.role === "reviewer" ? (
-              <span className="tag-role tag-skill skill-review">Review</span>
+            ) : isChecker(agent.role) ? (
+              <span className={`tag-role tag-skill skill-${agent.role}`}>{checker(agent.role).tag}</span>
             ) : (
               agent.skill && <span className={`tag-role tag-skill skill-${agent.skill}`}>{SKILLS[agent.skill].title}</span>
             )}

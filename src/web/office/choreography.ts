@@ -8,6 +8,7 @@
 //   review feedback     → the worker goes back to the tray to collect it
 //   message A → B       → A walks over to B's desk
 //   free worker         → takes a break on the sofa until the next task
+import { CHECKERS, isChecker } from "../../shared/checkers.js";
 import type { Agent, TeamState } from "../../shared/types.js";
 import type { Places, Spot } from "./paths.js";
 
@@ -29,14 +30,15 @@ export function samePlace(a: Place, b: Place): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Everyone with a desk on the team floor, in seat order: the builders, then QA, then the reviewer. */
+/** Everyone with a desk, in seat order: the builders on the team floor, then each checker in their room (in check order). */
 export function deskAgents(agents: Agent[]): Agent[] {
-  return [...agents.filter((a) => a.role === "worker"), ...agents.filter((a) => a.role === "qa"), ...agents.filter((a) => a.role === "reviewer")];
+  return [...agents.filter((a) => a.role === "worker"), ...CHECKERS.flatMap((c) => agents.filter((a) => a.role === c.role))];
 }
 
 /** Where an agent belongs when it has no errand: its desk, or the sofa when free. */
 export function homeFor(agent: Agent, state: TeamState): Place {
-  if (agent.role === "lead" || !state.running) return { kind: "desk" };
+  // The lead and the checkers stay in their own rooms; free builders take a break on the sofa.
+  if (agent.role === "lead" || isChecker(agent.role) || !state.running) return { kind: "desk" };
   const free = agent.taskId === null && (agent.status === "idle" || agent.status === "off");
   if (!free) return { kind: "desk" };
   const desks = deskAgents(state.agents);
@@ -64,16 +66,13 @@ export function errandsBetween(prev: TeamState | null, next: TeamState): Errand[
     if (handedIn(task.status) && before && !handedIn(before.status) && task.assigneeId) {
       errands.push({ agentId: task.assigneeId, to: { kind: "tray" }, dwellMs: 900 });
     }
-    // QA picks it up from the review table.
-    const qaNow = task.checks?.find((c) => c.gate === "qa")?.status;
-    const qaBefore = before?.checks?.find((c) => c.gate === "qa")?.status;
-    const qa = next.agents.find((a) => a.role === "qa");
-    if (qa && qaNow === "running" && qaBefore !== "running") errands.push({ agentId: qa.id, to: { kind: "tray" }, dwellMs: 1000 });
-    // So does the reviewer, when it's their turn.
-    const reviewNow = task.checks?.find((c) => c.gate === "review")?.status;
-    const reviewBefore = before?.checks?.find((c) => c.gate === "review")?.status;
-    const reviewer = next.agents.find((a) => a.role === "reviewer");
-    if (reviewer && reviewNow === "running" && reviewBefore !== "running") errands.push({ agentId: reviewer.id, to: { kind: "tray" }, dwellMs: 1000 });
+    // Each checker picks it up from the review table when it's their turn.
+    for (const c of CHECKERS) {
+      const now = task.checks?.find((s) => s.gate === c.gate)?.status;
+      const was = before?.checks?.find((s) => s.gate === c.gate)?.status;
+      const who = next.agents.find((a) => a.role === c.role);
+      if (who && now === "running" && was !== "running") errands.push({ agentId: who.id, to: { kind: "tray" }, dwellMs: 1000 });
+    }
   }
 
   const seen = new Set(prev.messages.map((m) => m.id));

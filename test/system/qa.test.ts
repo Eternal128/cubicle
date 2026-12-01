@@ -9,7 +9,7 @@ import { demoApp } from "../helpers.js";
 let app: App;
 let ws: MemoryWorkspace;
 beforeEach(async () => {
-  app = await demoApp({ reviewer: false }); // the demo team: Ada, Linus, and Margaret on QA (the reviewer has its own tests)
+  app = await demoApp({ checkers: ["qa"] }); // Ada, Linus, and Margaret on QA (the other checkers have their own tests)
   ws = app.workspace as MemoryWorkspace;
 });
 afterEach(() => app.close());
@@ -203,7 +203,7 @@ describe("the demo team with QA", () => {
     app.store.updateAgent("margaret", { paused: true });
     const task = await builtBy("Ada", "Add theme switch");
     expect(app.store.task(task.id)!.note).toMatch(/Waiting for Margaret/);
-    app.store.replaceWorkers(app.store.workers(), null); // let QA go
+    app.store.replaceWorkers(app.store.workers(), []); // let QA go
     await app.tools.reconcileChecks();
     expect(app.store.task(task.id)).toMatchObject({ status: "review" });
     expect(app.store.task(task.id)!.checks![0]).toMatchObject({ status: "skipped", note: "Nobody is hired for QA any more" });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { configFor, currentSettings, planQaChange, planTeamChange } from "../../src/server/core/settings.js";
-import { initialState, makeQa } from "../../src/server/core/team.js";
+import { configFor, currentSettings, planCheckerChange, planTeamChange } from "../../src/server/core/settings.js";
+import { initialState, makeChecker } from "../../src/server/core/team.js";
 import { configSchema } from "../../src/shared/schemas.js";
 import type { Task } from "../../src/shared/types.js";
 
@@ -60,6 +60,9 @@ describe("settings and the config file", () => {
       env: {},
       keepAgentsRunning: true,
       qa: { enabled: false, name: "Margaret" },
+      security: { enabled: false, name: "Radia" },
+      accessibility: { enabled: false, name: "Vint" },
+      performance: { enabled: false, name: "Donald" },
       reviewer: { enabled: false, name: "Edsger" },
     });
   });
@@ -78,20 +81,20 @@ describe("settings and the config file", () => {
 });
 
 describe("hiring and letting go of QA", () => {
-  const margaret = () => ({ ...makeQa({ name: "Margaret" }), taskId: "t1" });
+  const margaret = () => ({ ...makeChecker("qa", { name: "Margaret" }), taskId: "t1" });
 
   it("hires QA, keeps the same QA when only the model changes, and lets QA go", () => {
-    expect(planQaChange(undefined, [], { enabled: true, name: "Margaret" })).toMatchObject({ added: true, agent: { name: "Margaret", role: "qa" } });
-    const kept = planQaChange(margaret(), [], { enabled: true, name: "Margaret", model: "opus" });
+    expect(planCheckerChange("qa", undefined, [], { enabled: true, name: "Margaret" })).toMatchObject({ added: true, agent: { name: "Margaret", role: "qa" } });
+    const kept = planCheckerChange("qa", margaret(), [], { enabled: true, name: "Margaret", model: "opus" });
     expect(kept).toMatchObject({ added: false, removed: null, agent: { id: "margaret", model: "opus" } });
-    expect(planQaChange(margaret(), [], { enabled: false, name: "Margaret" })).toMatchObject({ agent: null, removed: { id: "margaret" } });
+    expect(planCheckerChange("qa", margaret(), [], { enabled: false, name: "Margaret" })).toMatchObject({ agent: null, removed: { id: "margaret" } });
   });
 
   it("refuses to let QA go or rename them in the middle of a check", () => {
     const testing = [task({ status: "checks", assigneeId: "linus" })];
-    expect(() => planQaChange(margaret(), testing, { enabled: false, name: "Margaret" })).toThrow('Margaret is testing "Add search"');
-    expect(() => planQaChange(margaret(), testing, { enabled: true, name: "Hedy" })).toThrow("Let them finish");
+    expect(() => planCheckerChange("qa", margaret(), testing, { enabled: false, name: "Margaret" })).toThrow('Margaret is testing "Add search"');
+    expect(() => planCheckerChange("qa", margaret(), testing, { enabled: true, name: "Hedy" })).toThrow("Let them finish");
     // Once the check is over, it's fine.
-    expect(planQaChange(margaret(), [task({ status: "review" })], { enabled: false, name: "Margaret" }).removed?.id).toBe("margaret");
+    expect(planCheckerChange("qa", margaret(), [task({ status: "review" })], { enabled: false, name: "Margaret" }).removed?.id).toBe("margaret");
   });
 });
