@@ -32,7 +32,8 @@ describe("office layout", () => {
 
   it("grows taller for a second row and clamps silly sizes", () => {
     expect(layoutOffice(5).height).toBeGreaterThan(layoutOffice(4).height);
-    expect(layoutOffice(99).workers).toHaveLength(8);
+    expect(layoutOffice(9).height).toBeGreaterThan(layoutOffice(8).height); // 8 builders + QA: a third row
+    expect(layoutOffice(99).workers).toHaveLength(12);
     expect(layoutOffice(-3).workers).toHaveLength(0);
   });
 });

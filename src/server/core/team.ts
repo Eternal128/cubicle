@@ -44,7 +44,18 @@ export function makeWorker(seat: Seat): Agent {
   return makeAgent(seat.name.toLowerCase(), seat.name, "worker", seat.skill, seat.model);
 }
 
-export function initialState(repoName: string, workers: number, demo: boolean, team?: TeamMember[]): TeamState {
+/** The QA tester, when hired. */
+export function makeQa(qa: { name: string; model?: string }): Agent {
+  return makeAgent(qa.name.toLowerCase(), qa.name, "qa", null, qa.model ?? null);
+}
+
+export function initialState(
+  repoName: string,
+  workers: number,
+  demo: boolean,
+  team?: TeamMember[],
+  qa?: { enabled: boolean; name: string; model?: string },
+): TeamState {
   return {
     repoName,
     running: false,
@@ -52,6 +63,7 @@ export function initialState(repoName: string, workers: number, demo: boolean, t
     agents: [
       makeAgent("lead", LEAD_NAME, "lead"),
       ...workerSeats(workers, team).map(makeWorker),
+      ...(qa?.enabled ? [makeQa(qa)] : []),
     ],
     tasks: [],
     messages: [],

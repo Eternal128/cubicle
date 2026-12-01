@@ -59,6 +59,7 @@ describe("settings and the config file", () => {
       mcpServers: {},
       env: {},
       keepAgentsRunning: true,
+      qa: { enabled: false, name: "Margaret" },
     });
   });
 

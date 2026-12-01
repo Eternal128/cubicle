@@ -1,7 +1,7 @@
 // The real Workspace: one git worktree per worker under .cubicle/desks/, and
 // the gh CLI for pull requests. Every command runs with an argument list,
 // never through a shell, so task titles can't inject anything.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
@@ -241,6 +241,49 @@ export class GitWorkspace implements Workspace {
   async fileExists(path: string): Promise<boolean> {
     const full = this.inside(path.replace(/\/+$/, ""));
     return full !== null && existsSync(full);
+  }
+
+  async branchHead(branch: string): Promise<string> {
+    return exec("git", ["rev-parse", branch], this.root);
+  }
+
+  async changedBetween(from: string, to: string): Promise<FileChange[]> {
+    return parseNameStatus(await exec("git", ["diff", "--name-status", "-M", from, to], this.root));
+  }
+
+  async fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>> {
+    const ids: Record<string, string | null> = {};
+    for (const path of paths) ids[path] = await exec("git", ["rev-parse", "--verify", "--quiet", `${ref}:${path}`], this.root).catch(() => null);
+    return ids;
+  }
+
+  async diffFiles(from: string, to: string, paths: string[]): Promise<string> {
+    const out = await exec("git", ["diff", "--stat", "--patch", from, to, "--", ...paths], this.root).catch(() => "");
+    return out.length > 3000 ? `${out.slice(0, 2999)}…` : out;
+  }
+
+  async runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }> {
+    const cwd = this.deskPath(workerName);
+    const shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };
+    return new Promise((resolve) => {
+      let output = "";
+      const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-6000));
+      const child = spawn(shell.cmd, shell.args, { cwd, env: { ...process.env, CI: "1", FORCE_COLOR: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      child.stdout.on("data", keep);
+      child.stderr.on("data", keep);
+      const timer = setTimeout(() => {
+        output += `\n(Stopped after ${Math.round(timeoutMs / 60_000)} minutes.)`;
+        child.kill("SIGTERM");
+      }, timeoutMs);
+      child.on("error", (error) => {
+        clearTimeout(timer);
+        resolve({ exitCode: null, output: `${output}\n${error.message}`.trim() });
+      });
+      child.on("close", (code) => {
+        clearTimeout(timer);
+        resolve({ exitCode: code, output: output.trim().split("\n").slice(-40).join("\n") });
+      });
+    });
   }
 
   async changedFiles(branch: string): Promise<FileChange[]> {

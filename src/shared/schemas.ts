@@ -2,7 +2,7 @@
 // and tool inputs from agents. Server code parses with these; the UI uses the
 // inferred types so both sides agree.
 import { z } from "zod";
-import { MAX_WORKERS, WORKER_NAMES } from "./names.js";
+import { MAX_WORKERS, QA_NAME, WORKER_NAMES } from "./names.js";
 import { SKILL_KEYS, type Skill } from "./skills.js";
 
 const text = (max: number) => z.string().trim().min(1, "Can't be empty").max(max, `At most ${max} characters`);
@@ -109,6 +109,17 @@ export const openPullRequestInput = {
     .describe("One entry per acceptance criterion, by number. Required for tasks with a spec."),
 };
 
+export const reportTestsInput = {
+  result: z.enum(["pass", "fail"]).describe("pass if the code meets the spec and every test passes; fail if you found a problem"),
+  testsAdded: z.array(z.string().trim().min(1).max(200)).max(30).optional().describe("The test files you added or changed"),
+  notes: text(1000).describe("What you tested, in a sentence or two"),
+  failures: z
+    .array(z.strictObject({ test: text(200).describe("The failing test, or the case"), reason: text(500).describe("What's wrong, specifically") }))
+    .max(20)
+    .optional()
+    .describe("Required for a fail: each problem the builder must fix"),
+};
+
 export const replyToReviewInput = {
   text: text(4000).describe("What you changed for the review, and anything you disagreed with and why. Posted on the PR."),
 };
@@ -144,6 +155,16 @@ const mcpServers = z
   .record(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,30}$/, "A server name is lowercase letters, digits, - and _."), mcpServerSchema)
   .refine((servers) => !("cubicle" in servers), `"cubicle" is Cubicle's own server. Pick another name.`);
 
+/** The QA tester, when hired. */
+const qaSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  name: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z'-]{0,15}$/, "A name is one word of letters, up to 16 characters.")
+    .default(QA_NAME),
+  model: z.string().trim().min(1).max(60).optional(),
+});
+
 /** One worker in `team`: any field left out keeps the default for that seat. */
 export const teamMemberSchema = z.strictObject({
   name: z
@@ -177,9 +198,18 @@ export const configSchema = z
     env: envVars.default({}),
     /** When Cubicle closes, agents in the middle of a turn finish it; Cubicle picks them up when it starts again. */
     keepAgentsRunning: z.boolean().default(true),
+    /** A QA tester: writes tests against each task's spec and runs the suite before the task reaches you. */
+    qa: qaSchema.optional(),
+    /** The command QA's runs are checked with (Cubicle runs it itself). Defaults to the detected test command. */
+    testCommand: z.string().trim().min(1).max(300).optional(),
   })
   .superRefine((config, ctx) => {
-    const names = (config.team ?? []).map((m, i) => (m.name ?? WORKER_NAMES[i] ?? "").toLowerCase());
+    const names = (config.team ?? Array.from({ length: config.workers }, () => ({}) as TeamMember)).map((m, i) =>
+      (m.name ?? WORKER_NAMES[i] ?? "").toLowerCase(),
+    );
+    const qaName = config.qa?.enabled ? (config.qa.name ?? QA_NAME).toLowerCase() : null;
+    if (qaName && (names.includes(qaName) || qaName === "lead"))
+      ctx.addIssue({ code: "custom", path: ["qa", "name"], message: `A builder is already called "${qaName}". Give the QA tester another name.` });
     const dupe = names.find((n, i) => names.indexOf(n) !== i);
     if (dupe)
       ctx.addIssue({
@@ -218,6 +248,8 @@ export const settingsBody = z.strictObject({
   mcpServers: mcpServers.default({}),
   env: envVars.default({}),
   keepAgentsRunning: z.boolean().default(true),
+  qa: qaSchema.default({ enabled: false, name: QA_NAME }),
+  testCommand: z.string().trim().max(300).optional(),
 });
 export type Settings = z.infer<typeof settingsBody>;
 

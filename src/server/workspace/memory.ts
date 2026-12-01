@@ -63,8 +63,48 @@ export class MemoryWorkspace implements Workspace {
   }
 
   /** Test and demo helper: records a commit on a branch. */
-  commit(branch: string, message: string) {
+  commit(branch: string, message: string, files: string[] = []) {
     this.commits.set(branch, [...(this.commits.get(branch) ?? []), message]);
+    this.commitFiles.set(branch, [...(this.commitFiles.get(branch) ?? []), files]);
+  }
+
+  /** The files each pretend commit touched, per branch (in order, like commits). */
+  readonly commitFiles = new Map<string, string[][]>();
+  /** Test and demo helper: the next run in a desk exits with this code and output. */
+  readonly nextRuns = new Map<string, { exitCode: number; output: string }>();
+
+  async branchHead(branch: string): Promise<string> {
+    return `${branch}@${this.commits.get(branch)?.length ?? 0}`;
+  }
+
+  async changedBetween(from: string, to: string): Promise<FileChange[]> {
+    const [branch = "", start = "0"] = from.split("@");
+    const end = to.includes("@") ? Number(to.split("@")[1]) : (this.commitFiles.get(branch)?.length ?? 0);
+    const files = (this.commitFiles.get(branch) ?? []).slice(Number(start), end).flat();
+    return [...new Set(files)].map((path) => ({ status: "M", path }));
+  }
+
+  async fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>> {
+    const branch = ref.split("@")[0] ?? ref;
+    const upTo = ref.includes("@") ? Number(ref.split("@")[1]) : undefined;
+    const history = (this.commitFiles.get(branch) ?? []).slice(0, upTo);
+    const ids: Record<string, string | null> = {};
+    for (const path of paths) {
+      // "!path" in a pretend commit means the file was deleted.
+      const last = history.map((files, i) => (files.includes(path) || files.includes(`!${path}`) ? i : -1)).filter((i) => i >= 0).pop();
+      ids[path] = last === undefined || history[last]!.includes(`!${path}`) ? null : `${branch}#${last}:${path}`;
+    }
+    return ids;
+  }
+
+  async diffFiles(from: string, to: string, paths: string[]): Promise<string> {
+    return paths.map((p) => `--- ${from}:${p}\n+++ ${to}:${p}\n(changed)`).join("\n");
+  }
+
+  async runInDesk(workerName: string): Promise<{ exitCode: number | null; output: string }> {
+    const scripted = this.nextRuns.get(workerName);
+    this.nextRuns.delete(workerName);
+    return scripted ?? { exitCode: 0, output: " ✓ all tests passed (demo)" };
   }
 
   async branchCommits(branch: string): Promise<string[]> {

@@ -5,13 +5,15 @@
 // Every refusal is a ToolError with a sentence the model can act on.
 import { skillTitle } from "../../shared/skills.js";
 import { branchForTask, isValidBranch } from "../../shared/names.js";
-import type { Agent, BuildReport, CheckGate, RiskReason, Task, TaskSpec } from "../../shared/types.js";
+import type { Agent, BuildReport, CheckGate, QaResult, RiskReason, Task, TaskSpec } from "../../shared/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
-import { assignmentNotice } from "./prompts.js";
+import { assignmentNotice, qaBrief, qaFailureNotice } from "./prompts.js";
 import {
   applyRiskFloor,
   checkBuildReport,
+  GATE_LABEL,
+  isTestPath,
   checkRoute,
   missingRules,
   prSection,
@@ -52,6 +54,8 @@ export class ToolHost {
     private readonly store: Store,
     private readonly workspace: Workspace,
     private readonly notify: Notify,
+    /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
+    private readonly testCommand: () => string | null = () => store.stack()?.test ?? null,
   ) {}
 
   // ---- helpers ----
@@ -62,8 +66,8 @@ export class ToolHost {
     return agent;
   }
 
-  private requireRole(agent: Agent, role: Agent["role"]) {
-    if (agent.role !== role) throw new ToolError(`Only the ${role} can do that.`);
+  private requireRole(agent: Agent, ...roles: Agent["role"][]) {
+    if (!roles.includes(agent.role)) throw new ToolError(`Only the ${roles.join(" or ")} can do that.`);
   }
 
   private findAgentByName(name: string): Agent | undefined {
@@ -86,9 +90,9 @@ export class ToolHost {
     this.store.updateTask(task.id, { ...patch, status: to });
   }
 
-  /** Check roles on the team. None exist yet: QA, security and review arrive as roles you can hire. */
+  /** Check roles on the team: QA when a tester is hired. (Security and review arrive as their own roles.) */
   private hiredGates(): Set<CheckGate> {
-    return new Set();
+    return new Set<CheckGate>(this.store.qa() ? ["qa"] : []);
   }
 
   private currentTask(agent: Agent): Task {
@@ -186,6 +190,157 @@ export class ToolHost {
       rules,
     };
     return applyRiskFloor(spec, riskSignals([title, description, spec.goal, ...spec.acceptance, ...spec.edgeCases], files));
+  }
+
+  // ---- QA ----
+
+  /**
+   * Moves a built task through its checks: QA when it's pending, then on to
+   * you once nothing is pending and nothing failed.
+   */
+  private async advanceChecks(taskId: string): Promise<void> {
+    const task = this.store.task(taskId);
+    if (!task || task.status !== "checks") return;
+    const checks = task.checks ?? [];
+    if (checks.some((c) => c.status === "failed" || c.status === "running")) return;
+    const next = checks.find((c) => c.status === "pending");
+    if (next?.gate === "qa") return this.dispatchQa(task);
+    if (next) return; // a check whose role isn't built yet (security, review) can't be pending
+    const passed = checks.filter((c) => c.status === "passed").map((c) => GATE_LABEL[c.gate]);
+    this.moveTask(task, "review", { note: passed.length > 0 ? `Passed ${passed.join(" and ")}: ready for you` : "Pull request open" });
+    this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`);
+  }
+
+  /** Gives a task to the QA tester if they're free: QA gets the branch, the builder's copy is cleared away. */
+  private async dispatchQa(task: Task): Promise<void> {
+    const qa = this.store.qa();
+    if (!qa || !task.branch) return;
+    if (qa.taskId || qa.paused) {
+      const note = `Waiting for ${qa.name} (QA)`;
+      if (task.note !== note) this.store.updateTask(task.id, { note });
+      return;
+    }
+    const builder = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
+    try {
+      // One copy of a branch at a time: the builder's desk goes, QA's comes.
+      if (builder && builder.branch === task.branch && builder.taskId !== task.id) {
+        this.store.updateAgent(builder.id, { branch: null });
+        await this.workspace.removeDesk(builder.name);
+      }
+      await this.workspace.createDesk(qa.name, task.branch);
+    } catch (error) {
+      this.store.log(qa.id, "error", `Couldn't set up QA's desk: ${(error as Error).message}`);
+      return;
+    }
+    const start = await this.workspace.branchHead(task.branch);
+    const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "running" as const, note: `${qa.name} is testing it` } : c));
+    this.store.updateTask(task.id, { qaStart: start, checks, note: `${qa.name} is testing it against the spec` });
+    this.store.updateAgent(qa.id, { taskId: task.id, branch: task.branch });
+    this.notify(qa.id, "Cubicle", qaBrief(this.store.task(task.id)!, this.testCommand()));
+  }
+
+  /** On each check: QA failures go back to a builder who's now free, and waiting tasks reach a free QA. */
+  private async retryChecks(task: Task): Promise<void> {
+    const qa = task.checks?.find((c) => c.gate === "qa");
+    if (qa?.status === "failed" && task.qa && !task.qa.passed) await this.returnToBuilder(task);
+    else if (qa?.status === "pending") await this.dispatchQa(task);
+  }
+
+  /** QA hands back: Cubicle checks what QA changed, runs the tests itself, and moves the task on or back. */
+  async reportTests(
+    agentId: string,
+    input: { result: "pass" | "fail"; testsAdded?: string[]; notes: string; failures?: { test: string; reason: string }[] },
+  ): Promise<string> {
+    const agent = this.agent(agentId);
+    this.requireRole(agent, "qa");
+    const task = this.currentTask(agent);
+    if (task.status !== "checks" || !task.branch) throw new ToolError(`${task.id} isn't waiting for QA (it's ${label(task.status)}).`);
+    if (input.result === "fail" && (input.failures ?? []).length === 0) {
+      throw new ToolError("A failing result needs failures: which test, and what's wrong, so the builder can fix it.");
+    }
+    const branch = task.branch;
+    const head = await this.workspace.branchHead(branch);
+    const qaChanges = task.qaStart ? await this.workspace.changedBetween(task.qaStart, head) : [];
+
+    // QA writes tests, nothing else.
+    const notTests = qaChanges.filter((c) => !isTestPath(c.path) || (c.from !== undefined && !isTestPath(c.from)));
+    if (notTests.length > 0) {
+      throw new ToolError(
+        `QA only changes test files. These aren't tests:\n${notTests.map((c) => `- ${c.path}`).join("\n")}\n` +
+          `Put them back (git restore --source=${task.qaStart} -- <file>, then commit). If the code needs fixing, report it as a failure: that's the builder's job.`,
+      );
+    }
+    const flagged = (await this.workspace.branchCommits(branch)).flatMap(findAiAttribution);
+    if (flagged.length > 0) throw new ToolError(`Some commits have AI attribution lines (${flagged[0]}). Remove them and try again.`);
+    const removed = removedTests(await this.workspace.changedFiles(branch).catch(() => []));
+    if (removed.length > 0) throw new ToolError(`This branch removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}. Put them back.`);
+
+    // Cubicle's own check: it runs the tests in QA's copy of the branch.
+    const command = this.testCommand();
+    const run = command ? await this.workspace.runInDesk(agent.name, command, 10 * 60_000) : null;
+    const passed = input.result === "pass" && (run ? run.exitCode === 0 : true);
+
+    if (qaChanges.length > 0) {
+      try {
+        await this.workspace.openPullRequest(branch, task.title, task.title); // pushes QA's tests to the same PR
+      } catch (error) {
+        throw new ToolError(`Couldn't push your tests: ${(error as Error).message}`);
+      }
+    }
+    const written = qaChanges.filter((c) => !c.status.startsWith("D")).map((c) => c.path);
+    const ids = await this.workspace.fileIds(head, written);
+    const owned = { ...task.qaOwned, ...Object.fromEntries(Object.entries(ids).filter((e): e is [string, string] => e[1] !== null)) };
+    const result: QaResult = {
+      passed,
+      command,
+      exitCode: run?.exitCode ?? null,
+      output: run?.output ?? "",
+      verified: run !== null,
+      testsAdded: written,
+      notes: input.notes,
+      failures: input.failures ?? (run && run.exitCode !== 0 ? [{ test: command!, reason: `exited with ${run.exitCode}` }] : []),
+      at: Date.now(),
+    };
+    const summary = passed
+      ? `${run ? `\`${command}\` passed` : "Passed (no test command to verify with)"}${written.length > 0 ? `, ${written.length} test file${written.length === 1 ? "" : "s"} added` : ""}`
+      : `Failed: ${result.failures.map((f) => f.test).join(", ") || `\`${command}\` exited with ${run?.exitCode}`}`;
+    const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: passed ? ("passed" as const) : ("failed" as const), note: summary } : c));
+    this.store.updateTask(task.id, { qa: result, qaOwned: owned, qaHead: head, checks, note: `QA: ${summary}` });
+    await this.releaseChecker(task);
+
+    if (passed) await this.advanceChecks(task.id);
+    else await this.returnToBuilder(this.store.task(task.id)!);
+    await this.dispatchWaitingQa();
+    return passed
+      ? `Recorded. ${summary}. The task moves on.`
+      : `Recorded. ${summary}. It goes back to the builder; your tests are kept and they can't change them.`;
+  }
+
+  /** QA found problems: the task goes back to its builder, with what failed. */
+  private async returnToBuilder(task: Task): Promise<void> {
+    const qa = task.qa;
+    if (!qa) return;
+    const qaName = this.store.qa()?.name ?? "QA";
+    await this.sendBack(task, {
+      waiting: "QA failures",
+      note: `Fixing what ${qaName} found`,
+      notice: () => qaFailureNotice(task, qaName),
+      leadNote: (worker) => `${qaName} found problems with "${task.title}"; ${worker} is fixing them.`,
+    });
+  }
+
+  /** Frees the QA tester from a task (its desk goes; the branch stays). */
+  private async releaseChecker(task: Task): Promise<void> {
+    const qa = this.store.qa();
+    if (!qa || qa.taskId !== task.id) return;
+    this.store.updateAgent(qa.id, { taskId: null, branch: null });
+    await this.workspace.removeDesk(qa.name).catch(() => undefined);
+  }
+
+  /** The next task waiting for QA, once QA is free. */
+  private async dispatchWaitingQa(): Promise<void> {
+    const waiting = this.store.tasksWithStatus("checks").find((t) => t.checks?.some((c) => c.gate === "qa" && c.status === "pending"));
+    if (waiting) await this.dispatchQa(waiting);
   }
 
   /** The lead rewrites a task that nobody has started: its title, description, spec or what it waits for. */
@@ -297,7 +452,8 @@ export class ToolHost {
 
   getMyTask(agentId: string): string {
     const agent = this.agent(agentId);
-    this.requireRole(agent, "worker");
+    this.requireRole(agent, "worker", "qa");
+    if (agent.role === "qa") return qaBrief(this.currentTask(agent), this.testCommand());
     const task = this.currentTask(agent);
     return [
       `Task ${task.id}: "${task.title}" [${label(task.status)}]`,
@@ -323,6 +479,7 @@ export class ToolHost {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker");
     const task = this.currentTask(agent);
+    const previousPr = task.prUrl; // read now: the task is updated in place below
     const branch = task.branch;
     if (!branch || !isValidBranch(branch)) {
       throw new ToolError(`Branch "${branch}" isn't feat/<name>. Ask the lead to reassign the task.`);
@@ -360,6 +517,22 @@ export class ToolHost {
       );
     }
 
+    // QA's tests are QA's: a builder can't change or delete them (compared by git object id).
+    if (task.qaOwned && Object.keys(task.qaOwned).length > 0) {
+      const paths = Object.keys(task.qaOwned);
+      const now = await this.workspace.fileIds(branch, paths);
+      const touched = paths.filter((p) => now[p] !== task.qaOwned![p]);
+      if (touched.length > 0) {
+        const qaName = this.store.qa()?.name ?? "QA";
+        const diff = task.qaHead ? await this.workspace.diffFiles(task.qaHead, branch, touched) : "";
+        throw new ToolError(
+          `These tests belong to ${qaName}, and this branch changes or deletes them:\n${touched.map((p) => `- ${p}`).join("\n")}\n` +
+            (diff ? `\n${diff}\n\n` : "") +
+            `Put them back${task.qaHead ? ` (git restore --source=${task.qaHead} -- <file>, then commit)` : ""} and fix the code instead. If a test is wrong, send_message ${qaName} and say why.`,
+        );
+      }
+    }
+
     // The risk floor again, on what the branch actually touches.
     let raised: string | null = null;
     if (spec) ({ spec, raised } = applyRiskFloor(spec, riskSignals([], changes.map((c) => c.path))));
@@ -390,10 +563,12 @@ export class ToolHost {
       ...(spec ? { checks } : {}),
     });
     this.store.updateAgent(agent.id, { taskId: null });
+    if (next === "checks") await this.advanceChecks(task.id);
     const lead = this.store.lead();
-    this.store.addMessage(agent.id, lead.id, `Opened ${where} for "${task.title}".`);
-    this.notify(lead.id, agent.name, `I opened ${where} for ${task.id} "${task.title}". I'm free for the next task.`);
-    return `Opened ${where}${pr ? `: ${pr.url}` : ""}. The task is in review and you're free.`;
+    const verb = previousPr && pr && previousPr === pr.url ? "Updated" : "Opened"; // a push after feedback or QA
+    this.store.addMessage(agent.id, lead.id, `${verb} ${where} for "${task.title}".`);
+    this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`);
+    return `${verb} ${where}${pr ? `: ${pr.url}` : ""}. ${next === "checks" ? "It's going through its checks" : "The task is in review"}, and you're free.`;
   }
 
   /** A worker replies on its PR to the review feedback it got. */
@@ -467,6 +642,7 @@ export class ToolHost {
       if (!task.prUrl) continue;
       const state = await this.workspace.pullRequestState(task.prUrl).catch(() => null);
       if (state === "merged") {
+        await this.releaseChecker(task); // merged while QA was testing it
         this.moveTask(task, "done", { note: "Merged" });
         await this.releaseDesk(task);
         const lead = this.store.lead();
@@ -479,6 +655,8 @@ export class ToolHost {
       } else if (state === "closed") {
         this.moveTask(task, "assigned", { note: "PR closed without merging" });
         if (task.assigneeId) this.notify(this.store.lead().id, "Cubicle", `The PR for ${task.id} was closed without merging.`);
+      } else if (state === "open" && task.status === "checks") {
+        await this.retryChecks(task); // QA holds the branch: GitHub feedback waits until it reaches you
       } else if (state === "open") {
         await this.checkHealth(task);
         const now = this.store.task(task.id);

@@ -102,6 +102,32 @@ describe("GitWorkspace: what a branch changes", () => {
   });
 });
 
+describe("GitWorkspace: what QA needs", () => {
+  it("follows QA's commits, identifies files, diffs them and runs a command in a desk", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Margaret", "feat/qa-check");
+    const start = await ws.branchHead("feat/qa-check");
+    mkdirSync(join(desk.path, "tests"), { recursive: true });
+    writeFileSync(join(desk.path, "tests", "edge.test.js"), "process.exit(1);\n");
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add edge tests");
+    const head = await ws.branchHead("feat/qa-check");
+    expect(head).not.toBe(start);
+    expect(await ws.changedBetween(start, head)).toEqual([{ status: "A", path: "tests/edge.test.js" }]);
+
+    const ids = await ws.fileIds(head, ["tests/edge.test.js", "nope.js"]);
+    expect(ids["tests/edge.test.js"]).toMatch(/^[0-9a-f]{40}$/);
+    expect(ids["nope.js"]).toBeNull();
+
+    writeFileSync(join(desk.path, "tests", "edge.test.js"), "process.exit(0);\n");
+    git(desk.path, "commit", "-q", "-am", "Loosen it");
+    expect(await ws.diffFiles(head, "feat/qa-check", ["tests/edge.test.js"])).toMatch(/-process.exit\(1\);\n\+process.exit\(0\);/);
+
+    expect(await ws.runInDesk("Margaret", "node tests/edge.test.js", 30_000)).toEqual({ exitCode: 0, output: "" });
+    expect((await ws.runInDesk("Margaret", "node -e \"console.log('boom'); process.exit(3)\"", 30_000)).exitCode).toBe(3);
+  });
+});
+
 describe("githubRepoPath", () => {
   it.each([
     ["https://github.com/Eternal128/cubicle.git", "Eternal128/cubicle"],

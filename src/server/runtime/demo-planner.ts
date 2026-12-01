@@ -13,6 +13,8 @@ export interface DemoTask {
   commit: string;
   /** One task per plan asks the human something before building. */
   question?: string;
+  /** A bug the demo's QA tester finds the first time it tests this task. */
+  qaFinds?: { test: string; reason: string };
   /** A hand-written spec (otherwise one is drawn from the description). */
   goal?: string;
   acceptance?: string[];
@@ -85,6 +87,10 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
       "Unit tests cover the estimate",
     ],
     edgeCases: ["Orders placed at the weekend", "Business days or calendar days: ask before building"],
+    qaFinds: {
+      test: "estimate.edge.test.ts › an order placed on a Saturday",
+      reason: "It arrives a day early: Saturday is counted as a business day.",
+    },
   },
   {
     title: "Add tests for the cart total",

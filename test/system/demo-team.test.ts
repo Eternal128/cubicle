@@ -161,7 +161,8 @@ describe("a demo team", () => {
 
     // She committed a fix, replied on the PR, and pushed to the same PR.
     expect(store.task(task.id)).toMatchObject({ status: "review", prUrl: url });
-    expect(ws.commits.get(task.branch!)!.length).toBe(before + 1);
+    // Her fix, then QA's re-check of the new code (QA tests every push).
+    expect(ws.commits.get(task.branch!)!.slice(before)).toEqual(["Add a test for the empty case", `Add edge-case tests for ${task.title.toLowerCase()}`]);
     const reply = (await ws.pullRequestFeedback(url)).at(-1)!;
     expect(reply.body).toMatch(/^Thanks! Added a test[\s\S]*_Ada, via Cubicle_ <!-- cubicle:agent-reply -->$/);
     expect(ws.pullRequests.size).toBe(3);

@@ -1,0 +1,142 @@
+// The QA tester, through the real tool host with the in-memory repo. Cubicle,
+// not QA's word, decides: it checks what QA changed, runs the tests itself,
+// and guards QA's tests from the builder.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { App } from "../../src/server/app.js";
+import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
+import { demoApp } from "../helpers.js";
+
+let app: App;
+let ws: MemoryWorkspace;
+beforeEach(async () => {
+  app = await demoApp(); // the demo team: Ada, Linus, and Margaret on QA
+  ws = app.workspace as MemoryWorkspace;
+});
+afterEach(() => app.close());
+
+const spec = { description: "Context.", goal: "Theme switch", acceptance: ["It switches", "It remembers"], risk: "low" as const };
+const handoff = {
+  title: "Add theme switch",
+  body: "Adds it.",
+  tested: { commands: ["npm test"] },
+  criteria: [
+    { criterion: 1, met: true, evidence: "Header.tsx" },
+    { criterion: 2, met: true, evidence: "theme.test.ts" },
+  ],
+};
+
+/** A task built by Ada and handed to checks: QA has it. */
+async function builtBy(worker: "Ada" | "Linus", title: string) {
+  await app.tools.createTask("lead", { ...spec, title });
+  const task = app.store.tasks().find((t) => t.title === title)!;
+  await app.tools.assignTask("lead", { taskId: task.id, workerName: worker });
+  const branch = app.store.task(task.id)!.branch!;
+  ws.commit(branch, "Add theme switch", ["src/theme.ts"]);
+  await app.tools.openPullRequest(worker.toLowerCase(), { ...handoff, title });
+  return app.store.task(task.id)!;
+}
+
+describe("QA", () => {
+  it("gets the branch, its own copy of it, and the spec with the builder's evidence", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    expect(task).toMatchObject({ status: "checks", note: "Margaret is testing it against the spec" });
+    expect(app.store.agent("margaret")).toMatchObject({ taskId: task.id, branch: task.branch });
+    expect(ws.desks.has("Ada")).toBe(false); // one copy of a branch at a time
+    expect(ws.desks.get("Margaret")?.branch).toBe(task.branch);
+    const brief = app.tools.getMyTask("margaret");
+    expect(brief).toMatch(/1\. It switches\n2\. It remembers/);
+    expect(brief).toMatch(/The builder says:\n1\. met: Header.tsx/);
+  });
+
+  it("passes it on when Cubicle's own run agrees, and records the tests QA owns", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    ws.commit(task.branch!, "Add edge-case tests", ["src/theme.edge.test.ts"]);
+    const reply = await app.tools.reportTests("margaret", { result: "pass", testsAdded: ["src/theme.edge.test.ts"], notes: "Edge cases." });
+    expect(reply).toMatch(/`npm test` passed, 1 test file added/);
+    const after = app.store.task(task.id)!;
+    expect(after).toMatchObject({ status: "review", qa: { passed: true, verified: true, command: "npm test", exitCode: 0 } });
+    expect(after.checks!.find((c) => c.gate === "qa")!.status).toBe("passed");
+    expect(Object.keys(after.qaOwned!)).toEqual(["src/theme.edge.test.ts"]);
+    expect(app.store.agent("margaret")!.taskId).toBeNull();
+    expect(ws.desks.has("Margaret")).toBe(false);
+  });
+
+  it("goes by Cubicle's run, not QA's word", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    ws.nextRuns.set("Margaret", { exitCode: 1, output: "✗ theme › remembers after reload" });
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Looks fine." });
+    const after = app.store.task(task.id)!;
+    expect(after.qa).toMatchObject({ passed: false, exitCode: 1 });
+    expect(after.status).toBe("in_progress"); // back to Ada
+    expect(app.store.agent("ada")!.taskId).toBe(task.id);
+  });
+
+  it("sends failures back to the builder with what failed, and QA's tests can't be changed", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    ws.commit(task.branch!, "Add edge-case tests", ["src/theme.edge.test.ts"]);
+    ws.nextRuns.set("Margaret", { exitCode: 1, output: "✗ an empty preference" });
+    await app.tools.reportTests("margaret", {
+      result: "fail",
+      testsAdded: ["src/theme.edge.test.ts"],
+      notes: "One edge case fails.",
+      failures: [{ test: "theme.edge.test.ts › an empty preference", reason: "Throws instead of following the system setting." }],
+    });
+    expect(app.store.task(task.id)).toMatchObject({ status: "in_progress", note: "Fixing what Margaret found" });
+    expect(app.store.snapshot().messages.filter((m) => m.from === "ada").map((m) => m.text)).toEqual(['Opened PR #1 for "Add theme switch".']);
+
+    // Ada "fixes" it by editing QA's test: refused, with the diff.
+    ws.commit(task.branch!, "Loosen the test", ["src/theme.edge.test.ts"]);
+    await expect(app.tools.openPullRequest("ada", handoff)).rejects.toThrow(
+      /These tests belong to Margaret, and this branch changes or deletes them:\n- src\/theme.edge.test.ts[\s\S]*fix the code instead/,
+    );
+  });
+
+  it("says the PR was updated, not opened again, when the builder pushes a fix", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    ws.nextRuns.set("Margaret", { exitCode: 1, output: "✗" });
+    await app.tools.reportTests("margaret", { result: "fail", notes: "x", failures: [{ test: "t", reason: "r" }] });
+    ws.commit(task.branch!, "Fix it", ["src/theme.ts"]);
+    expect(await app.tools.openPullRequest("ada", handoff)).toMatch(/^Updated PR #1: .*going through its checks/);
+    expect(app.store.snapshot().messages.at(-1)!.text).toBe('Updated PR #1 for "Add theme switch".');
+  });
+
+  it("only lets QA change test files", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    ws.commit(task.branch!, "Fix it myself", ["src/theme.ts", "src/theme.edge.test.ts"]);
+    await expect(app.tools.reportTests("margaret", { result: "pass", notes: "Fixed." })).rejects.toThrow(/QA only changes test files. These aren't tests:\n- src\/theme.ts/);
+    await expect(app.tools.reportTests("margaret", { result: "fail", notes: "Bad." })).rejects.toThrow(/needs failures/);
+  });
+
+  it("says when it couldn't check QA's result itself", async () => {
+    app.store.setStack(null); // no test command detected
+    const task = await builtBy("Ada", "Add theme switch");
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Manual check." });
+    expect(app.store.task(task.id)!.qa).toMatchObject({ passed: true, verified: false, command: null });
+  });
+
+  it("takes one task at a time; the next waits, then follows", async () => {
+    const first = await builtBy("Ada", "Add theme switch");
+    const second = await builtBy("Linus", "Add a footer");
+    expect(app.store.task(second.id)).toMatchObject({ status: "checks", note: "Waiting for Margaret (QA)" });
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    expect(app.store.task(first.id)!.status).toBe("review");
+    expect(app.store.agent("margaret")!.taskId).toBe(second.id);
+  });
+});
+
+describe("the demo team with QA", () => {
+  it("finds the weekend bug in the shipping estimate, and the builder fixes it before it reaches you", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+    const shipping = store.tasks().find((t) => t.title === "Show a shipping estimate at checkout")!;
+    expect(shipping.status).toBe("review");
+    expect(shipping.qa).toMatchObject({ passed: true });
+    const linus = store.snapshot().log.filter((l) => l.agentId === "linus").map((l) => l.text);
+    expect(linus).toContain("Good catch from QA. Fixing it, and leaving their test alone.");
+    expect(store.tasks().every((t) => t.status === "review" && t.checks?.[0]?.status === "passed")).toBe(true);
+  });
+});

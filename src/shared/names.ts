@@ -4,7 +4,10 @@
 export const LEAD_NAME = "Dr. Deadline";
 
 /** Named after computing pioneers. Eight is the most the office has room for. */
-export const WORKER_NAMES = ["Ada", "Linus", "Grace", "Alan", "Barbara", "Dennis", "Margaret", "Ken"] as const;
+export const WORKER_NAMES = ["Ada", "Linus", "Grace", "Alan", "Barbara", "Dennis", "Fran", "Guido"] as const;
+
+/** The QA tester's default name (Margaret Hamilton), when one is hired. */
+export const QA_NAME = "Margaret";
 
 export const MAX_WORKERS = WORKER_NAMES.length;
 

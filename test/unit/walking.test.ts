@@ -106,6 +106,22 @@ describe("choreography", () => {
     expect(errandsBetween(before, after)).toEqual([{ agentId: "ada", to: { kind: "tray" }, dwellMs: 1000 }]);
   });
 
+  it("has a builder drop a built task at the review table, and QA pick it up there", () => {
+    const before: TeamState = { ...initialState("acme", 1, true, undefined, { enabled: true, name: "Margaret" }), running: true };
+    before.tasks = [{ id: "a", title: "A", description: "", status: "in_progress", assigneeId: "ada", branch: "feat/a", prUrl: null, note: null, createdAt: 1, updatedAt: 1 }];
+    const built = structuredClone(before);
+    built.tasks[0]!.status = "checks";
+    built.tasks[0]!.checks = [{ gate: "qa", status: "running" }];
+    expect(errandsBetween(before, built)).toEqual([
+      { agentId: "ada", to: { kind: "tray" }, dwellMs: 900 },
+      { agentId: "margaret", to: { kind: "tray" }, dwellMs: 1000 },
+    ]);
+    const failed = structuredClone(built);
+    failed.tasks[0]!.status = "in_progress";
+    failed.tasks[0]!.checks = [{ gate: "qa", status: "failed" }];
+    expect(errandsBetween(built, failed)).toEqual([{ agentId: "ada", to: { kind: "tray" }, dwellMs: 1000 }]);
+  });
+
   it("doesn't walk anyone over for messages to or from the human", () => {
     const before = start();
     const after = structuredClone(before);

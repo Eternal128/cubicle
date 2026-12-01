@@ -17,6 +17,7 @@ import {
   openPullRequestInput,
   sendMessageInput,
   replyToReviewInput,
+  reportTestsInput,
   updateTaskInput,
 } from "../../shared/schemas.js";
 import type { Agent } from "../../shared/types.js";
@@ -37,6 +38,7 @@ async function respond(fn: () => string | Promise<string>): Promise<ToolResult> 
 export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
   lead: ["list_tasks", "create_task", "edit_task", "assign_task", "send_message", "ask_human"],
   worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human"],
+  qa: ["list_tasks", "get_my_task", "report_tests", "send_message", "ask_human"],
 };
 
 export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
@@ -120,6 +122,18 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
         inputSchema: openPullRequestInput,
       },
       (input) => respond(() => tools.openPullRequest(id, input)),
+    );
+  }
+
+  if (has("report_tests")) {
+    server.registerTool(
+      "report_tests",
+      {
+        description:
+          "Hand back the task you tested: pass or fail, the test files you added, a note, and for a fail each problem. Cubicle then runs the tests itself and pushes yours to the pull request.",
+        inputSchema: reportTestsInput,
+      },
+      (input) => respond(() => tools.reportTests(id, input)),
     );
   }
 
