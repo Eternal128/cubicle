@@ -2,6 +2,7 @@
 // and tool inputs from agents. Server code parses with these; the UI uses the
 // inferred types so both sides agree.
 import { z } from "zod";
+import { CHECKERS, type CheckerRole, noun } from "./checkers.js";
 import { MAX_WORKERS, WORKER_NAMES } from "./names.js";
 import { SKILL_KEYS, type Skill } from "./skills.js";
 
@@ -115,6 +116,39 @@ export const openPullRequestInput = {
     .describe("One entry per acceptance criterion, by number. Required for tasks with a spec."),
 };
 
+export const reportTestsInput = {
+  result: z.enum(["pass", "fail"]).describe("pass if the code meets the spec and every test passes; fail if you found a problem"),
+  testsAdded: z.array(z.string().trim().min(1).max(200)).max(30).optional().describe("The test files you added or changed"),
+  notes: text(1000).describe("What you tested, in a sentence or two"),
+  failures: z
+    .array(z.strictObject({ test: text(200).describe("The failing test, or the case"), reason: text(500).describe("What's wrong, specifically") }))
+    .max(20)
+    .optional()
+    .describe("Required for a fail: each problem the builder must fix"),
+};
+
+export const submitReviewInput = {
+  taskId: z.string().trim().min(1).max(40).describe("The task you reviewed, from get_my_task"),
+  verdict: z.enum(["approve", "request_changes"]).describe("approve if nothing critical or required is left; request_changes otherwise"),
+  summary: text(600).describe("One or two sentences: what the change does and your overall judgement"),
+  findings: z
+    .array(
+      z.strictObject({
+        severity: z
+          .enum(["critical", "required", "optional", "nit"])
+          .describe("critical: breaks things, loses data or opens a hole. required: must change before merge. optional: worth considering. nit: style, the author may ignore it"),
+        axis: z.enum(["correctness", "readability", "architecture", "security", "performance", "accessibility"]),
+        file: z.string().trim().min(1).max(200).describe("Repo-relative path"),
+        line: z.number().int().min(1).optional(),
+        issue: text(500).describe("What's wrong, specifically"),
+        fix: z.string().trim().max(500).optional().describe("What to do instead. Required for critical and required findings"),
+      }),
+    )
+    .max(25)
+    .default([]),
+  doneWell: z.array(text(300)).min(1, "Name at least one thing done well.").max(5).describe("What's good about the change and should stay"),
+};
+
 export const replyToReviewInput = {
   text: text(4000).describe("What you changed for the review, and anything you disagreed with and why. Posted on the PR."),
 };
@@ -150,6 +184,20 @@ const mcpServers = z
   .record(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,30}$/, "A server name is lowercase letters, digits, - and _."), mcpServerSchema)
   .refine((servers) => !("cubicle" in servers), `"cubicle" is Cubicle's own server. Pick another name.`);
 
+/** A checker (QA, an auditor, the reviewer), when hired. */
+const checkerSchema = (name: string) =>
+  z.strictObject({
+    enabled: z.boolean().default(false),
+    name: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z'-]{0,15}$/, "A name is one word of letters, up to 16 characters.")
+      .default(name),
+    model: z.string().trim().min(1).max(60).optional(),
+  });
+export type CheckerSetting = z.infer<ReturnType<typeof checkerSchema>>;
+const checkerShape = <T>(each: (role: CheckerRole, name: string) => T) =>
+  Object.fromEntries(CHECKERS.map((c) => [c.role, each(c.role, c.name)])) as Record<CheckerRole, T>;
+
 /** One worker in `team`: any field left out keeps the default for that seat. */
 export const teamMemberSchema = z.strictObject({
   name: z
@@ -183,9 +231,25 @@ export const configSchema = z
     env: envVars.default({}),
     /** When Cubicle closes, agents in the middle of a turn finish it; Cubicle picks them up when it starts again. */
     keepAgentsRunning: z.boolean().default(true),
+    /** The checkers you've hired (qa, security, accessibility, performance, reviewer): see shared/checkers.ts. */
+    ...checkerShape((_, name) => checkerSchema(name).optional()),
+    /** The command QA's runs are checked with (Cubicle runs it itself). Defaults to the detected test command. */
+    testCommand: z.string().trim().min(1).max(300).optional(),
   })
   .superRefine((config, ctx) => {
-    const names = (config.team ?? []).map((m, i) => (m.name ?? WORKER_NAMES[i] ?? "").toLowerCase());
+    const names = (config.team ?? Array.from({ length: config.workers }, () => ({}) as TeamMember)).map((m, i) =>
+      (m.name ?? WORKER_NAMES[i] ?? "").toLowerCase(),
+    );
+    // Everyone hired needs a name of their own: builders, the lead and each checker.
+    const taken = new Set([...names, "lead"]);
+    for (const c of CHECKERS) {
+      const hired = config[c.role];
+      if (!hired?.enabled) continue;
+      const name = (hired.name ?? c.name).toLowerCase();
+      if (taken.has(name))
+        ctx.addIssue({ code: "custom", path: [c.role, "name"], message: `Someone on the team is already called "${name}". Give the ${noun(c)} another name.` });
+      taken.add(name);
+    }
     const dupe = names.find((n, i) => names.indexOf(n) !== i);
     if (dupe)
       ctx.addIssue({
@@ -224,6 +288,8 @@ export const settingsBody = z.strictObject({
   mcpServers: mcpServers.default({}),
   env: envVars.default({}),
   keepAgentsRunning: z.boolean().default(true),
+  ...checkerShape((_, name) => checkerSchema(name).default({ enabled: false, name })),
+  testCommand: z.string().trim().max(300).optional(),
 });
 export type Settings = z.infer<typeof settingsBody>;
 

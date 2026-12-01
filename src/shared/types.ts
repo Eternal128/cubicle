@@ -1,9 +1,11 @@
 // The shapes the server and the web UI share. The server owns the state; the
 // UI receives a full snapshot on connect and then one event per change.
 
+import type { AuditGate, CheckerRole } from "./checkers.js";
 import type { Skill } from "./skills.js";
 
-export type Role = "lead" | "worker";
+/** lead plans; workers build; checkers (QA, the auditors, the reviewer) check what's built: see shared/checkers.ts. */
+export type Role = "lead" | "worker" | CheckerRole;
 
 /** What an agent is doing right now. Drives the desk light in the office. */
 export type AgentStatus =
@@ -70,8 +72,54 @@ export interface BuildReport {
   criteria: { criterion: number; met: boolean; evidence: string }[];
 }
 
+/** What QA handed back, and what Cubicle verified itself. */
+export interface QaResult {
+  passed: boolean;
+  /** The test command Cubicle ran in QA's copy of the branch, or null if none is known. */
+  command: string | null;
+  exitCode: number | null;
+  /** The last lines of the run's output. */
+  output: string;
+  /** False when Cubicle couldn't run the tests itself, so QA's word is all there is. */
+  verified: boolean;
+  testsAdded: string[];
+  notes: string;
+  failures: { test: string; reason: string }[];
+  at: number;
+}
+
+/** How much a review finding matters. Critical and required block the task; optional and nit don't. */
+export type ReviewSeverity = "critical" | "required" | "optional" | "nit";
+/** What a finding is about: the reviewer's five areas, plus accessibility for the accessibility auditor. */
+export type ReviewAxis = "correctness" | "readability" | "architecture" | "security" | "performance" | "accessibility";
+
+export interface ReviewFinding {
+  severity: ReviewSeverity;
+  axis: ReviewAxis;
+  /** Repo-relative path, and the line if there is one. */
+  file: string;
+  line?: number;
+  issue: string;
+  /** What to do about it. Required for critical and required findings. */
+  fix?: string;
+}
+
+/** What a reviewer or auditor handed back, after Cubicle checked it. */
+export interface CodeReview {
+  approved: boolean;
+  summary: string;
+  findings: ReviewFinding[];
+  /** At least one thing done well, so the builder knows what to keep. */
+  doneWell: string[];
+  /** The commit that was reviewed: a later push needs a new review. */
+  commit: string;
+  /** How many times this check has asked for changes to the task, this time included. */
+  changesAsked: number;
+  at: number;
+}
+
 /** A check a built task goes through. */
-export type CheckGate = "qa" | "security" | "review";
+export type CheckGate = "qa" | "security" | "accessibility" | "performance" | "review";
 export interface CheckStep {
   gate: CheckGate;
   /** skipped: nobody hired for it. */
@@ -103,6 +151,21 @@ export interface Task {
   build?: BuildReport;
   /** The checks after building, in order. */
   checks?: CheckStep[];
+  /** QA's last run on this task: what Cubicle itself ran, and what QA found. */
+  qa?: QaResult;
+  /**
+   * Test files QA wrote or changed, with their git object id at handoff.
+   * Builders can't change or delete them (Cubicle compares on every push).
+   */
+  qaOwned?: Record<string, string>;
+  /** The branch's last commit when QA handed back, to show builders what they changed. */
+  qaHead?: string;
+  /** The branch's last commit when QA picked it up: QA's changes are everything after it. */
+  qaStart?: string;
+  /** Each auditor's and the reviewer's last verdict on this task. */
+  reviews?: Partial<Record<AuditGate, CodeReview>>;
+  /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */
+  reviewStart?: string;
   createdAt: number;
   updatedAt: number;
   /** The GitHub issue this task resolves: its pull request closes it. */

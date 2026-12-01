@@ -234,7 +234,10 @@ Each gets a short ADR in `docs/decisions/`.
 | 010 | **Messages reach agents mid-turn** | Claude Code's input stays open; it echoes each message when it picks it up, so the UI shows Seen. Keeps the structured events a raw terminal would lose. |
 | 011 | **Turns outlive Cubicle** | A detached runner owns each turn and writes to `.cubicle/runs/`; Cubicle reads on from its cursor after a restart. No tmux. |
 | 012 | **Checked handoffs** | Spec and build reports with fixed shapes; Cubicle verifies files, rules, criteria, risk and tests itself. One task path; checks per risk tier. |
+| 013 | **A QA tester whose work Cubicle checks** | QA writes tests against the spec; Cubicle checks test-only changes, runs the tests itself, and guards QA's tests from builders. (Bet) |
 | 017 | **Start from a GitHub issue** | Hand an open issue to the lead from the chat; Cubicle fetches and quotes it as untrusted text; `create_task` links it only if handed over; the PR body gets `Closes #N`. |
+| 018 | **A code reviewer whose verdict Cubicle checks** | After QA, a read-only reviewer judges the diff against the spec; Cubicle checks the verdict matches the findings and the branch didn't change. (Bet) |
+| 019 | **Auditors, and a room for every checker** | Security, accessibility and performance auditors share the reviewer's checked hand-back; tasks reach the ones they need, in a fixed order. Each checker gets a room; speech shows as one caption line. (Bet) |
 
 ---
 

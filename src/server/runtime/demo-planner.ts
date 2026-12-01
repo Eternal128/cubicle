@@ -4,6 +4,8 @@
 // gets a sensible general plan built from the request's own words. Pure and
 // deterministic, so the demo always behaves the same for the same request.
 
+import type { AuditGate } from "../../shared/checkers.js";
+
 export interface DemoTask {
   title: string;
   description: string;
@@ -13,6 +15,10 @@ export interface DemoTask {
   commit: string;
   /** One task per plan asks the human something before building. */
   question?: string;
+  /** A bug the demo's QA tester finds the first time it tests this task. */
+  qaFinds?: { test: string; reason: string };
+  /** What the demo's reviewer or an auditor asks to change the first time they read this task. */
+  auditFinds?: Partial<Record<AuditGate, { file: string; line: number; issue: string; fix: string }>>;
   /** A hand-written spec (otherwise one is drawn from the description). */
   goal?: string;
   acceptance?: string[];
@@ -69,6 +75,14 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
       "The theme applies before the first paint, with no flash",
     ],
     edgeCases: ["No saved choice yet: follow the system setting"],
+    auditFinds: {
+      accessibility: {
+        file: "src/layout/Header.tsx",
+        line: 18,
+        issue: "The switch is an icon-only button with no name, so a screen reader just says \"button\" (WCAG 4.1.2 Name, Role, Value).",
+        fix: 'Add aria-label="Dark mode" and aria-pressed for its state. Check it with VoiceOver in Safari.',
+      },
+    },
   },
   {
     title: "Show a shipping estimate at checkout",
@@ -83,8 +97,17 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
       "Checkout shows 'Arrives by <date>' for every shipping option",
       "The dates come from the rules in src/shipping/rules.ts",
       "Unit tests cover the estimate",
+      "Checkout gets no slower: the estimate is worked out without a network request",
     ],
-    edgeCases: ["Orders placed at the weekend", "Business days or calendar days: ask before building"],
+    edgeCases: [
+      "Orders placed at the weekend",
+      "Business days or calendar days: ask before building",
+      "A postcode typed into the address form is sanitized before it's shown",
+    ],
+    qaFinds: {
+      test: "estimate.edge.test.ts › an order placed on a Saturday",
+      reason: "It arrives a day early: Saturday is counted as a business day.",
+    },
   },
   {
     title: "Add tests for the cart total",
@@ -100,6 +123,14 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
       "Coverage for src/cart/total.ts is above 90%",
     ],
     edgeCases: ["An empty cart", "Totals that round to the cent"],
+    auditFinds: {
+      review: {
+        file: "src/cart/total.test.ts",
+        line: 24,
+        issue: "The rounding test rounds before it compares, so a total that's a cent out still passes.",
+        fix: "Compare exact cents: expect(total(cart)).toBe(1999), not a rounded number.",
+      },
+    },
   },
 ];
 

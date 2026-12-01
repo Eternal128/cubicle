@@ -14,7 +14,7 @@ const url = (path: string) => `${app.url}${path}`;
 describe("HTTP API", () => {
   it("serves the state", async () => {
     const state = await (await fetch(url("/api/state"))).json();
-    expect(state.agents.map((a: { name: string }) => a.name)).toEqual(["Dr. Deadline", "Ada", "Linus"]);
+    expect(state.agents.map((a: { name: string }) => a.name)).toEqual(["Dr. Deadline", "Ada", "Linus", "Margaret", "Radia", "Vint", "Donald", "Edsger"]);
     expect(state.demo).toBe(true);
   });
 

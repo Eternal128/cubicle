@@ -78,6 +78,12 @@
   --px-carpet-line: #9fa7b7;
   --px-carpet-edge: #7d8596;
   --px-office-floor: #c9c0e6;
+  /* The checks wing: a floor colour per room */
+  --px-room-qa: #d2ebe5;
+  --px-room-security: #d5d9e4;
+  --px-room-accessibility: #f1e5c9;
+  --px-room-performance: #f3d8d2;
+  --px-room-reviewer: #e6dfcd;
   --px-rug: #b3a8db;
   --px-rug-dot: #d9d1f2;
   --px-door: #b98a5e;
@@ -128,6 +134,16 @@
   --px-tag: #262335;
   --px-label: #9d9383;
   --px-label-strong: #4a4458;
+  /* The floor plan: glass partitions, room plates, lab tile and the server room */
+  --px-glass: rgb(120 160 200 / 0.35);
+  --px-glass-edge: rgb(110 140 180 / 0.9);
+  --px-grid-line: rgb(40 50 80 / 0.07);
+  --px-server: #4a5066;
+  --px-server-line: #3b4058;
+  --px-server-dot: #565d76;
+  --plate-bg: rgb(255 255 255 / 0.9);
+  --plate-name: #2a2638;
+  --plate-role: #5f6378;
 }
 
 [data-theme="dark"] {
@@ -190,6 +206,11 @@
   --px-carpet-line: #3c4357;
   --px-carpet-edge: #2a2f3e;
   --px-office-floor: #332e4a;
+  --px-room-qa: #22393a;
+  --px-room-security: #2a2f3e;
+  --px-room-accessibility: #3a3426;
+  --px-room-performance: #3e2b2d;
+  --px-room-reviewer: #36322a;
   --px-rug: #3e3760;
   --px-rug-dot: #5a5285;
   --px-door: #6e5238;
@@ -223,4 +244,13 @@
   --px-tag: #0d0b14;
   --px-label: #6f6984;
   --px-label-strong: #d6d2e6;
+  --px-glass: rgb(150 160 230 / 0.22);
+  --px-glass-edge: rgb(160 170 240 / 0.6);
+  --px-grid-line: rgb(255 255 255 / 0.05);
+  --px-server: #262a38;
+  --px-server-line: #1c1f2a;
+  --px-server-dot: #313648;
+  --plate-bg: rgb(26 26 33 / 0.9);
+  --plate-name: #ecebf3;
+  --plate-role: #a9a7b8;
 }
