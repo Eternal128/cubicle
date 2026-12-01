@@ -30,11 +30,24 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
 
   // Every task reaches review with a pull request, then Done once "merged"
   // (the first only after its author answers the reviewer's comment).
+  // The task board pops up over the office.
+  await page.getByRole("button", { name: /Task board/ }).click();
   const done = page.getByLabel(/^Done: \d+$/);
   await expect(done).toHaveAttribute("aria-label", "Done: 3", { timeout: 30_000 });
   await expect(page.locator(".card .branch").first()).toContainText("feat/");
   await expect(page.locator(".msg").filter({ hasText: "Opened PR" }).first()).toBeVisible();
   await expect(page.locator(".spend")).not.toHaveText("$0.00");
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel(/^Done: \d+$/)).toBeHidden();
+
+  // The chat hides to a button and comes back.
+  await page.getByRole("button", { name: "Hide the chat (c)" }).click();
+  await expect(page.locator(".chat")).toBeHidden();
+  await page.getByRole("button", { name: /Team chat/ }).click();
+  await expect(page.locator(".chat")).toBeVisible();
+
+  // Workers wear their specialty on their name tag.
+  await expect(page.locator(".tag-skill").filter({ hasText: "Frontend" })).toBeVisible();
 
   // Click a desk to see what that agent did.
   await page.getByRole("button", { name: /^Ada, worker/ }).click();

@@ -162,7 +162,7 @@ export class Orchestrator {
       const brief = briefFor(agent, {
         repoName: this.workspace.repoName,
         leadName: lead.name,
-        workerNames: store.workers().map((w) => w.name),
+        workers: store.workers().map((w) => ({ name: w.name, skill: w.skill })),
         cwd,
       });
       const remaining = this.options.agentBudgetUsd - agent.costUsd;

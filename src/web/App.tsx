@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions } from "./data/reducer.js";
 import { useTeam } from "./data/useTeam.js";
@@ -15,20 +16,32 @@ export function App() {
   const { state, connection } = useTeam();
   useSounds(state);
   const [selected, setSelected] = useState<string | null>(null);
+  // Open from the start on wide screens; on a phone the office comes first.
+  const [chatOpen, setChatOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 760);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [bannerOpen, setBannerOpen] = useState(true);
+  const unread = useUnread(state, chatOpen);
   const chatInput = useRef<HTMLTextAreaElement>(null);
   const [, toggleTheme] = useTheme();
   const [, toggleSound] = useMuted();
 
-  // Shortcuts: "/" focuses the chat, "t" switches theme, Esc closes the drawer.
+  // Shortcuts: "/" opens and focuses the chat, "c" shows or hides it, "b" the
+  // task board, "t" switches theme, "m" mutes. Esc closes the board or drawer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
-      if (e.key === "Escape") setSelected(null);
+      if (e.key === "Escape") {
+        setSelected(null);
+        setBoardOpen(false);
+      }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "/") {
         e.preventDefault();
-        chatInput.current?.focus();
-      } else if (e.key === "t") toggleTheme();
+        setChatOpen(true);
+        requestAnimationFrame(() => chatInput.current?.focus());
+      } else if (e.key === "c") setChatOpen((open) => !open);
+      else if (e.key === "b") setBoardOpen((open) => !open);
+      else if (e.key === "t") toggleTheme();
       else if (e.key === "m") toggleSound();
     };
     window.addEventListener("keydown", onKey);
@@ -45,34 +58,74 @@ export function App() {
   }
 
   const select = (id: string) => setSelected((current) => (current === id ? null : id));
+  const questions = openQuestions(state);
+  const inReview = state.tasks.filter((t) => t.status === "review").length;
 
+  // The office fills the screen; everything else floats over it.
   return (
-    <div className={`app${selected ? " with-drawer" : ""}`}>
+    <div className="app">
       <TopBar state={state} connection={connection} />
-      {HOSTED_DEMO && <DemoBanner />}
-      <main className="layout">
+      <main className={`stage${chatOpen ? " chat-open" : ""}`}>
         <section className="office-wrap" aria-label="Office">
           <Office state={state} selectedId={selected} onSelect={select} />
-          <Legend />
         </section>
-        <div className="side">
-          <ActionItems items={openQuestions(state)} agents={state.agents} />
-          <ChatPanel state={state} inputRef={chatInput} />
+
+        <div className="overlay overlay-top">
+          {HOSTED_DEMO && bannerOpen && <DemoBanner onClose={() => setBannerOpen(false)} />}
+          <ActionItems items={questions} agents={state.agents} />
         </div>
-        <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={select} />
+
+        <div className="overlay overlay-dock">
+          <Legend />
+          <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => setBoardOpen((o) => !o)}>
+            <span aria-hidden="true">▦</span> Task board
+            <span className="dock-count">{state.tasks.length}</span>
+            {inReview > 0 && <span className="dock-note">{inReview} in review</span>}
+          </button>
+        </div>
+
+        {chatOpen ? (
+          <div className="overlay chat-pop" id="chat-pop">
+            <ChatPanel state={state} inputRef={chatInput} onClose={() => setChatOpen(false)} />
+          </div>
+        ) : (
+          <button className="chat-fab" aria-controls="chat-pop" aria-expanded="false" onClick={() => setChatOpen(true)}>
+            <span aria-hidden="true">💬</span> Team chat
+            {unread > 0 && <span className="pill" aria-label={`${unread} new`}>{unread}</span>}
+          </button>
+        )}
+
+        {boardOpen && (
+          <div className="overlay board-sheet" id="board-sheet">
+            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={select} onClose={() => setBoardOpen(false)} />
+          </div>
+        )}
       </main>
       {selected && <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }
 
+/** Messages to you that arrived while the chat was closed. */
+function useUnread(state: TeamState | null, open: boolean): number {
+  const seen = useRef(0);
+  const toHuman = state?.messages.filter((m) => m.to === "human").length ?? 0;
+  useEffect(() => {
+    if (open) seen.current = toHuman;
+  }, [open, toHuman]);
+  return open ? 0 : Math.max(0, toHuman - seen.current);
+}
+
 /** Only in the hosted demo: says what this is and how to get the real thing. */
-function DemoBanner() {
+function DemoBanner({ onClose }: { onClose: () => void }) {
   return (
     <aside className="demo-banner" aria-label="About this demo">
+      <button className="icon-btn banner-close" onClick={onClose} aria-label="Hide this note">
+        ×
+      </button>
       <p>
         <strong>Live demo.</strong> A simulated team runs right here in your browser: same office, same engine, no AI calls and nothing
-        sent anywhere. Click the suggested request to start.
+        sent anywhere. Click the suggested request in the chat to start.
       </p>
       <a className="btn primary small" href="https://github.com/Eternal128/cubicle#use-it-on-your-own-repo" target="_blank" rel="noreferrer">
         Run real agents on your repo ↗
@@ -97,7 +150,7 @@ function Legend() {
           {label}
         </li>
       ))}
-      <li className="legend-hint">Click a desk to see what that agent is doing</li>
+      <li className="legend-hint">Click anyone to see what they're doing</li>
     </ul>
   );
 }

@@ -33,7 +33,8 @@ export function Office({ state, selectedId, onSelect }: Props) {
       aria-label={`The ${state.repoName} office: ${state.agents.length} agents`}
     >
       <Patterns />
-      <rect className="hallway" x={0} y={0} width={width} height={height} rx={12} fill="url(#px-tiles)" />
+      {/* The hallway floor runs past the office's edges, so a full-screen office sits on one continuous floor. */}
+      <rect className="hallway" x={-width * 3} y={-height * 6} width={width * 7} height={height * 13} fill="url(#px-tiles)" />
       <TopWall layout={layout} />
       <TeamFloor layout={layout} />
       <LeadRoom room={layout.lead.room} name={lead?.name ?? "Lead"} />
@@ -52,7 +53,7 @@ export function Office({ state, selectedId, onSelect }: Props) {
         <VacantDesk key={`${room.x}-${room.y}`} room={room} index={workers.length + i} />
       ))}
 
-      <People state={state} places={places} selectedId={selectedId} onSelect={onSelect} />
+      <People state={state} places={places} width={width} selectedId={selectedId} onSelect={onSelect} />
     </svg>
   );
 }

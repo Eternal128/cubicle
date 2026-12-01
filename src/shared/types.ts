@@ -1,6 +1,8 @@
 // The shapes the server and the web UI share. The server owns the state; the
 // UI receives a full snapshot on connect and then one event per change.
 
+import type { Skill } from "./skills.js";
+
 export type Role = "lead" | "worker";
 
 /** What an agent is doing right now. Drives the desk light in the office. */
@@ -16,6 +18,10 @@ export interface Agent {
   id: string;
   name: string;
   role: Role;
+  /** What this worker is best at (null for the lead). */
+  skill: Skill | null;
+  /** Claude model for this agent, when it differs from the team's. */
+  model: string | null;
   status: AgentStatus;
   /** One short line for the speech bubble: "Editing src/app.ts". */
   activity: string | null;

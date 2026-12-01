@@ -9,7 +9,7 @@ import { NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
 import { DialogBubble } from "./DialogBubble.js";
 import { setWalkers } from "../sound/useSounds.js";
-import { currentLines, stackBubbles } from "./dialog.js";
+import { currentLines, layoutBubbles } from "./dialog.js";
 import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
 
 const SPEED = 150; // office units per second
@@ -39,7 +39,20 @@ function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function People({ state, places, selectedId, onSelect }: { state: TeamState; places: Places; selectedId: string | null; onSelect: (id: string) => void }) {
+export function People({
+  state,
+  places,
+  width,
+  selectedId,
+  onSelect,
+}: {
+  state: TeamState;
+  places: Places;
+  /** The office's width, so bubbles stay inside it. */
+  width: number;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
   const walkers = useRef(new Map<string, Walker>());
   const stateRef = useRef(state);
   const prevState = useRef<TeamState | null>(null);
@@ -151,12 +164,13 @@ export function People({ state, places, selectedId, onSelect }: { state: TeamSta
     .forEach((a, i) => lift.set(a.id, (i % 2) * 22));
   const lines = currentLines(state, now);
   // Above the name tag: the head top is 26 units up, the tag about 28 more.
-  const bubbleBottoms = stackBubbles(
+  const bubbles = layoutBubbles(
     order.flatMap((agent) => {
       const line = lines.get(agent.id);
       const d = drawn[agent.id]!;
-      return line ? [{ id: agent.id, x: d.x, bottom: d.y - (lift.get(agent.id) ?? 0) - 58, text: line.text }] : [];
+      return line ? [{ id: agent.id, x: d.x, bottom: d.y - (lift.get(agent.id) ?? 0) - 58, text: line.text, at: line.at }] : [];
     }),
+    width,
   );
   return (
     <g className="people">
@@ -182,10 +196,9 @@ export function People({ state, places, selectedId, onSelect }: { state: TeamSta
         );
       })}
       {order.map((agent: Agent) => {
-        const d = drawn[agent.id]!;
         const line = lines.get(agent.id);
-        const bottom = bubbleBottoms.get(agent.id);
-        return line && bottom !== undefined ? <DialogBubble key={`say-${agent.id}`} line={line} x={d.x} bottom={bottom} /> : null;
+        const box = bubbles.get(agent.id);
+        return line && box ? <DialogBubble key={`say-${agent.id}`} line={line} box={box} /> : null;
       })}
     </g>
   );

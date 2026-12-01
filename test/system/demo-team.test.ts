@@ -23,6 +23,11 @@ describe("a demo team", () => {
     expect(store.tasks().map((t) => t.title)).toEqual(DEMO_TASKS.map((t) => t.title));
     expect(store.snapshot().messages.some((m) => m.from === "lead" && m.to === "human" && m.text.startsWith("Plan:"))).toBe(true);
 
+    // Each specialist got the task that fits: Ada the UI, Linus the shipping logic.
+    const firstTask = (who: string) => store.tasks().find((t) => t.assigneeId === who && t.status !== "backlog")?.title;
+    expect(store.tasks().find((t) => t.title === "Add a dark mode toggle")?.assigneeId).toBe("ada");
+    expect(firstTask("linus")).toBe("Show a shipping estimate at checkout");
+
     // Linus stopped to ask about shipping days.
     const question = store.snapshot().actionItems.find((i) => i.answer === null);
     expect(question).toMatchObject({ agentId: "linus" });

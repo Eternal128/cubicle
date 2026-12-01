@@ -83,7 +83,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     : await GitWorkspace.open(options.repoDir, config.baseBranch);
 
   const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
-  const store = Store.load(initialState(workspace.repoName, config.workers, demo), persistence);
+  const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team), persistence);
 
   // Late-bound so runtime and tools can reference each other through the orchestrator.
   let tools: ToolHost | null = null;

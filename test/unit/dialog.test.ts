@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/core/team.js";
-import { bubbleHeight, bubbleMs, clipLine, currentLines, MAX_BUBBLE_CHARS, stackBubbles } from "../../src/web/office/dialog.js";
+import { BUBBLE_W, bubbleHeight, bubbleMs, bubbleWidth, clipLine, currentLines, layoutBubbles, MAX_BUBBLE_CHARS, MAX_BUBBLES } from "../../src/web/office/dialog.js";
 
 const state = () => {
   const s = initialState("acme", 2, true);
@@ -40,21 +40,42 @@ describe("dialog bubbles", () => {
   });
 });
 
-describe("stacking bubbles", () => {
-  it("leaves bubbles that don't touch alone", () => {
-    const out = stackBubbles([
-      { id: "a", x: 100, bottom: 300, text: "hi" },
-      { id: "b", x: 600, bottom: 300, text: "hello" },
-    ]);
-    expect(out.get("a")).toBe(300);
-    expect(out.get("b")).toBe(300);
+describe("placing bubbles", () => {
+  const say = (id: string, x: number, bottom: number, text: string, at = 1) => ({ id, x, bottom, text, at });
+
+  it("leaves bubbles that don't touch alone, centred over the speaker", () => {
+    const out = layoutBubbles([say("a", 200, 300, "hi"), say("b", 600, 300, "hello")], 1000);
+    expect(out.get("a")).toEqual({ cx: 200, bottom: 300, tail: 0 });
+    expect(out.get("b")).toEqual({ cx: 600, bottom: 300, tail: 0 });
   });
 
-  it("lifts the one behind above its neighbour, so neither is hidden", () => {
-    const front = { id: "front", x: 300, bottom: 320, text: "a fairly long line that wraps onto two lines here" };
-    const back = { id: "back", x: 360, bottom: 300, text: "Right, let me take a look." };
-    const out = stackBubbles([back, front]);
-    expect(out.get("front")).toBe(320);
-    expect(out.get("back")!).toBeLessThanOrEqual(320 - bubbleHeight(front.text) - 6);
+  it("sizes a bubble to its whole line, up to a maximum", () => {
+    expect(bubbleWidth("Hi")).toBeLessThan(60);
+    expect(bubbleWidth("x".repeat(200))).toBe(BUBBLE_W);
+    expect(bubbleHeight("x".repeat(120))).toBeGreaterThan(bubbleHeight("short"));
+  });
+
+  it("keeps bubbles inside the office, with the tail still on the speaker", () => {
+    const text = "A line long enough to need the full bubble width, near the edge";
+    const left = layoutBubbles([say("a", 20, 300, text)], 1000).get("a")!;
+    expect(left.cx - bubbleWidth(text) / 2).toBeGreaterThanOrEqual(0);
+    expect(left.tail).toBeLessThan(0);
+    const right = layoutBubbles([say("b", 995, 300, text)], 1000).get("b")!;
+    expect(right.cx + bubbleWidth(text) / 2).toBeLessThanOrEqual(1000);
+    expect(right.tail).toBeGreaterThan(0);
+  });
+
+  it("moves the newer bubble out of the way; the one already up stays put", () => {
+    const older = say("older", 300, 320, "a fairly long line that wraps onto two lines here", 1);
+    const newer = say("newer", 360, 330, "Right, let me take a look.", 2);
+    const out = layoutBubbles([newer, older], 1000);
+    expect(out.get("older")!.bottom).toBe(320);
+    expect(out.get("newer")!.bottom).toBeLessThanOrEqual(320 - bubbleHeight(older.text) - 6);
+  });
+
+  it("shows only the newest few, and drops one with no room above", () => {
+    const many = ["a", "b", "c", "d"].map((id, i) => say(id, 500, 400, "hello", i));
+    expect([...layoutBubbles(many, 1000).keys()].sort()).toEqual(["b", "c", "d"].slice(0, MAX_BUBBLES));
+    expect(layoutBubbles([say("top", 500, 20, "x".repeat(100))], 1000).size).toBe(0);
   });
 });

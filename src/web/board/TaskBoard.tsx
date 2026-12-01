@@ -5,7 +5,17 @@ import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
 
-export function TaskBoard({ tasks, agents, onSelectAgent }: { tasks: Task[]; agents: Agent[]; onSelectAgent: (id: string) => void }) {
+export function TaskBoard({
+  tasks,
+  agents,
+  onSelectAgent,
+  onClose,
+}: {
+  tasks: Task[];
+  agents: Agent[];
+  onSelectAgent: (id: string) => void;
+  onClose?: () => void;
+}) {
   return (
     <section className="board" aria-labelledby="board-title">
       <header className="section-head">
@@ -13,6 +23,11 @@ export function TaskBoard({ tasks, agents, onSelectAgent }: { tasks: Task[]; age
         <span className="board-actions">
           <span className="muted">One task, one branch, one pull request</span>
           {tasks.some((t) => t.status === "review" && t.prUrl) && <CheckPrsButton />}
+          {onClose && (
+            <button className="icon-btn" onClick={onClose} aria-label="Close the task board (Esc)">
+              ×
+            </button>
+          )}
         </span>
       </header>
       <div className="columns">

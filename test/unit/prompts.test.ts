@@ -6,14 +6,16 @@ import { claudeArgs, mcpConfig } from "../../src/server/runtime/claude-code.js";
 const state = initialState("acme", 2, false);
 const lead = state.agents[0]!;
 const ada = { ...state.agents[1]!, branch: "feat/x", sessionId: "s1" };
-const ctx = { repoName: "acme", leadName: "Dr. Deadline", workerNames: ["Ada", "Linus"], cwd: "/repo" };
+const ctx = { repoName: "acme", leadName: "Dr. Deadline", workers: state.agents.slice(1), cwd: "/repo" };
 
 describe("prompts", () => {
   it("tells the lead it plans and never edits", () => {
     const brief = briefFor(lead, ctx);
     expect(brief).toContain("You are Dr. Deadline, the lead");
     expect(brief).toMatch(/evil-genius boss.*never let it make a task, plan or answer less clear/s);
-    expect(brief).toContain("Ada, Linus");
+    expect(brief).toContain("- Ada: Frontend (UI");
+    expect(brief).toContain("- Linus: Backend (APIs");
+    expect(brief).toMatch(/free worker whose specialty fits it best/);
     expect(brief).toMatch(/never edit files/);
   });
 
@@ -22,6 +24,7 @@ describe("prompts", () => {
     expect(brief).toContain("/repo/.cubicle/desks/ada");
     expect(brief).toContain("feat/x");
     expect(brief).toContain("Never add Co-Authored-By");
+    expect(brief).toContain("You're the team's Frontend specialist");
   });
 
   it("puts the whole inbox in the turn prompt", () => {
@@ -68,5 +71,10 @@ describe("claudeArgs", () => {
     });
     expect(args).toContain("--strict-mcp-config");
     expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toMatchObject({ includeCoAuthoredBy: false });
+  });
+
+  it("uses an agent's own model over the team's", () => {
+    const args = claudeArgs({ agent: { ...ada, model: "opus" }, brief: "", cwd: "/r", mcpUrl: "http://x", budgetUsd: 1 }, "/tmp/mcp.json", { model: "haiku" });
+    expect(args[args.indexOf("--model") + 1]).toBe("opus");
   });
 });

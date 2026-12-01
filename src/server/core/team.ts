@@ -1,19 +1,70 @@
-// A fresh team: one lead and N workers, nobody working yet.
+// A fresh team: one lead and N workers, nobody working yet. Each worker seat
+// gets a default name and specialty, which the config's `team` can override.
 import { LEAD_NAME, WORKER_NAMES } from "../../shared/names.js";
+import type { TeamMember } from "../../shared/schemas.js";
+import { DEFAULT_SKILLS, type Skill } from "../../shared/skills.js";
 import type { Agent, TeamState } from "../../shared/types.js";
 
-function makeAgent(id: string, name: string, role: Agent["role"]): Agent {
-  return { id, name, role, status: "off", activity: null, taskId: null, branch: null, sessionId: null, costUsd: 0, turns: 0 };
+function makeAgent(
+  id: string,
+  name: string,
+  role: Agent["role"],
+  skill: Agent["skill"] = null,
+  model: string | null = null,
+): Agent {
+  return {
+    id,
+    name,
+    role,
+    skill,
+    model,
+    status: "off",
+    activity: null,
+    taskId: null,
+    branch: null,
+    sessionId: null,
+    costUsd: 0,
+    turns: 0,
+  };
 }
 
-export function initialState(repoName: string, workers: number, demo: boolean): TeamState {
+/** Worker seats: `team` when given, else `workers` default seats. */
+export interface Seat {
+  name: string;
+  skill: Skill;
+  model: string | null;
+}
+
+export function workerSeats(workers: number, team?: TeamMember[]): Seat[] {
+  const count = team?.length ?? workers;
+  return Array.from({ length: count }, (_, i) => ({
+    name: team?.[i]?.name ?? WORKER_NAMES[i] ?? `Worker${i + 1}`,
+    skill: team?.[i]?.skill ?? DEFAULT_SKILLS[i] ?? "frontend",
+    model: team?.[i]?.model ?? null,
+  }));
+}
+
+export function initialState(
+  repoName: string,
+  workers: number,
+  demo: boolean,
+  team?: TeamMember[],
+): TeamState {
   return {
     repoName,
     running: false,
     demo,
     agents: [
       makeAgent("lead", LEAD_NAME, "lead"),
-      ...WORKER_NAMES.slice(0, workers).map((name) => makeAgent(name.toLowerCase(), name, "worker")),
+      ...workerSeats(workers, team).map((seat) =>
+        makeAgent(
+          seat.name.toLowerCase(),
+          seat.name,
+          "worker",
+          seat.skill,
+          seat.model,
+        ),
+      ),
     ],
     tasks: [],
     messages: [],
