@@ -328,6 +328,14 @@ Dr. Deadline plans first and shows you the plan in **Needs you**, the way Claude
 
 When an agent asks you something, it usually gives you choices: click one, or type your own answer.
 
+**Or use the team from your own Claude Code.** Keep working in Claude Code as usual, and hand the team the bigger jobs. Connect it once, in your project folder:
+
+```bash
+claude mcp add cubicle -- cubicle mcp
+```
+
+Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team add dark mode`. Claude hands it to Dr. Deadline, starts Cubicle in the background if it isn't running, and gives you the office's link. When the team needs you (the plan to start, a question, a website to allow), Claude shows you the question and its choices and passes on your answer. It never answers for you. An office Claude started closes when your Claude Code session ends. Agents mid-task finish on their own, and the next start picks them up.
+
 **Settings** are in the app: click the gear (or press <kbd>,</kbd>) to add, remove or rename workers, pick each one's specialty and model, set spending caps and name the office. Changes apply at once. The **Setup** tab checks your machine, the same as `cubicle doctor`, and gives you the command to fix anything missing.
 
 They're saved in `.cubicle/config.json` inside your repo, which you can also edit by hand:

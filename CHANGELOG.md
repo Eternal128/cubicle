@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Use the team from your own Claude Code
+- `cubicle mcp` gives your own Claude Code three tools: `team_request` hands work to the team, `team_status` shows the team's questions (with their choices), tasks and pull requests, and `team_answer` passes on your decision. Connect it once with `claude mcp add cubicle -- cubicle mcp`.
+- `/mcp__cubicle__team <request>` does the same as a slash command.
+- If Cubicle isn't running, the first call starts it in the background for that repo, and it closes again when your Claude Code session ends (agents mid-task finish on their own). An office you started yourself is left alone.
+- Your Claude is told never to start a plan, allow a website or make a product decision on its own: it shows you the question and relays what you pick.
+
 ### Sandboxed agents
 - Every agent's commands now run in Claude Code's own sandbox, on by default. A command, and any script it starts, can write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and can reach only allowed websites (package registries to start).
 - It fails closed: if the sandbox can't start, the agent doesn't run, and a blocked command can't be retried outside it. The setup checklist says what's missing: nothing on macOS, `bubblewrap` and `socat` on Linux, WSL2 on Windows.
