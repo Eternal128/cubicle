@@ -9,8 +9,7 @@ import {
   removedTests,
   riskSignals,
   safeRepoPath,
-  specText,
-} from "../../src/server/core/spec.js";
+  specText, ownedAfter } from "../../src/server/core/spec.js";
 import { parseNameStatus } from "../../src/server/workspace/git.js";
 import type { TaskSpec } from "../../src/shared/types.js";
 
@@ -125,3 +124,21 @@ describe("the base-branch test guard", () => {
     expect(removedTests(changes)).toEqual(["tests/old.test.ts", "tests/theme.test.ts → src/theme-check.ts"]);
   });
 });
+
+describe("which tests QA owns after a round", () => {
+  it("drops what QA deleted or renamed away, keeps the rest, and adds what it wrote", () => {
+    const before = { "test/a.test.ts": "a1", "test/b.test.ts": "b1", "test/c.test.ts": "c1" };
+    const changes = [
+      { status: "D", path: "test/a.test.ts" },
+      { status: "R100", path: "test/b2.test.ts", from: "test/b.test.ts" },
+      { status: "A", path: "test/d.test.ts" },
+    ];
+    expect(ownedAfter(before, changes, { "test/b2.test.ts": "b2", "test/d.test.ts": "d1" })).toEqual({
+      "test/c.test.ts": "c1",
+      "test/b2.test.ts": "b2",
+      "test/d.test.ts": "d1",
+    });
+    expect(ownedAfter(undefined, [], { "test/x.test.ts": null })).toEqual({});
+  });
+});
+
