@@ -4,6 +4,7 @@
 //
 // Every refusal is a ToolError with a sentence the model can act on.
 import { skillTitle } from "../../shared/skills.js";
+import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch } from "../../shared/names.js";
 import type { Agent, BuildReport, CheckGate, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
 import type { Workspace } from "../workspace/types.js";
@@ -12,6 +13,7 @@ import { assignmentNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesN
 import {
   applyRiskFloor,
   checkBuildReport,
+  checkNeeds,
   checkReview,
   GATE_LABEL,
   isTestPath,
@@ -58,6 +60,11 @@ function isNext(task: Task, gate: CheckGate): boolean {
   return at >= 0 && steps.slice(0, at).every((c) => c.status === "passed" || c.status === "skipped");
 }
 
+/** "A", "A and B", "A, B and C". */
+function listed(items: string[]): string {
+  return items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
 /** The most of a branch's diff the reviewer is sent; past it, they read the files. */
 const REVIEW_DIFF_CHARS = 40_000;
 
@@ -102,9 +109,14 @@ export class ToolHost {
     this.store.updateTask(task.id, { ...patch, status: to });
   }
 
-  /** Check roles on the team: QA when a tester is hired, review when a reviewer is. (Security arrives as its own role.) */
+  /** The checks someone is hired for: QA, each auditor, the reviewer. */
   private hiredGates(): Set<CheckGate> {
-    return new Set<CheckGate>([...(this.store.qa() ? (["qa"] as const) : []), ...(this.store.reviewer() ? (["review"] as const) : [])]);
+    return new Set<CheckGate>(this.store.checkers().map((a) => checker(a.role as CheckerRole).gate));
+  }
+
+  /** Who does a check, if anyone is hired for it. */
+  private checkerFor(gate: CheckGate): Agent | undefined {
+    return this.store.checker(checkerForGate(gate).role);
   }
 
   private currentTask(agent: Agent): Task {
@@ -217,10 +229,9 @@ export class ToolHost {
     if (checks.some((c) => c.status === "failed" || c.status === "running")) return;
     const next = checks.find((c) => c.status === "pending");
     if (next?.gate === "qa") return this.dispatchQa(task);
-    if (next?.gate === "review") return this.dispatchReview(task);
-    if (next) return; // a check whose role isn't built yet (security) can't be pending
+    if (next) return this.dispatchAudit(task, next.gate);
     const passed = checks.filter((c) => c.status === "passed").map((c) => GATE_LABEL[c.gate]);
-    this.moveTask(task, "review", { note: passed.length > 0 ? `Passed ${passed.join(" and ")}: ready for you` : "Pull request open" });
+    this.moveTask(task, "review", { note: passed.length > 0 ? `Passed ${listed(passed)}: ready for you` : "Pull request open" });
     this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`);
   }
 
@@ -262,31 +273,32 @@ export class ToolHost {
 
   /** On each check: a failed check goes back to a builder who's now free, and waiting tasks reach a free checker. */
   private async retryChecks(task: Task): Promise<void> {
-    const qa = task.checks?.find((c) => c.gate === "qa");
-    const review = task.checks?.find((c) => c.gate === "review");
-    if (qa?.status === "failed" && task.qa && !task.qa.passed) await this.returnToBuilder(task);
-    else if (review?.status === "failed" && task.codeReview && !task.codeReview.approved) await this.returnForChanges(task);
-    else if (isNext(task, "qa")) await this.dispatchQa(task);
-    else if (isNext(task, "review")) await this.dispatchReview(task);
+    const failed = task.checks?.find((c) => c.status === "failed");
+    if (failed?.gate === "qa" && task.qa && !task.qa.passed) return this.returnToBuilder(task);
+    if (failed && failed.gate !== "qa" && task.reviews?.[failed.gate]?.approved === false) return this.returnForChanges(task, failed.gate);
+    const next = task.checks?.find((c) => isNext(task, c.gate));
+    if (next?.gate === "qa") await this.dispatchQa(task);
+    else if (next) await this.dispatchAudit(task, next.gate);
   }
 
-  // ---- review ----
+  // ---- review and audits ----
 
-  /** Gives a task to the reviewer if they're free, with its spec and its diff. */
-  private async dispatchReview(task: Task): Promise<void> {
-    const reviewer = this.store.reviewer();
-    if (!reviewer || !task.branch) return;
-    if (reviewer.taskId || reviewer.paused) {
-      const note = `Waiting for ${reviewer.name} (Review)`;
+  /** Gives a task to the reviewer or an auditor if they're free, with its spec and its diff. */
+  private async dispatchAudit(task: Task, gate: AuditGate): Promise<void> {
+    const auditor = this.checkerFor(gate);
+    if (!auditor || !task.branch) return;
+    if (auditor.taskId || auditor.paused) {
+      const note = `Waiting for ${auditor.name} (${GATE_LABEL[gate]})`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
     }
-    if (!(await this.takeBranch(reviewer, task))) return;
+    if (!(await this.takeBranch(auditor, task))) return;
     const start = await this.workspace.branchHead(task.branch);
-    const checks = (task.checks ?? []).map((c) => (c.gate === "review" ? { ...c, status: "running" as const, note: `${reviewer.name} is reviewing it` } : c));
-    this.store.updateTask(task.id, { reviewStart: start, checks, note: `${reviewer.name} is reviewing the code` });
-    this.store.updateAgent(reviewer.id, { taskId: task.id, branch: task.branch });
-    this.notify(reviewer.id, "Cubicle", reviewBrief(this.store.task(task.id)!, await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS)));
+    const doing = gate === "review" ? "reviewing it" : `checking ${GATE_LABEL[gate].toLowerCase()}`;
+    const checks = (task.checks ?? []).map((c) => (c.gate === gate ? { ...c, status: "running" as const, note: `${auditor.name} is ${doing}` } : c));
+    this.store.updateTask(task.id, { reviewStart: start, checks, note: gate === "review" ? `${auditor.name} is reviewing the code` : `${auditor.name} is checking ${GATE_LABEL[gate].toLowerCase()}` });
+    this.store.updateAgent(auditor.id, { taskId: task.id, branch: task.branch });
+    this.notify(auditor.id, "Cubicle", reviewBrief(this.store.task(task.id)!, await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS), gate));
   }
 
   /**
@@ -299,7 +311,8 @@ export class ToolHost {
     input: { taskId: string; verdict: "approve" | "request_changes"; summary: string; findings: ReviewFinding[]; doneWell: string[] },
   ): Promise<string> {
     const agent = this.agent(agentId);
-    this.requireRole(agent, "reviewer");
+    if (!isAuditor(agent.role)) throw new ToolError("Only the reviewer or an auditor can do that.");
+    const gate = checker(agent.role).gate as AuditGate;
     // A turn can outlive its task (merged, closed or marked done mid-review): its verdict must not land on the next one.
     if (agent.taskId !== input.taskId) {
       const was = this.store.task(input.taskId);
@@ -309,7 +322,7 @@ export class ToolHost {
       );
     }
     const task = this.currentTask(agent);
-    const check = task.checks?.find((c) => c.gate === "review");
+    const check = task.checks?.find((c) => c.gate === gate);
     if (task.status !== "checks" || !task.branch || check?.status !== "running") {
       throw new ToolError(`${task.id} isn't waiting for a review (it's ${label(task.status)}).`);
     }
@@ -328,7 +341,7 @@ export class ToolHost {
     const head = await this.workspace.branchHead(task.branch);
     if (task.reviewStart && head !== task.reviewStart) {
       this.store.updateTask(task.id, { reviewStart: head });
-      const brief = reviewBrief(this.store.task(task.id)!, await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS));
+      const brief = reviewBrief(this.store.task(task.id)!, await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS), gate);
       throw new ToolError(`The branch moved on while you reviewed it (someone pushed to the PR), so nothing was recorded. Review it as it is now:\n\n${brief}`);
     }
     const files = [...new Set(input.findings.map((f) => f.file))];
@@ -340,7 +353,7 @@ export class ToolHost {
 
     // The checks above take time: if the task moved on meanwhile (merged, closed), there's nothing to record.
     const now = this.store.task(task.id);
-    if (!now || now.status !== "checks" || now.checks?.find((c) => c.gate === "review")?.status !== "running" || this.store.agent(agent.id)?.taskId !== task.id) {
+    if (!now || now.status !== "checks" || now.checks?.find((c) => c.gate === gate)?.status !== "running" || this.store.agent(agent.id)?.taskId !== task.id) {
       return `${task.id} moved on while you reviewed it (it's ${label(now?.status ?? "done")}), so there's nothing to record. You're free.`;
     }
 
@@ -350,7 +363,7 @@ export class ToolHost {
       findings: input.findings,
       doneWell: input.doneWell,
       commit: head,
-      changesAsked: (now.codeReview?.changesAsked ?? 0) + (input.verdict === "request_changes" ? 1 : 0),
+      changesAsked: (now.reviews?.[gate]?.changesAsked ?? 0) + (input.verdict === "request_changes" ? 1 : 0),
       at: Date.now(),
     };
     const blocking = input.findings.filter((f) => f.severity === "critical" || f.severity === "required").length;
@@ -358,25 +371,25 @@ export class ToolHost {
     const summary = review.approved
       ? `Approved${rest > 0 ? `, ${rest} suggestion${rest === 1 ? "" : "s"}` : ""}`
       : `Changes requested: ${blocking} to fix${rest > 0 ? `, ${rest} suggestion${rest === 1 ? "" : "s"}` : ""}`;
-    const checks = (now.checks ?? []).map((c) => (c.gate === "review" ? { ...c, status: review.approved ? ("passed" as const) : ("failed" as const), note: summary } : c));
-    this.store.updateTask(task.id, { codeReview: review, checks, note: `Review: ${summary}` });
+    const checks = (now.checks ?? []).map((c) => (c.gate === gate ? { ...c, status: review.approved ? ("passed" as const) : ("failed" as const), note: summary } : c));
+    this.store.updateTask(task.id, { reviews: { ...now.reviews, [gate]: review }, checks, note: `${GATE_LABEL[gate]}: ${summary}` });
     await this.releaseChecker(task);
 
     if (review.approved) await this.advanceChecks(task.id);
-    else await this.returnForChanges(this.store.task(task.id)!);
+    else await this.returnForChanges(this.store.task(task.id)!, gate);
     await this.dispatchWaitingChecks();
     return review.approved ? `Recorded. ${summary}. The task moves on.` : `Recorded. ${summary}. It goes back to the builder with your findings.`;
   }
 
-  /** The reviewer asked for changes: the task goes back to its builder, with the findings. */
-  private async returnForChanges(task: Task): Promise<void> {
-    if (!task.codeReview) return;
-    const name = this.store.reviewer()?.name ?? "The reviewer";
+  /** The reviewer or an auditor asked for changes: the task goes back to its builder, with the findings. */
+  private async returnForChanges(task: Task, gate: AuditGate): Promise<void> {
+    if (!task.reviews?.[gate]) return;
+    const name = this.checkerFor(gate)?.name ?? checkerForGate(gate).title;
     await this.sendBack(task, {
-      waiting: "Review changes",
+      waiting: `${GATE_LABEL[gate]} changes`,
       note: `Fixing what ${name} asked for`,
-      notice: () => reviewChangesNotice(task, name),
-      leadNote: (worker) => `${name} asked for changes to "${task.title}"; ${worker} is making them.`,
+      notice: () => reviewChangesNotice(task, name, gate),
+      leadNote: (worker) => `${name} (${GATE_LABEL[gate]}) asked for changes to "${task.title}"; ${worker} is making them.`,
     });
   }
 
@@ -488,9 +501,9 @@ export class ToolHost {
     this.store.updateTask(taskId, { qaOwned: owned });
   }
 
-  /** Frees whoever is checking a task, QA or the reviewer (their desk goes; the branch stays). */
+  /** Frees whoever is checking a task (their desk goes; the branch stays). */
   private async releaseChecker(task: Task): Promise<void> {
-    for (const checker of [this.store.qa(), this.store.reviewer()]) {
+    for (const checker of this.store.checkers()) {
       if (!checker || checker.taskId !== task.id) continue;
       this.store.updateAgent(checker.id, { taskId: null, branch: null });
       await this.workspace.removeDesk(checker.name).catch(() => undefined);
@@ -500,10 +513,12 @@ export class ToolHost {
   /** The next task waiting for each checker, once they're free. */
   private async dispatchWaitingChecks(): Promise<void> {
     const waiting = (gate: CheckGate) => this.store.tasksWithStatus("checks").find((t) => isNext(t, gate));
-    const forQa = waiting("qa");
-    if (forQa) await this.dispatchQa(forQa);
-    const forReview = waiting("review");
-    if (forReview) await this.dispatchReview(forReview);
+    for (const gate of GATE_ORDER) {
+      const next = waiting(gate);
+      if (!next) continue;
+      if (gate === "qa") await this.dispatchQa(next);
+      else await this.dispatchAudit(next, gate);
+    }
   }
 
   /** The lead rewrites a task that nobody has started: its title, description, spec or what it waits for. */
@@ -615,11 +630,12 @@ export class ToolHost {
 
   async getMyTask(agentId: string): Promise<string> {
     const agent = this.agent(agentId);
-    this.requireRole(agent, "worker", "qa", "reviewer");
+    this.requireRole(agent, "worker", ...CHECKER_ROLES);
     if (agent.role === "qa") return qaBrief(this.currentTask(agent), this.testCommand());
-    if (agent.role === "reviewer") {
+    if (isAuditor(agent.role)) {
       const task = this.currentTask(agent);
-      return reviewBrief(task, task.branch ? await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS) : { patch: "", cut: false });
+      const gate = checker(agent.role).gate as AuditGate;
+      return reviewBrief(task, task.branch ? await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS) : { patch: "", cut: false }, gate);
     }
     const task = this.currentTask(agent);
     return [
@@ -719,7 +735,11 @@ export class ToolHost {
         : `PR ${pr.number ? `#${pr.number}` : pr.url}`;
     const note = !pr ? "Ready for review on the branch" : pr.manual ? "Branch pushed; open the PR from the link" : "Pull request open";
     // Then the checks for its risk (QA, security, review), skipping roles nobody's hired.
-    const checks = spec ? checkRoute(spec.risk, this.hiredGates()) : [];
+    const needs = checkNeeds(
+      [task.title, task.description, ...(spec ? [spec.goal, ...spec.acceptance, ...spec.edgeCases] : [])],
+      [...(spec?.files ?? []), ...changes.map((c) => c.path)],
+    );
+    const checks = spec ? checkRoute(spec.risk, this.hiredGates(), needs) : [];
     const next = checks.some((c) => c.status === "pending") ? "checks" : "review";
     this.moveTask(task, next, {
       prUrl: pr?.url ?? null,
@@ -735,6 +755,8 @@ export class ToolHost {
     const verb = previousPr && pr && previousPr === pr.url ? "Updated" : "Opened"; // a push after feedback or QA
     this.store.addMessage(agent.id, lead.id, `${verb} ${where} for "${task.title}".`);
     this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`);
+    // Changes a check asked for on another of their tasks were waiting for them to be free: hand them over now, not at the next sync.
+    await this.reconcileChecks();
     return `${verb} ${where}${pr ? `: ${pr.url}` : ""}. ${next === "checks" ? "It's going through its checks" : "The task is in review"}, and you're free.`;
   }
 
@@ -814,9 +836,7 @@ export class ToolHost {
    */
   async reconcileChecks(): Promise<void> {
     for (const task of this.store.tasksWithStatus("checks")) {
-      const unhired = (task.checks ?? []).filter(
-        (c) => c.status === "pending" && ((c.gate === "qa" && !this.store.qa()) || (c.gate === "review" && !this.store.reviewer())),
-      );
+      const unhired = (task.checks ?? []).filter((c) => c.status === "pending" && !this.checkerFor(c.gate));
       if (unhired.length > 0) {
         const checks = task.checks!.map((c) =>
           unhired.includes(c) ? { ...c, status: "skipped" as const, note: `Nobody is hired for ${GATE_LABEL[c.gate]} any more` } : c,

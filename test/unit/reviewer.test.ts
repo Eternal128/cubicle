@@ -2,9 +2,9 @@
 // findings, and the reviewer only reads.
 import { describe, expect, it } from "vitest";
 import { checkReview, findingLine } from "../../src/server/core/spec.js";
-import { reviewBrief, reviewChangesNotice, reviewerBrief } from "../../src/server/core/prompts.js";
+import { auditorBrief, reviewBrief, reviewChangesNotice } from "../../src/server/core/prompts.js";
 import { claudeArgs, serversFor } from "../../src/server/runtime/claude-code.js";
-import { makeReviewer } from "../../src/server/core/team.js";
+import { makeChecker } from "../../src/server/core/team.js";
 import { configSchema } from "../../src/shared/schemas.js";
 import type { ReviewFinding, Task } from "../../src/shared/types.js";
 
@@ -52,7 +52,7 @@ describe("checkReview", () => {
 });
 
 describe("the reviewer's prompts", () => {
-  const reviewer = makeReviewer({ name: "Edsger" });
+  const reviewer = { ...makeChecker("reviewer", { name: "Edsger" }), role: "reviewer" as const };
   const task = {
     id: "task_1",
     title: "Cart total",
@@ -63,7 +63,7 @@ describe("the reviewer's prompts", () => {
   } as unknown as Task;
 
   it("covers the five areas and the severity labels, and credits where they come from", () => {
-    const brief = reviewerBrief(reviewer, { repoName: "shop", leadName: "Dr. Deadline", workers: [], cwd: "/r/.cubicle/desks/edsger", stack: null });
+    const brief = auditorBrief(reviewer, { repoName: "shop", leadName: "Dr. Deadline", workers: [], cwd: "/r/.cubicle/desks/edsger", stack: null });
     for (const area of ["Correctness", "Readability", "Architecture", "Security", "Performance"]) expect(brief).toContain(`- ${area}:`);
     for (const label of ["critical:", "required:", "optional:", "nit:"]) expect(brief).toContain(`- ${label}`);
     expect(brief).toMatch(/You can't edit or run anything/);
@@ -79,7 +79,7 @@ describe("the reviewer's prompts", () => {
     expect(brief).toMatch(/submit_review with taskId task_1/);
     expect(brief).not.toMatch(/last time/);
 
-    const again = { ...task, codeReview: { approved: false, summary: "No.", findings: [finding(), finding({ severity: "nit", issue: "Name." })], doneWell: ["Small"], commit: "c1", changesAsked: 1, at: 1 } };
+    const again = { ...task, reviews: { review: { approved: false, summary: "No.", findings: [finding(), finding({ severity: "nit", issue: "Name." })], doneWell: ["Small"], commit: "c1", changesAsked: 1, at: 1 } } };
     const second = reviewBrief(again, { patch: "", cut: false });
     expect(second).toMatch(/You asked for these changes last time. Check each one is fixed:\n- required · correctness/);
     expect(second).not.toContain("Name.");
@@ -93,7 +93,7 @@ describe("the reviewer's prompts", () => {
   });
 
   it("tells the builder what must change, apart from what's only a suggestion", () => {
-    const sent = { ...task, codeReview: { approved: false, summary: "One test can't fail.", findings: [finding(), finding({ severity: "optional", issue: "Split it." })], doneWell: ["Small"], commit: "c1", changesAsked: 1, at: 1 } };
+    const sent = { ...task, reviews: { review: { approved: false, summary: "One test can't fail.", findings: [finding(), finding({ severity: "optional", issue: "Split it." })], doneWell: ["Small"], commit: "c1", changesAsked: 1, at: 1 } } };
     const notice = reviewChangesNotice(sent, "Edsger");
     expect(notice).toMatch(/^Edsger \(Review\) asked for changes to task_1 "Cart total":\nOne test can't fail\.\n\nMust fix:\n- required/);
     expect(notice).toMatch(/Worth considering \(your call\):\n- optional · correctness · src\/cart\/total.ts:12: Split it\./);
@@ -102,7 +102,7 @@ describe("the reviewer's prompts", () => {
 });
 
 describe("the reviewer's tools", () => {
-  const reviewer = makeReviewer({ name: "Edsger" });
+  const reviewer = { ...makeChecker("reviewer", { name: "Edsger" }), role: "reviewer" as const };
   const base = { brief: "brief", cwd: "/repo/.cubicle/desks/edsger", mcpUrl: "http://127.0.0.1:4747/mcp/edsger", budgetUsd: 1 };
 
   it("only reads: no edits, no shell, not even the workers' extra rules", () => {

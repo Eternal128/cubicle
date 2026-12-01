@@ -1,7 +1,7 @@
 // The composition root: the only file that picks adapters and wires them
 // together. Demo mode = scripted runtime + in-memory workspace; real mode =
 // Claude Code + git worktrees. Everything else is the same code.
-import { QA_NAME, REVIEWER_NAME } from "../shared/names.js";
+import { CHECKERS } from "../shared/checkers.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Consoles } from "./console.js";
 import { type ConsoleHost, DemoConsoles } from "./core/console-text.js";
@@ -109,10 +109,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     : await GitWorkspace.open(options.repoDir, config.baseBranch);
 
   const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
-  // The demo shows the whole path, so it comes with a QA tester and a reviewer; real teams hire them in Settings.
-  const qa = config.qa ?? (demo ? { enabled: true, name: QA_NAME } : undefined);
-  const reviewer = config.reviewer ?? (demo ? { enabled: true, name: REVIEWER_NAME } : undefined);
-  const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, qa, reviewer), persistence);
+  // The demo shows the whole path, so it comes with every checker; real teams hire them in Settings.
+  const checkers = Object.fromEntries(CHECKERS.map((c) => [c.role, config[c.role] ?? (demo ? { enabled: true, name: c.name } : undefined)]));
+  const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
   storeRef = store;
   if (config.officeName) store.setOfficeName(config.officeName);
   const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));

@@ -11,6 +11,7 @@ import type {
   TeamState,
 } from "../../shared/types.js";
 import { transition } from "./tasks.js";
+import { CHECKERS, type CheckerRole } from "../../shared/checkers.js";
 
 const MAX_LOG = 500;
 const MAX_MESSAGES = 300;
@@ -147,14 +148,24 @@ export class Store {
     return this.state.agents.filter((a) => a.role === "worker");
   }
 
+  /** A checker (QA, an auditor, the reviewer), if one is hired for that role. */
+  checker(role: CheckerRole): Agent | undefined {
+    return this.state.agents.find((a) => a.role === role);
+  }
+
   /** The QA tester, if one is hired. */
   qa(): Agent | undefined {
-    return this.state.agents.find((a) => a.role === "qa");
+    return this.checker("qa");
   }
 
   /** The code reviewer, if one is hired. */
   reviewer(): Agent | undefined {
-    return this.state.agents.find((a) => a.role === "reviewer");
+    return this.checker("reviewer");
+  }
+
+  /** Everyone hired to check builds, in the order they check. */
+  checkers(): Agent[] {
+    return CHECKERS.flatMap((c) => this.state.agents.filter((a) => a.role === c.role));
   }
 
   updateAgent(id: string, patch: Partial<Omit<Agent, "id" | "role" | "name">>): Agent {
@@ -211,8 +222,8 @@ export class Store {
   }
 
   /** Replaces the workers (Settings changed the team). The lead stays. */
-  replaceWorkers(workers: Agent[], qa: Agent | null | undefined = this.qa(), reviewer: Agent | null | undefined = this.reviewer()) {
-    this.state.agents = [this.lead(), ...workers.map((w) => ({ ...w })), ...(qa ? [{ ...qa }] : []), ...(reviewer ? [{ ...reviewer }] : [])];
+  replaceWorkers(workers: Agent[], checkers: Agent[] = this.checkers()) {
+    this.state.agents = [this.lead(), ...workers.map((w) => ({ ...w })), ...checkers.map((c) => ({ ...c }))];
     this.emit({ type: "snapshot", state: this.snapshot() });
   }
 

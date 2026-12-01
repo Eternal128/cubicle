@@ -107,7 +107,7 @@ describe("choreography", () => {
   });
 
   it("has a builder drop a built task at the review table, and QA pick it up there", () => {
-    const before: TeamState = { ...initialState("acme", 1, true, undefined, { enabled: true, name: "Margaret" }), running: true };
+    const before: TeamState = { ...initialState("acme", 1, true, undefined, { qa: { enabled: true, name: "Margaret" } }), running: true };
     before.tasks = [{ id: "a", title: "A", description: "", status: "in_progress", assigneeId: "ada", branch: "feat/a", prUrl: null, note: null, createdAt: 1, updatedAt: 1 }];
     const built = structuredClone(before);
     built.tasks[0]!.status = "checks";

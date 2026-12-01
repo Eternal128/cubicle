@@ -12,14 +12,14 @@ import { demoApp } from "../helpers.js";
 let app: App;
 let ws: MemoryWorkspace;
 beforeEach(async () => {
-  app = await demoApp(); // the demo team: Ada, Linus, Margaret on QA, Edsger reviewing
+  app = await demoApp({ checkers: ["qa", "reviewer"] }); // Ada, Linus, Margaret on QA, Edsger reviewing (the auditors have their own tests)
   ws = app.workspace as MemoryWorkspace;
 });
 afterEach(() => app.close());
 
-const spec = { description: "Context.", goal: "Theme switch", acceptance: ["It switches", "It remembers"], risk: "low" as const };
+const spec = { description: "Context.", goal: "Prices read the same everywhere", acceptance: ["It switches", "It remembers"], risk: "low" as const };
 const handoff = {
-  title: "Add theme switch",
+  title: "Add a price formatter",
   body: "Adds it.",
   tested: { commands: ["npm test"] },
   criteria: [
@@ -44,12 +44,12 @@ const submit = (review: Omit<Parameters<App["tools"]["submitReview"]>[1], "taskI
   app.tools.submitReview("edsger", { taskId: app.store.agent("edsger")?.taskId ?? "task_none", ...review });
 
 /** A task built and handed to checks, with QA's pass done: the reviewer has it. */
-async function reviewing(worker: "Ada" | "Linus" = "Ada", title = "Add theme switch") {
+async function reviewing(worker: "Ada" | "Linus" = "Ada", title = "Add a price formatter") {
   await app.tools.createTask("lead", { ...spec, title });
   const task = app.store.tasks().find((t) => t.title === title)!;
   await app.tools.assignTask("lead", { taskId: task.id, workerName: worker });
   const branch = app.store.task(task.id)!.branch!;
-  ws.commit(branch, "Add theme switch", ["src/theme.ts"]);
+  ws.commit(branch, "Add a price formatter", ["src/theme.ts"]);
   await app.tools.openPullRequest(worker.toLowerCase(), { ...handoff, title });
   if (app.store.agent("margaret")!.taskId === task.id) await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
   return app.store.task(task.id)!;
@@ -67,7 +67,7 @@ describe("the reviewer", () => {
     expect(ws.desks.get("Edsger")?.branch).toBe(task.branch);
     expect(ws.desks.has("Margaret")).toBe(false); // one copy of a branch at a time
     const brief = await app.tools.getMyTask("edsger");
-    expect(brief).toMatch(/Review task_\w+: "Add theme switch"/);
+    expect(brief).toMatch(/Review task_\w+: "Add a price formatter"/);
     expect(brief).toContain("1. It switches");
     expect(brief).toContain("2. met: theme.test.ts");
     expect(brief).toMatch(/QA: passed \(Cubicle ran npm test, exit 0\)/);
@@ -79,7 +79,7 @@ describe("the reviewer", () => {
     await expect(submit(approve)).resolves.toBe("Recorded. Approved, 1 suggestion. The task moves on.");
     const after = app.store.task(task.id)!;
     expect(after).toMatchObject({ status: "review", note: "Passed QA and Review: ready for you" });
-    expect(after.codeReview).toMatchObject({ approved: true, findings: [nit], doneWell: ["Small and focused."], commit: `${task.branch}@1`, changesAsked: 0 });
+    expect(after.reviews?.review).toMatchObject({ approved: true, findings: [nit], doneWell: ["Small and focused."], commit: `${task.branch}@1`, changesAsked: 0 });
     expect(after.checks![1]).toEqual({ gate: "review", status: "passed", note: "Approved, 1 suggestion" });
     expect(app.store.agent("edsger")).toMatchObject({ taskId: null, branch: null });
     expect(ws.desks.has("Edsger")).toBe(false);
@@ -100,7 +100,7 @@ describe("the reviewer", () => {
     const again = await app.tools.getMyTask("edsger");
     expect(again).toMatch(/You asked for these changes last time. Check each one is fixed:\n- required · correctness · src\/theme.ts:3/);
     await submit(approve);
-    expect(app.store.task(task.id)).toMatchObject({ status: "review", codeReview: { approved: true, changesAsked: 1 } });
+    expect(app.store.task(task.id)).toMatchObject({ status: "review", reviews: { review: { approved: true, changesAsked: 1 } } });
   });
 
   it("refuses a verdict that doesn't match the findings", async () => {
@@ -128,14 +128,14 @@ describe("the reviewer", () => {
   it("has the reviewer look again when someone pushes to the PR mid-review, instead of getting stuck", async () => {
     const task = await reviewing();
     ws.commit(task.branch!, "Apply a suggestion on GitHub", ["src/theme.ts"]); // what catching up with origin brings in
-    await expect(submit(approve)).rejects.toThrow(/The branch moved on while you reviewed it[\s\S]*Review task_\w+: "Add theme switch"[\s\S]*diff --git/);
+    await expect(submit(approve)).rejects.toThrow(/The branch moved on while you reviewed it[\s\S]*Review task_\w+: "Add a price formatter"[\s\S]*diff --git/);
     expect(app.store.task(task.id)).toMatchObject({ status: "checks", reviewStart: `${task.branch}@2` });
     await expect(submit(approve)).resolves.toMatch(/Approved/); // the second look is of the new head
-    expect(app.store.task(task.id)).toMatchObject({ status: "review", codeReview: { commit: `${task.branch}@2` } });
+    expect(app.store.task(task.id)).toMatchObject({ status: "review", reviews: { review: { commit: `${task.branch}@2` } } });
   });
 
   it("never records a verdict on a task the reviewer no longer holds", async () => {
-    const first = await reviewing("Ada", "Add theme switch");
+    const first = await reviewing("Ada", "Add a price formatter");
     const second = await reviewing("Linus", "Add a footer");
     await app.tools.markDone(first.id); // merged mid-review: Edsger is freed and gets the footer
     expect(app.store.task(first.id)!.checks![1]).toEqual({ gate: "review", status: "skipped", note: "Marked done before this check finished" });
@@ -145,7 +145,7 @@ describe("the reviewer", () => {
       new RegExp(`not reviewing ${first.id} any more \\(it's done\\), so nothing was recorded. You're reviewing ${second.id} now`),
     );
     expect(app.store.task(second.id)).toMatchObject({ status: "checks" });
-    expect(app.store.task(second.id)!.codeReview).toBeUndefined();
+    expect(app.store.task(second.id)!.reviews?.review).toBeUndefined();
   });
 
   it("is freed, and the check skipped, when the PR is closed mid-review", async () => {
@@ -159,10 +159,10 @@ describe("the reviewer", () => {
   });
 
   it("reviews only what QA has passed: a QA failure goes back first, then the fix is tested and reviewed", async () => {
-    await app.tools.createTask("lead", { ...spec, title: "Add theme switch" });
+    await app.tools.createTask("lead", { ...spec, title: "Add a price formatter" });
     const task = app.store.tasks()[0]!;
     await app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
-    ws.commit(task.branch!, "Add theme switch", ["src/theme.ts"]);
+    ws.commit(task.branch!, "Add a price formatter", ["src/theme.ts"]);
     await app.tools.openPullRequest("ada", handoff);
     ws.nextRuns.set("Margaret", { exitCode: 1, output: "1 failed" });
     await app.tools.reportTests("margaret", { result: "fail", notes: "Reload forgets it.", failures: [{ test: "theme.edge.test.ts", reason: "Forgets on reload" }] });
@@ -181,12 +181,12 @@ describe("the reviewer", () => {
   it("is the only one who can submit a review, and only while reviewing", async () => {
     await expect(app.tools.submitReview("edsger", { taskId: "task_1", ...approve })).rejects.toThrow("You're not reviewing task_1 any more, so nothing was recorded.");
     await reviewing();
-    await expect(app.tools.submitReview("ada", { taskId: "task_x", ...approve })).rejects.toThrow(/Only the reviewer can do that/);
-    await expect(app.tools.submitReview("margaret", { taskId: "task_x", ...approve })).rejects.toThrow(/Only the reviewer can do that/);
+    await expect(app.tools.submitReview("ada", { taskId: "task_x", ...approve })).rejects.toThrow(/Only the reviewer or an auditor can do that/);
+    await expect(app.tools.submitReview("margaret", { taskId: "task_x", ...approve })).rejects.toThrow(/Only the reviewer or an auditor can do that/);
   });
 
   it("reviews one task at a time; the next waits, then follows", async () => {
-    const first = await reviewing("Ada", "Add theme switch");
+    const first = await reviewing("Ada", "Add a price formatter");
     const second = await reviewing("Linus", "Add a footer");
     expect(app.store.task(second.id)).toMatchObject({ status: "checks", note: "Waiting for Edsger (Review)" });
     await submit(approve);
@@ -213,7 +213,7 @@ describe("hiring and letting go of the reviewer", () => {
     const settings = currentSettings(app.store.agents(), config());
     expect(settings.reviewer).toEqual({ enabled: true, name: "Edsger" });
     expect(() => applySettings(deps(), { ...settings, reviewer: { ...settings.reviewer, enabled: false } }, config())).toThrow(
-      /Edsger is reviewing "Add theme switch". Let them finish before changing the reviewer./,
+      /Edsger is reviewing "Add a price formatter". Let them finish before changing the code reviewer./,
     );
   });
 
@@ -238,8 +238,8 @@ describe("the demo team with a reviewer", () => {
     await orchestrator.whenIdle();
     tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
     await orchestrator.whenIdle();
-    expect(store.tasks().every((t) => t.status === "review" && t.checks?.every((c) => c.status === "passed"))).toBe(true);
-    expect(store.tasks().every((t) => t.codeReview?.approved)).toBe(true);
+    expect(store.tasks().every((t) => t.status === "review" && t.checks?.every((c) => c.status === "passed" || c.status === "skipped"))).toBe(true);
+    expect(store.tasks().every((t) => t.reviews?.review?.approved)).toBe(true);
     const log = store.snapshot().log;
     expect(log.some((l) => l.agentId === "edsger" && /One thing has to change: The rounding test rounds before it compares/.test(l.text))).toBe(true);
     const cart = store.tasks().find((t) => t.title === "Add tests for the cart total")!;

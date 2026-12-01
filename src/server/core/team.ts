@@ -1,5 +1,6 @@
 // A fresh team: one lead and N workers, nobody working yet. Each worker seat
 // gets a default name and specialty, which the config's `team` can override.
+import { CHECKERS, type CheckerRole } from "../../shared/checkers.js";
 import { LEAD_NAME, WORKER_NAMES } from "../../shared/names.js";
 import type { TeamMember } from "../../shared/schemas.js";
 import { DEFAULT_SKILLS, type Skill } from "../../shared/skills.js";
@@ -44,14 +45,9 @@ export function makeWorker(seat: Seat): Agent {
   return makeAgent(seat.name.toLowerCase(), seat.name, "worker", seat.skill, seat.model);
 }
 
-/** The QA tester, when hired. */
-export function makeQa(qa: { name: string; model?: string }): Agent {
-  return makeAgent(qa.name.toLowerCase(), qa.name, "qa", null, qa.model ?? null);
-}
-
-/** The code reviewer, when hired. */
-export function makeReviewer(reviewer: { name: string; model?: string }): Agent {
-  return makeAgent(reviewer.name.toLowerCase(), reviewer.name, "reviewer", null, reviewer.model ?? null);
+/** A checker (QA, an auditor, the reviewer), when hired. */
+export function makeChecker(role: CheckerRole, hire: { name: string; model?: string }): Agent {
+  return makeAgent(hire.name.toLowerCase(), hire.name, role, null, hire.model ?? null);
 }
 
 export function initialState(
@@ -59,9 +55,12 @@ export function initialState(
   workers: number,
   demo: boolean,
   team?: TeamMember[],
-  qa?: { enabled: boolean; name: string; model?: string },
-  reviewer?: { enabled: boolean; name: string; model?: string },
+  checkers: Partial<Record<CheckerRole, { enabled: boolean; name: string; model?: string }>> = {},
 ): TeamState {
+  const hired = CHECKERS.flatMap((c) => {
+    const hire = checkers[c.role];
+    return hire?.enabled ? [makeChecker(c.role, hire)] : [];
+  });
   return {
     repoName,
     running: false,
@@ -69,8 +68,7 @@ export function initialState(
     agents: [
       makeAgent("lead", LEAD_NAME, "lead"),
       ...workerSeats(workers, team).map(makeWorker),
-      ...(qa?.enabled ? [makeQa(qa)] : []),
-      ...(reviewer?.enabled ? [makeReviewer(reviewer)] : []),
+      ...hired,
     ],
     tasks: [],
     messages: [],

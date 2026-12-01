@@ -2,6 +2,7 @@
 // headless mode, resuming the agent's own session so it remembers earlier
 // turns. The agent reaches Cubicle only through the MCP server we pass in, and
 // can use only the tools on its role's allow-list.
+import { isAuditor } from "../../shared/checkers.js";
 import type { McpServer } from "../../shared/schemas.js";
 import { spawn } from "node:child_process";
 import {
@@ -84,8 +85,8 @@ export interface ClaudeCodeOptions {
 
 /** The extra servers this role gets. */
 export function serversFor(role: Role, servers: Record<string, McpServer> = {}): [string, McpServer][] {
-  // QA gets the workers' servers; the reviewer only reads, so it gets the lead's.
-  const as = role === "lead" || role === "reviewer" ? "lead" : "worker";
+  // QA gets the workers' servers; the reviewer and auditors only read, so they get the lead's.
+  const as = role === "lead" || isAuditor(role) ? "lead" : "worker";
   return Object.entries(servers).filter(([, s]) => s.for.includes(as));
 }
 
@@ -108,8 +109,8 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
   // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
-  // The lead and the reviewer read: no edits, no shell (and no extra worker tool rules).
-  const readOnly = role === "lead" || role === "reviewer";
+  // The lead, the reviewer and the auditors read: no edits, no shell (and no extra worker tool rules).
+  const readOnly = role === "lead" || isAuditor(role);
   const allowed = readOnly ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
   const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
 
@@ -128,8 +129,8 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
-    // The reviewer works in a builder's branch: that branch's .claude/settings.json (hooks, permissions) mustn't apply to it.
-    ...(role === "reviewer" ? ["--setting-sources", "user"] : []),
+    // Reviewers and auditors work in a builder's branch: its .claude/settings.json (hooks, permissions) mustn't apply to them.
+    ...(isAuditor(role) ? ["--setting-sources", "user"] : []),
     "--permission-mode",
     readOnly ? "default" : "acceptEdits",
     "--allowedTools",

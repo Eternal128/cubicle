@@ -10,6 +10,7 @@ import type { Agent, Task } from "../../shared/types.js";
 import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
+import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
 import { criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
 import { summarizeTool } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
@@ -57,8 +58,8 @@ export class ScriptedRuntime implements AgentRuntime {
         ? this.leadTurn(request)
         : role === "qa"
           ? this.qaTurn(request)
-          : role === "reviewer"
-            ? this.reviewerTurn(request)
+          : isAuditor(role)
+            ? this.auditorTurn(request)
             : this.workerTurn(request);
     return this.tracked(request, turn);
   }
@@ -280,8 +281,9 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.addressReview(agent, task, script, signal);
       return;
     }
-    if (/CI is failing on|has merge conflicts with|had merge conflicts with|\(QA\) found problems with|\(Review\) asked for changes to/.test(prompt)) {
-      const kind = /conflict/.test(prompt) ? "conflicts" : /\(QA\) found problems/.test(prompt) ? "qa" : /\(Review\) asked for changes/.test(prompt) ? "review" : "ci";
+    const asked = /\((Review|Security|Accessibility|Performance)\) asked for changes to/;
+    if (/CI is failing on|has merge conflicts with|had merge conflicts with|\(QA\) found problems with/.test(prompt) || asked.test(prompt)) {
+      const kind = /conflict/.test(prompt) ? "conflicts" : /\(QA\) found problems/.test(prompt) ? "qa" : asked.test(prompt) ? "review" : "ci";
       yield* this.fixPullRequest(agent, task, script, kind, signal);
       return;
     }
@@ -431,55 +433,69 @@ export class ScriptedRuntime implements AgentRuntime {
     yield { type: "done", costUsd: COST_PER_TURN, summary: `Tested "${task.title}".` };
   }
 
-  // ---- Review ----
+  // ---- Review and audits ----
 
-  /** Tasks the demo's reviewer has already asked to change (so the fix is approved). */
-  private reviewed = new Set<string>();
+  /** What each demo reviewer or auditor says, and what they find when they approve. */
+  private static AUDIT_LINES: Record<AuditGate, { start: string; approve: string }> = {
+    review: { start: "Spec first, then the tests, then the code.", approve: "Reads well and matches the spec. Approving, with one small note." },
+    security: { start: "Starting where the input comes in: the address form.", approve: "The postcode is escaped before it's shown. No holes here. Approving." },
+    accessibility: { start: "Tabbing through it, then reading the labels.", approve: "Keyboard, labels and contrast all hold up. Approving." },
+    performance: { start: "Looking for anything that loads or renders more than it needs to.", approve: "No new requests, no heavy re-renders. Approving." },
+  };
 
-  /** The demo's reviewer: reads the spec, the tests, then the code, and approves or asks for changes. */
-  private async *reviewerTurn({ agent, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
+  /** Checks the demo's reviewer or an auditor has already asked to change (so the fix is approved). */
+  private asked = new Set<string>();
+
+  /** The demo's reviewer and auditors: read the spec and the code, and approve or ask for changes. */
+  private async *auditorTurn({ agent, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
     const { store } = this.options;
     const tools = this.options.tools();
     yield this.session(agent);
+    const gate = checker(agent.role as AuditorRole).gate as AuditGate;
     const task = agent.taskId ? store.task(agent.taskId) : undefined;
     if (!task?.branch) {
-      yield* this.say(signal, "Nothing to review right now.");
+      yield* this.say(signal, "Nothing to look at right now.");
       yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
       return;
     }
     const script = this.scriptFor(task);
+    const lines = ScriptedRuntime.AUDIT_LINES[gate];
     yield* this.call(signal, "mcp__cubicle__get_my_task", {}, () => tools.getMyTask(agent.id));
-    yield* this.say(signal, "Spec first, then the tests, then the code.");
+    yield* this.say(signal, lines.start);
     for (const file of [...script.files].reverse()) yield* this.call(signal, "Read", { file_path: file });
     await this.pause(signal);
     const code = script.files[0] ?? "src/app.ts";
-    const doneWell = [`Small and focused: it does what the spec asks and no more.`];
-    const ask = script.reviewFinds && !this.reviewed.has(task.id) ? script.reviewFinds : null;
+    const key = `${task.id}:${gate}`;
+    const ask = script.auditFinds?.[gate] && !this.asked.has(key) ? script.auditFinds[gate] : null;
+    const axis = gate === "review" ? "correctness" : gate;
     if (ask) {
-      this.reviewed.add(task.id);
+      this.asked.add(key);
       yield* this.say(signal, `One thing has to change: ${ask.issue}`);
       yield* this.call(signal, "mcp__cubicle__submit_review", {}, () =>
         tools.submitReview(agent.id, {
           taskId: task.id,
           verdict: "request_changes",
-          summary: "Good coverage, but one test can't fail when it should.",
-          findings: [{ severity: "required", axis: "correctness", ...ask }],
-          doneWell: ["Covers the free-shipping boundary at exactly $50."],
+          summary: gate === "review" ? "Good coverage, but one test can't fail when it should." : "Close: one thing blocks people from using it.",
+          findings: [{ severity: "required", axis, ...ask }],
+          doneWell: [gate === "review" ? "Covers the free-shipping boundary at exactly $50." : "Small, focused change that follows the spec."],
         }),
       );
     } else {
-      yield* this.say(signal, "Reads well and matches the spec. Approving, with one small note.");
+      yield* this.say(signal, lines.approve);
       yield* this.call(signal, "mcp__cubicle__submit_review", {}, () =>
         tools.submitReview(agent.id, {
           taskId: task.id,
           verdict: "approve",
           summary: `Does what "${task.title}" asks, with tests for the edge cases.`,
-          findings: [{ severity: "nit", axis: "readability", file: code, issue: "One name could say more about what it holds.", fix: "Rename it when you next touch this file." }],
-          doneWell,
+          findings:
+            gate === "review"
+              ? [{ severity: "nit", axis: "readability", file: code, issue: "One name could say more about what it holds.", fix: "Rename it when you next touch this file." }]
+              : [],
+          doneWell: ["Small and focused: it does what the spec asks and no more."],
         }),
       );
     }
-    yield { type: "done", costUsd: COST_PER_TURN, summary: `Reviewed "${task.title}".` };
+    yield { type: "done", costUsd: COST_PER_TURN, summary: `Checked "${task.title}".` };
   }
 
   private async *build(agent: Agent, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {

@@ -50,10 +50,11 @@ describe("MCP tools", () => {
     expect(text(opened)).toContain("/pull/1");
 
     const task = app.store.task(taskId)!;
-    // The demo team has a QA tester and a reviewer, so a built task goes to checks: QA first.
+    // The demo team has every checker, so a built task goes to checks: QA first, then accessibility (it's UI), then review.
     expect(task.status).toBe("checks");
     expect(task.checks).toEqual([
       { gate: "qa", status: "running", note: "Margaret is testing it" },
+      { gate: "accessibility", status: "pending" },
       { gate: "review", status: "pending" },
     ]);
     expect(app.store.agent("margaret")).toMatchObject({ taskId: task.id, branch: task.branch });
@@ -61,9 +62,11 @@ describe("MCP tools", () => {
     expect(app.store.agent("ada")!.taskId).toBeNull();
   });
 
-  it("lets the reviewer read its task and submit a review, checked, through MCP", async () => {
+  it("lets an auditor, then the reviewer, read the task and submit a review, checked, through MCP", async () => {
     const edsger = await mcpClient(app, "edsger");
+    const vint = await mcpClient(app, "vint");
     try {
+      expect((await vint.listTools()).tools.map((t) => t.name).sort()).toEqual(["ask_human", "get_my_task", "list_tasks", "send_message", "submit_review"]);
       expect((await edsger.listTools()).tools.map((t) => t.name).sort()).toEqual(["ask_human", "get_my_task", "list_tasks", "send_message", "submit_review"]);
       const created = text(await call(lead, "create_task", { title: "Add a dark mode toggle", description: "Header switch.", goal: "Ship it", acceptance: ["It works"], risk: "low" }));
       const taskId = /task_\w+/.exec(created)![0];
@@ -72,6 +75,12 @@ describe("MCP tools", () => {
       await call(ada, "open_pull_request", { title: "Add toggle", body: "Adds it.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts" }] });
       await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
 
+      // A UI change: the accessibility auditor reads it before the reviewer does.
+      expect(text(await call(edsger, "get_my_task"))).toMatch(/don't have a task/);
+      expect(text(await call(vint, "get_my_task"))).toMatch(/^Audit \(accessibility\) task_\w+: "Add a dark mode toggle"/);
+      expect(text(await call(vint, "submit_review", { taskId, verdict: "approve", summary: "Labelled and keyboard-ready.", doneWell: ["Has a name."] }))).toBe(
+        "Recorded. Approved. The task moves on.",
+      );
       expect(text(await call(edsger, "get_my_task"))).toMatch(/Review task_\w+: "Add a dark mode toggle"[\s\S]*diff --git a\/src\/theme.ts/);
       const noPraise = await call(edsger, "submit_review", { taskId, verdict: "approve", summary: "Fine.", doneWell: [] });
       expect(noPraise.isError).toBe(true);
@@ -89,6 +98,7 @@ describe("MCP tools", () => {
       expect(app.store.task(taskId)!.status).toBe("review");
     } finally {
       await edsger.close();
+      await vint.close();
     }
   });
 

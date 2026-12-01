@@ -36,11 +36,17 @@ async function respond(fn: () => string | Promise<string>): Promise<ToolResult> 
 }
 
 /** The tool names each role gets. Exported for tests and docs. */
+const AUDITOR_TOOLS = ["list_tasks", "get_my_task", "submit_review", "send_message", "ask_human"];
+
 export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
   lead: ["list_tasks", "create_task", "edit_task", "assign_task", "send_message", "ask_human"],
   worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human"],
   qa: ["list_tasks", "get_my_task", "report_tests", "send_message", "ask_human"],
-  reviewer: ["list_tasks", "get_my_task", "submit_review", "send_message", "ask_human"],
+  // The auditors and the reviewer read and judge; they share one hand-back tool.
+  security: AUDITOR_TOOLS,
+  accessibility: AUDITOR_TOOLS,
+  performance: AUDITOR_TOOLS,
+  reviewer: AUDITOR_TOOLS,
 };
 
 export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {

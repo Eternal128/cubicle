@@ -2,6 +2,7 @@
 // set spending caps, name the office, and check the machine is ready. Saving
 // applies at once and writes .cubicle/config.json.
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { CHECKERS } from "../../shared/checkers.js";
 import { MAX_WORKERS, WORKER_NAMES } from "../../shared/names.js";
 import { type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
 import { SKILL_KEYS, SKILLS } from "../../shared/skills.js";
@@ -93,22 +94,20 @@ export function SettingsModal({
             {tab === "team" && (
               <>
                 <TeamEditor team={form.team} onChange={(team) => update({ team })} />
-                <CheckerEditor
-                  value={form.qa}
-                  onChange={(qa) => update({ qa })}
-                  hire="Hire a QA tester"
-                  tag="QA"
-                  who="QA tester"
-                  help="Every finished task goes to QA first: they write tests against its spec (edge cases too), and Cubicle runs your test command itself before the task reaches you. Builders can't change QA's tests."
-                />
-                <CheckerEditor
-                  value={form.reviewer}
-                  onChange={(reviewer) => update({ reviewer })}
-                  hire="Hire a code reviewer"
-                  tag="Review"
-                  who="Reviewer"
-                  help="After QA, the reviewer reads each change against its spec (correctness, readability, architecture, security, performance) and approves it or sends it back with what must change. They can read the code but not edit it, and only you merge."
-                />
+                <p className="muted small checkers-intro">
+                  Checkers see every build before it reaches you, in this order. Each one you hire gets a room in the office.
+                </p>
+                {CHECKERS.map((c) => (
+                  <CheckerEditor
+                    key={c.role}
+                    value={form[c.role]}
+                    onChange={(value) => update({ [c.role]: value } as Partial<Settings>)}
+                    hire={`Hire a ${c.title.toLowerCase()}`}
+                    tag={c.tag}
+                    who={c.title}
+                    help={c.when}
+                  />
+                ))}
               </>
             )}
             {tab === "spending" && (
