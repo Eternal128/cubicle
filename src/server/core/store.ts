@@ -1,6 +1,3 @@
-import { randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import type {
   ActionItem,
   Agent,
@@ -17,64 +14,66 @@ import { transition } from "./tasks.js";
 const MAX_LOG = 500;
 const MAX_MESSAGES = 300;
 
-export const newId = (prefix: string) => `${prefix}_${randomUUID().slice(0, 8)}`;
+// globalThis.crypto works in Node 22+ and every browser, so the core has no
+// Node-only imports and the same engine runs the in-browser demo.
+export const newId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().slice(0, 8)}`;
 
-export interface StoreFiles {
-  /** Latest full state, rewritten on change: .cubicle/state.json */
-  state: string;
-  /** Every event, appended: .cubicle/events.jsonl (powers session replay) */
-  events: string;
+/**
+ * Where the store keeps its state between runs. The server saves to
+ * .cubicle/state.json and .cubicle/events.jsonl (server/persistence.ts);
+ * tests and demos pass null and keep everything in memory.
+ */
+export interface Persistence {
+  /** The last saved state, or null if there is none. */
+  load(): Partial<TeamState> | null;
+  /** Overwrites the saved state. */
+  save(state: TeamState): void;
+  /** Appends timestamped events, one JSON object per line. */
+  append(lines: string[]): void;
 }
 
 /**
  * The single source of truth for the team. Every change goes through a method
- * here, which updates memory, tells every listener (the web UI via SSE), and
- * schedules a save: the full state to state.json, and each event, with a
- * timestamp, to events.jsonl.
- *
- * Note: this module does file I/O for persistence only; pass `files: null`
- * (tests, demo) to keep everything in memory.
+ * here, which updates memory, tells every listener (the UI), and schedules a
+ * save through the Persistence port.
  */
 export class Store {
   private state: TeamState;
   private listeners = new Set<(event: ServerEvent) => void>();
-  private saveTimer: NodeJS.Timeout | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingEvents: string[] = [];
 
   constructor(
     initial: TeamState,
-    private readonly files: StoreFiles | null,
+    private readonly persistence: Persistence | null,
   ) {
     this.state = initial;
   }
 
-  /** Loads saved tasks, messages and agent sessions, if a state file exists. */
-  static load(initial: TeamState, files: StoreFiles | null): Store {
-    if (files) {
-      try {
-        const saved = JSON.parse(readFileSync(files.state, "utf8")) as Partial<TeamState>;
-        const agents = initial.agents.map((a) => {
-          const old = saved.agents?.find((s) => s.id === a.id);
-          return old
-            ? { ...a, sessionId: old.sessionId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch }
-            : a;
-        });
-        return new Store(
-          {
-            ...initial,
-            agents,
-            tasks: saved.tasks ?? [],
-            messages: saved.messages ?? [],
-            actionItems: saved.actionItems ?? [],
-            log: saved.log ?? [],
-          },
-          files,
-        );
-      } catch {
-        // No state yet, or unreadable: start fresh.
-      }
+  /** Restores saved tasks, messages and agent sessions, if there are any. */
+  static load(initial: TeamState, persistence: Persistence | null): Store {
+    let saved: Partial<TeamState> | null = null;
+    try {
+      saved = persistence?.load() ?? null;
+    } catch {
+      saved = null; // unreadable: start fresh
     }
-    return new Store(initial, files);
+    if (!saved) return new Store(initial, persistence);
+    const agents = initial.agents.map((a) => {
+      const old = saved.agents?.find((s) => s.id === a.id);
+      return old ? { ...a, sessionId: old.sessionId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch } : a;
+    });
+    return new Store(
+      {
+        ...initial,
+        agents,
+        tasks: saved.tasks ?? [],
+        messages: saved.messages ?? [],
+        actionItems: saved.actionItems ?? [],
+        log: saved.log ?? [],
+      },
+      persistence,
+    );
   }
 
   snapshot(): TeamState {
@@ -88,12 +87,12 @@ export class Store {
 
   private emit(event: ServerEvent) {
     for (const listener of this.listeners) listener(event);
-    if (this.files) this.pendingEvents.push(JSON.stringify({ at: Date.now(), ...event }));
+    if (this.persistence) this.pendingEvents.push(JSON.stringify({ at: Date.now(), ...event }));
     this.scheduleSave();
   }
 
   private scheduleSave() {
-    if (!this.files || this.saveTimer) return;
+    if (!this.persistence || this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       this.saveNow();
@@ -101,17 +100,14 @@ export class Store {
   }
 
   saveNow() {
-    if (!this.files) return;
+    if (!this.persistence) return;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    mkdirSync(dirname(this.files.state), { recursive: true });
-    const tmp = `${this.files.state}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ ...this.state, running: false }, null, 2));
-    renameSync(tmp, this.files.state);
+    this.persistence.save({ ...this.state, running: false });
     if (this.pendingEvents.length > 0) {
-      appendFileSync(this.files.events, `${this.pendingEvents.join("\n")}\n`);
+      this.persistence.append(this.pendingEvents);
       this.pendingEvents = [];
     }
   }

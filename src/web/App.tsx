@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions } from "./data/reducer.js";
 import { useTeam } from "./data/useTeam.js";
 import { TaskBoard } from "./board/TaskBoard.js";
@@ -44,6 +45,7 @@ export function App() {
   return (
     <div className={`app${selected ? " with-drawer" : ""}`}>
       <TopBar state={state} connection={connection} />
+      {HOSTED_DEMO && <DemoBanner />}
       <main className="layout">
         <section className="office-wrap" aria-label="Office">
           <Office state={state} selectedId={selected} onSelect={select} />
@@ -57,6 +59,21 @@ export function App() {
       </main>
       {selected && <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />}
     </div>
+  );
+}
+
+/** Only in the hosted demo: says what this is and how to get the real thing. */
+function DemoBanner() {
+  return (
+    <aside className="demo-banner" aria-label="About this demo">
+      <p>
+        <strong>Live demo.</strong> A simulated team runs right here in your browser: same office, same engine, no AI calls and nothing
+        sent anywhere. Click the suggested request to start.
+      </p>
+      <a className="btn primary small" href="https://github.com/Eternal128/cubicle#use-it-on-your-own-repo" target="_blank" rel="noreferrer">
+        Run real agents on your repo ↗
+      </a>
+    </aside>
   );
 }
 

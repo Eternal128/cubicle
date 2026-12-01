@@ -84,3 +84,23 @@ describe("githubRepoPath", () => {
     expect(githubRepoPath("https://gitlab.com/a/b.git")).toBeNull();
   });
 });
+
+describe("FilePersistence", () => {
+  it("saves state and appends events, and the store restores agents' sessions from it", async () => {
+    const { FilePersistence } = await import("../../src/server/persistence.js");
+    const { Store } = await import("../../src/server/core/store.js");
+    const { initialState } = await import("../../src/server/core/team.js");
+    const dir = mkdtempSync(join(tmpdir(), "cubicle-state-"));
+    const first = Store.load(initialState("acme", 2, false), new FilePersistence(dir));
+    first.updateAgent("ada", { sessionId: "sess-1", costUsd: 0.5 });
+    first.addTask("Add tests", "Cover the cart.");
+    first.saveNow();
+
+    const second = Store.load(initialState("acme", 2, false), new FilePersistence(dir));
+    expect(second.agent("ada")).toMatchObject({ sessionId: "sess-1", costUsd: 0.5, status: "off" });
+    expect(second.tasks().map((t) => t.title)).toEqual(["Add tests"]);
+    expect(second.running).toBe(false);
+    expect(readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").length).toBeGreaterThanOrEqual(2);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
