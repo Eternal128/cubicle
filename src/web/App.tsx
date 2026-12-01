@@ -28,8 +28,9 @@ export function App() {
   const { state, connection } = useTeam();
   useSounds(state);
   const [selected, setSelected] = useState<string | null>(null);
-  // Open from the start on wide screens; on a phone the office comes first.
-  const [chatOpen, setChatOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 760);
+  // Open from the start only where the office makes room for it (see CHAT_BESIDE
+  // in app.css); on tablets and phones the office comes first.
+  const [chatOpen, setChatOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 1000);
   const [sheet, setSheet] = useState<"board" | "activity" | "debug" | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);

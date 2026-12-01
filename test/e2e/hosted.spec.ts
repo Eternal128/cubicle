@@ -125,3 +125,34 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
+
+for (const [width, height] of [
+  [375, 812],
+  [768, 1024],
+  [1024, 768],
+  [1440, 900],
+] as const) {
+  test(`at ${width}px nothing floating covers anything else`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/?speed=fast");
+    await expect(page.locator(".pixel-person").first()).toBeVisible();
+    const boxes = await page.evaluate(() => {
+      const shown = (el: Element) => el.getClientRects().length > 0;
+      const rect = (el: Element) => {
+        const b = el.getBoundingClientRect();
+        return { name: el.className || el.tagName, l: b.left, t: b.top, r: b.right, b: b.bottom };
+      };
+      const one = (sel: string) => [...document.querySelectorAll(sel)].filter(shown).map(rect);
+      return [...one(".overlay-top"), ...one(".zoom-controls"), ...one(".chat-pop"), ...one(".chat-fab"), ...one(".overlay-dock > *")];
+    });
+    const overlaps: string[] = [];
+    boxes.forEach((a, i) =>
+      boxes.slice(i + 1).forEach((b) => {
+        if (a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b) overlaps.push(`${a.name} × ${b.name}`);
+      }),
+    );
+    expect(overlaps).toEqual([]);
+    // And the board is always one click away.
+    await expect(page.getByRole("button", { name: /Task board/ })).toBeVisible();
+  });
+}

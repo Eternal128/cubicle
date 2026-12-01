@@ -425,10 +425,35 @@ code,
     right: 424px;
   }
 }
-/* Wide screens: the office makes room for the open chat instead of hiding under it. */
+/* Wide screens (CHAT_BESIDE, 1000px and up): the office makes room for the open
+   chat instead of hiding under it, and the dock stops where the chat starts. */
 @media (min-width: 1000px) {
   .chat-open .office-wrap {
     right: 412px;
+  }
+  .chat-open .overlay-dock {
+    max-width: calc(100% - 436px);
+  }
+}
+/* The dock keeps its buttons on one line: the hint goes first, then the legend. */
+@media (max-width: 1499px) {
+  .chat-open .overlay-dock .legend-hint {
+    display: none;
+  }
+}
+@media (max-width: 1239px) {
+  .chat-open .overlay-dock .legend {
+    display: none;
+  }
+}
+@media (max-width: 999px) {
+  .overlay-dock .legend-hint {
+    display: none;
+  }
+}
+@media (max-width: 899px) {
+  .overlay-dock .legend {
+    display: none;
   }
 }
 @keyframes rise {
@@ -475,6 +500,10 @@ code,
   }
   .overlay-dock .legend {
     display: none;
+  }
+  /* Leave the zoom buttons uncovered. */
+  .overlay-top {
+    width: calc(100% - 76px);
   }
 }
 
