@@ -103,6 +103,23 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await expect(page.locator("svg.office.zoomed")).toBeVisible();
   await page.getByRole("button", { name: "Fit the office (0)" }).click();
   await expect(page.locator("svg.office.zoomed")).toHaveCount(0);
+
+  // Drag the office with the cursor at any zoom; a drag that ends on someone doesn't open their desk.
+  const office = page.locator("svg.office");
+  const box = (await office.boundingBox())!;
+  const lounge = page.locator("svg.office .plate text").filter({ hasText: "Lounge" });
+  const before = (await lounge.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 60, { steps: 8 });
+  await expect(office).toHaveClass(/dragging/);
+  await page.mouse.up();
+  const after = (await lounge.boundingBox())!;
+  expect(after.x - before.x).toBeGreaterThan(80);
+  expect(after.y - before.y).toBeGreaterThan(30);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Fit the office (0)" }).click();
+  await expect(page.locator("svg.office.zoomed")).toHaveCount(0);
 });
 
 test("light by default, dark on demand, remembered after a reload", async ({ page }) => {

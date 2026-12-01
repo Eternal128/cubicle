@@ -15,7 +15,7 @@ import { People } from "./People.js";
 import { Window } from "./pixel/furniture.js";
 import { P, PixelGroup, Px } from "./pixel/Px.js";
 import { VacantDesk, Workstation } from "./Workstation.js";
-import { FIT, isFit, panBy, type View, zoomAt } from "./view.js";
+import { FIT, isFit, MIN_SCALE, panBy, type View, zoomAt } from "./view.js";
 
 interface Props {
   state: TeamState;
@@ -35,6 +35,8 @@ export function Office({ state, selectedId, onSelect }: Props) {
   const [view, setView] = useState<View>(FIT);
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const justDragged = useRef(false);
 
   /** A screen point in office units. */
   const toOffice = (clientX: number, clientY: number) => {
@@ -45,18 +47,18 @@ export function Office({ state, selectedId, onSelect }: Props) {
   };
   const unitsPerPixel = () => 1 / (svgRef.current?.getScreenCTM()?.a ?? 1);
 
-  // Pinch or Ctrl/⌘+scroll zooms; plain scroll pans when zoomed in; drag pans.
+  // Drag with the cursor to move the office, at any zoom; pinch or Ctrl/⌘+scroll zooms; plain scroll moves it too.
   const onWheel = (e: WheelEvent<SVGSVGElement>) => {
     if (e.ctrlKey || e.metaKey) {
       const p = toOffice(e.clientX, e.clientY);
       setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.01), p.x, p.y, width, height));
-    } else if (!isFit(view)) {
+    } else {
       const k = unitsPerPixel();
       setView((v) => panBy(v, -e.deltaX * k, -e.deltaY * k, width, height));
     }
   };
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
-    if (isFit(view) || e.button !== 0) return;
+    if (e.button !== 0) return;
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
   };
   const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
@@ -65,7 +67,10 @@ export function Office({ state, selectedId, onSelect }: Props) {
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 4) return; // a click, not a drag
-    if (!d.moved) svgRef.current?.setPointerCapture(e.pointerId);
+    if (!d.moved) {
+      svgRef.current?.setPointerCapture(e.pointerId);
+      setDragging(true);
+    }
     d.moved = true;
     d.x = e.clientX;
     d.y = e.clientY;
@@ -74,10 +79,16 @@ export function Office({ state, selectedId, onSelect }: Props) {
   };
   const endDrag = () => {
     drag.current = null;
+    setDragging(false);
+  };
+  // A drag that ends over someone isn't a click on them.
+  const onClickCapture = (e: { stopPropagation: () => void }) => {
+    if (justDragged.current) e.stopPropagation();
+    justDragged.current = false;
   };
   const zoomButton = (factor: number) => setView((v) => zoomAt(v, factor, width / 2, height / 2, width, height));
 
-  // Keys: + and − zoom, 0 fits, arrows pan while zoomed in.
+  // Keys: + and − zoom, 0 fits, arrows move the office.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
@@ -89,7 +100,7 @@ export function Office({ state, selectedId, onSelect }: Props) {
       else if (e.key.startsWith("Arrow")) {
         const dx = e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0;
         const dy = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0;
-        setView((v) => (isFit(v) ? v : panBy(v, dx, dy, width, height)));
+        setView((v) => panBy(v, dx, dy, width, height));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -100,15 +111,19 @@ export function Office({ state, selectedId, onSelect }: Props) {
     <>
       <svg
         ref={svgRef}
-        className={`office${state.running ? " running" : ""}${isFit(view) ? "" : " zoomed"}`}
+        className={`office${state.running ? " running" : ""}${isFit(view) ? "" : " zoomed"}${dragging ? " dragging" : ""}`}
         viewBox={`0 0 ${width} ${height}`}
         role="group"
         aria-label={`The ${state.repoName} office: ${state.agents.length} agents`}
         onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
+        onPointerUp={() => {
+          justDragged.current = drag.current?.moved ?? false;
+          endDrag();
+        }}
         onPointerCancel={endDrag}
+        onClickCapture={onClickCapture}
       >
         <Patterns />
         <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
@@ -146,7 +161,7 @@ export function Office({ state, selectedId, onSelect }: Props) {
           onClick={() => zoomButton(1 / 1.4)}
           aria-label="Zoom out (−)"
           title="Zoom out (−)"
-          disabled={isFit(view)}
+          disabled={view.scale <= MIN_SCALE}
         >
           −
         </button>

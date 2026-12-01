@@ -511,6 +511,12 @@ code,
   overflow: visible; /* the hallway floor fills the whole stage */
   user-select: none;
   image-rendering: pixelated;
+  cursor: grab; /* drag to move the office */
+  touch-action: none; /* a finger drag moves the office, not the page */
+}
+.office.dragging,
+.office.dragging * {
+  cursor: grabbing;
 }
 
 .station {
