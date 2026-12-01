@@ -52,6 +52,8 @@ export interface AppOptions {
 
 export interface App {
   url: string;
+  /** The port the server listens on (the next free one if the one asked for was taken). */
+  port: number;
   /** An agent's MCP secret (tests use it to act as an agent). */
   mcpToken(agentId: string): string;
   store: Store;
@@ -200,6 +202,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   return {
     url: `http://localhost:${port}`,
+    port,
     mcpToken: tokenFor,
     store,
     tools,

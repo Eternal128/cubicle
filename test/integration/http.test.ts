@@ -79,6 +79,13 @@ describe("HTTP API", () => {
   });
 });
 
+describe("the port", () => {
+  it("is reported as a number from the server itself, not read back from the URL", () => {
+    expect(app.port).toBeGreaterThan(0);
+    expect(app.url).toBe(`http://localhost:${app.port}`);
+  });
+});
+
 describe("listenOnFreePort", () => {
   it("moves to the next port when one is taken", async () => {
     const { createServer } = await import("node:http");
