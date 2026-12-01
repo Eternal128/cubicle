@@ -1,6 +1,6 @@
 # Cubicle: Plan
 
-> Run a small team of AI coding agents on your repo, and watch them work in an office.
+> An AI dev team that checks its own work, before you ever see it.
 > A **lead** plans and hands out tasks. **Workers** each get a cubicle, their own copy of the repo and their own branch, and open pull requests. **You** approve, answer questions and merge.
 
 This file is the plan: what we build, how the code is organised, and in what order. `AGENTS.md` holds the rules for working in the repo.

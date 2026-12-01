@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(here, "..", "..", "package.json"), "utf8")) as { version: string };
 
 const HELP = `cubicle ${pkg.version}
-Run a small team of AI coding agents on your repo, and watch them work.
+An AI dev team that checks its own work, in an office you can watch.
 
 Usage
   cubicle [options]          Start the office for this repo

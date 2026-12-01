@@ -4,10 +4,10 @@
 
 # Cubicle
 
-**A team of AI coding agents that works on your repo, in an office you can watch.**
+**An AI dev team that checks its own work, before you ever see it.**
 
-A lead plans the work. Builders code side by side, each on their own branch.<br/>
-Testers and reviewers check every change. You answer questions and merge what you like.
+You approve the plan. Builders write the code, each on their own branch.<br/>
+Testers, auditors and a code reviewer check every change and send it back until it's right. You merge what's worth merging.
 
 [![npm](https://img.shields.io/npm/v/@eternal128/cubicle?color=4b4bd8)](https://www.npmjs.com/package/@eternal128/cubicle)
 [![CI](https://github.com/Eternal128/cubicle/actions/workflows/ci.yml/badge.svg)](https://github.com/Eternal128/cubicle/actions/workflows/ci.yml)

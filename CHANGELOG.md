@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### A clearer one-line description
+- Cubicle now describes itself by what sets it apart: an AI dev team that checks its own work before you ever see it. Updated in the README, the package, the CLI help and the page's title and preview text.
+
 ### Use the team from your own Claude Code
 - `cubicle mcp` gives your own Claude Code three tools: `team_request` hands work to the team, `team_status` shows the team's questions (with their choices), tasks and pull requests, and `team_answer` passes on your decision. Connect it once with `claude mcp add cubicle -- cubicle mcp`.
 - `/mcp__cubicle__team <request>` does the same as a slash command.
