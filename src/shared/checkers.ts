@@ -49,7 +49,7 @@ export const CHECKERS: readonly Checker[] = [
     a: "a security auditor",
     room: "Security office",
     does: "looks for holes an attacker could use in high-risk changes",
-    when: "High-risk tasks (sign-in, payments, data, secrets, infrastructure, public APIs) go to security after QA. They start from where untrusted data comes in and look for holes someone could really use.",
+    when: "High-risk tasks (sign-in, payments, data, secrets, infrastructure, public APIs) go to security after QA. They start from where untrusted data comes in and look for holes someone could really use. Auditors read; they never edit.",
   },
   {
     role: "accessibility",
@@ -60,7 +60,7 @@ export const CHECKERS: readonly Checker[] = [
     a: "an accessibility auditor",
     room: "Accessibility lab",
     does: "checks UI changes against WCAG: keyboard, screen readers, contrast",
-    when: "Tasks that change the UI go to accessibility: keyboard use, screen readers, contrast and forms, each finding tied to a WCAG criterion.",
+    when: "Tasks that change the UI go to accessibility: keyboard use, screen readers, contrast and forms, each finding tied to a WCAG criterion. Auditors read; they never edit.",
   },
   {
     role: "performance",
@@ -71,7 +71,7 @@ export const CHECKERS: readonly Checker[] = [
     a: "a performance auditor",
     room: "Performance lab",
     does: "checks changes that could slow things down, without inventing numbers",
-    when: "Tasks that could slow things down (loading, rendering, queries, bundles, caching) go to performance. They read the code for what's likely slow and never claim a number they didn't measure.",
+    when: "Tasks that could slow things down (loading, rendering, queries, bundles, caching) go to performance. They read the code for what's likely slow and never claim a number they didn't measure. Auditors read; they never edit.",
   },
   {
     role: "reviewer",
@@ -82,7 +82,7 @@ export const CHECKERS: readonly Checker[] = [
     a: "a code reviewer",
     room: "Review room",
     does: "reads each change against its spec, approves or asks for changes",
-    when: "Every task gets a code review last: correctness, readability, architecture, security and performance, against its spec. The reviewer approves it or sends it back with what must change.",
+    when: "Every task gets a code review last: correctness, readability, architecture, security and performance, against its spec. The reviewer approves it or sends it back with what must change. They read but never edit, and only you merge.",
   },
 ];
 

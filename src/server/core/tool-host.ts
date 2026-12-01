@@ -244,12 +244,37 @@ export class ToolHost {
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
     }
-    if (!(await this.takeBranch(qa, task))) return;
-    const start = await this.workspace.branchHead(task.branch);
-    const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "running" as const, note: `${qa.name} is testing it` } : c));
+    const claimed = await this.claim(qa, task, "qa");
+    if (!claimed) return;
+    const { start } = claimed;
+    const checks = (claimed.task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "running" as const, note: `${qa.name} is testing it` } : c));
     this.store.updateTask(task.id, { qaStart: start, checks, note: `${qa.name} is testing it against the spec` });
     this.store.updateAgent(qa.id, { taskId: task.id, branch: task.branch });
     this.notify(qa.id, "Cubicle", qaBrief(this.store.task(task.id)!, this.testCommand()));
+  }
+
+  /**
+   * Claims a free checker for a task's check. The claim is made before any
+   * wait, so a second dispatch running meanwhile sees them busy; after the
+   * waits (the desk, the branch's head) it checks the task still needs this
+   * check. If not, or setting up failed, the checker is let go again.
+   */
+  private async claim(checker: Agent, task: Task, gate: CheckGate): Promise<{ task: Task; start: string } | null> {
+    this.store.updateAgent(checker.id, { taskId: task.id });
+    let start: string | null = null;
+    try {
+      if (await this.takeBranch(checker, task)) start = await this.workspace.branchHead(task.branch!);
+    } catch (error) {
+      this.store.log(checker.id, "error", `Couldn't start the check: ${(error as Error).message}`);
+    }
+    const now = this.store.task(task.id);
+    const stillMine = this.store.agent(checker.id)?.taskId === task.id;
+    if (start && stillMine && now?.status === "checks" && now.checks?.find((c) => c.gate === gate)?.status === "pending") return { task: now, start };
+    if (stillMine) {
+      this.store.updateAgent(checker.id, { taskId: null, branch: null });
+      await this.workspace.removeDesk(checker.name).catch(() => undefined);
+    }
+    return null;
   }
 
   /**
@@ -292,13 +317,15 @@ export class ToolHost {
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
     }
-    if (!(await this.takeBranch(auditor, task))) return;
-    const start = await this.workspace.branchHead(task.branch);
+    const claimed = await this.claim(auditor, task, gate);
+    if (!claimed) return;
+    const { start } = claimed;
     const doing = gate === "review" ? "reviewing it" : `checking ${GATE_LABEL[gate].toLowerCase()}`;
-    const checks = (task.checks ?? []).map((c) => (c.gate === gate ? { ...c, status: "running" as const, note: `${auditor.name} is ${doing}` } : c));
+    const checks = (claimed.task.checks ?? []).map((c) => (c.gate === gate ? { ...c, status: "running" as const, note: `${auditor.name} is ${doing}` } : c));
     this.store.updateTask(task.id, { reviewStart: start, checks, note: gate === "review" ? `${auditor.name} is reviewing the code` : `${auditor.name} is checking ${GATE_LABEL[gate].toLowerCase()}` });
     this.store.updateAgent(auditor.id, { taskId: task.id, branch: task.branch });
-    this.notify(auditor.id, "Cubicle", reviewBrief(this.store.task(task.id)!, await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS), gate));
+    const diff = await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS).catch(() => ({ patch: "", cut: false }));
+    this.notify(auditor.id, "Cubicle", reviewBrief(this.store.task(task.id)!, diff, gate));
   }
 
   /**
@@ -755,8 +782,6 @@ export class ToolHost {
     const verb = previousPr && pr && previousPr === pr.url ? "Updated" : "Opened"; // a push after feedback or QA
     this.store.addMessage(agent.id, lead.id, `${verb} ${where} for "${task.title}".`);
     this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`);
-    // Changes a check asked for on another of their tasks were waiting for them to be free: hand them over now, not at the next sync.
-    await this.reconcileChecks();
     return `${verb} ${where}${pr ? `: ${pr.url}` : ""}. ${next === "checks" ? "It's going through its checks" : "The task is in review"}, and you're free.`;
   }
 
@@ -835,7 +860,15 @@ export class ToolHost {
    * is hired for any more is skipped. Runs on every sync, PR or not.
    */
   async reconcileChecks(): Promise<void> {
-    for (const task of this.store.tasksWithStatus("checks")) {
+    for (const found of this.store.tasksWithStatus("checks")) {
+      // A check marked running that nobody holds (a lost race, a restart): it goes back in the queue.
+      const orphaned = (found.checks ?? []).filter((c) => c.status === "running" && this.checkerFor(c.gate)?.taskId !== found.id);
+      if (orphaned.length > 0) {
+        this.store.updateTask(found.id, {
+          checks: found.checks!.map((c) => (orphaned.includes(c) ? { ...c, status: "pending" as const, note: "Picked up again" } : c)),
+        });
+      }
+      const task = this.store.task(found.id)!;
       const unhired = (task.checks ?? []).filter((c) => c.status === "pending" && !this.checkerFor(c.gate));
       if (unhired.length > 0) {
         const checks = task.checks!.map((c) =>
@@ -845,6 +878,20 @@ export class ToolHost {
         await this.advanceChecks(task.id);
       } else await this.retryChecks(task);
     }
+  }
+
+  /**
+   * After an agent's turn: a builder who's now free picks up changes a check
+   * asked for on another of their tasks at once, not at the next sync. Done
+   * here, not inside their open_pull_request call, because handing it back
+   * swaps their worktree to that task's branch, which must wait until their
+   * process is done with it.
+   */
+  async afterTurn(agentId: string): Promise<void> {
+    const agent = this.store.agent(agentId);
+    if (agent?.role !== "worker" || agent.taskId) return;
+    const waiting = this.store.tasksWithStatus("checks").some((t) => t.assigneeId === agentId && t.checks?.some((c) => c.status === "failed"));
+    if (waiting) await this.reconcileChecks();
   }
 
   /** When GitHub asked us to slow down, the time it's OK to ask again (0 = now). */

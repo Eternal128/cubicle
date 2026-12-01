@@ -40,6 +40,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   agentBudgetUsd: 5,
   mcpUrl: () => "",
   mcpToken: () => "",
+  afterTurn: (agentId) => tools?.afterTurn(agentId),
 });
 const host = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
 tools = host;

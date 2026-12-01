@@ -127,16 +127,22 @@ export interface CheckNeeds {
 }
 
 // Deliberately specific, like the risk words: "page" alone isn't UI work, and "fast" alone isn't performance work.
-const UI_WORDS = /\b(ui|user interface|buttons?|forms?|modals?|dialogs?|menus?|toggles?|layouts?|navigation|nav bar|screens?|dark mode|themes?|colou?rs?|contrast|keyboard|screen readers?|accessib\w*|a11y|aria)\b/i;
-const UI_FILES = /\.(tsx|jsx|vue|svelte|astro|html?|css|scss|sass|less)$/i;
-const PERF_WORDS = /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp|cls)\b/i;
+const UI_WORDS =
+  /\b(ui|user interface|buttons?|forms? (fields?|validation|errors?|labels?)|(sign ?up|sign ?in|log ?in|checkout|contact|search|settings) forms?|modals?|dialogs?|menus?|toggles?|page layouts?|navigation|nav bar|screens?|dark mode|light mode|themes?|colou?r contrast|colou?rs?|keyboard|focus|screen readers?|accessib\w*|a11y|aria)\b/i;
+// Web UI, server-rendered templates, and markup in other UI stacks.
+const UI_FILES = /\.(tsx|jsx|vue|svelte|astro|html?|css|scss|sass|less|mdx|erb|hbs|handlebars|ejs|jinja2?|j2|twig|liquid|cshtml|razor|xaml)$|\.blade\.php$/i;
+const PERF_WORDS =
+  /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|(database|db|sql|slow) quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp)\b/i;
 const PERF_FILES = /(^|\/)(vite|webpack|rollup|next|astro)\.config\.[cm]?[jt]s$|(^|\/)(db|queries|sql)\/|\.sql$/i;
+/** "No UI changes", "not a performance fix": said to rule a check out, not in. */
+const RULED_OUT = /\b(no|not( an?)?|without( any)?|nothing (in|on) the)\s+(user[- ]facing |visual )?(ui|user interface|performance|perf|visual)( changes?| work| impact)?\b/gi;
 
 /** Which auditors a change needs, from its words and the files it lists or touches. */
 export function checkNeeds(texts: string[], files: string[]): CheckNeeds {
+  const said = texts.map((t) => t.replace(RULED_OUT, " "));
   return {
-    ui: texts.some((t) => UI_WORDS.test(t)) || files.some((f) => UI_FILES.test(f) && !isTestPath(f)),
-    performance: texts.some((t) => PERF_WORDS.test(t)) || files.some((f) => PERF_FILES.test(f)),
+    ui: said.some((t) => UI_WORDS.test(t)) || files.some((f) => UI_FILES.test(f) && !isTestPath(f)),
+    performance: said.some((t) => PERF_WORDS.test(t)) || files.some((f) => PERF_FILES.test(f)),
   };
 }
 

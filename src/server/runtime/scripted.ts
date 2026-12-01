@@ -438,7 +438,7 @@ export class ScriptedRuntime implements AgentRuntime {
   /** What each demo reviewer or auditor says, and what they find when they approve. */
   private static AUDIT_LINES: Record<AuditGate, { start: string; approve: string }> = {
     review: { start: "Spec first, then the tests, then the code.", approve: "Reads well and matches the spec. Approving, with one small note." },
-    security: { start: "Starting where the input comes in: the address form.", approve: "The postcode is escaped before it's shown. No holes here. Approving." },
+    security: { start: "Starting where untrusted input comes in.", approve: "Followed every input to where it's used: checked and escaped. No holes here. Approving." },
     accessibility: { start: "Tabbing through it, then reading the labels.", approve: "Keyboard, labels and contrast all hold up. Approving." },
     performance: { start: "Looking for anything that loads or renders more than it needs to.", approve: "No new requests, no heavy re-renders. Approving." },
   };

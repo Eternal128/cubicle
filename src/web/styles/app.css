@@ -656,7 +656,6 @@ code,
   line-height: 1.4;
   text-align: left;
   cursor: pointer;
-  animation: caption-in 0.22s var(--ease);
 }
 .caption:hover {
   border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
@@ -669,6 +668,7 @@ code,
   font-weight: 650;
 }
 .caption-text {
+  animation: caption-in 0.22s var(--ease); /* each new line fades in; the button itself stays put */
   min-width: 0;
   overflow: hidden;
   display: -webkit-box;
@@ -683,7 +683,7 @@ code,
 }
 @media (prefers-reduced-motion: reduce) {
   .talking i,
-  .caption {
+  .caption-text {
     animation: none;
   }
 }

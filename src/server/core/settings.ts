@@ -55,7 +55,7 @@ export function planCheckerChange(
   if (current && (!wanted || wanted.name.toLowerCase() !== current.id)) {
     const task = current.taskId ? tasks.find((t) => t.id === current.taskId) : undefined;
     if (task && task.status === "checks") {
-      const doing = role === "qa" ? "testing" : "reviewing";
+      const doing = role === "qa" ? "testing" : role === "reviewer" ? "reviewing" : "auditing";
       throw new Error(`${current.name} is ${doing} "${task.title}". Let them finish before changing the ${noun(checker(role))}.`);
     }
   }

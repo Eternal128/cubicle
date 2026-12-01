@@ -28,6 +28,28 @@ describe("which auditors read a task", () => {
     expect(checkNeeds(["Tidy the README"], ["README.md"]).performance).toBe(false);
   });
 
+  it.each([
+    // [what the task says, files, needs accessibility?, needs performance?]
+    ["Add a dark mode toggle", [], true, false],
+    ["Fix the signup form's errors", [], true, false],
+    ["Make the settings dialog keyboard-friendly", [], true, false],
+    ["Paginate the orders list", [], false, true],
+    ["Speed up the slow database query for search", [], false, true],
+    ["Refactor the auth module: no UI changes", [], false, false],
+    ["Rename a helper, not a performance fix", [], false, false],
+    ["Write it in contrast to the old parser", [], false, false],
+    ["Support both forms of the date", [], false, false],
+    ["Keep the directory layout tidy", [], false, false],
+    ["Parse the query string", [], false, false],
+    ["Rename cls to klass in the Python helpers", [], false, false],
+    ["Update the order email", ["app/views/orders/show.html.erb"], true, false],
+    ["Update the order email", ["resources/views/order.blade.php"], true, false],
+    ["Update the order email", ["templates/order.jinja2"], true, false],
+    ["Update the order email", ["app/models/order.rb"], false, false],
+  ] as const)("routes %j (files %j): accessibility %s, performance %s", (text, files, ui, performance) => {
+    expect(checkNeeds([text], [...files])).toEqual({ ui, performance });
+  });
+
   it("runs the checks in one order: QA, security, accessibility, performance, review", () => {
     expect(checkRoute("high", all, { ui: true, performance: true }).map((c) => c.gate)).toEqual(["qa", "security", "accessibility", "performance", "review"]);
     expect(checkRoute("low", all, { ui: true, performance: false }).map((c) => c.gate)).toEqual(["qa", "accessibility", "review"]);

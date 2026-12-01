@@ -160,6 +160,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     agentBudgetUsd: config.agentBudgetUsd,
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
+    afterTurn: (agentId) => tools?.afterTurn(agentId),
   });
   tools = new ToolHost(
     store,
