@@ -260,7 +260,12 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       for (const line of readFileSync(inbox, "utf8").split("\n")) if (line.trim()) run.delivered.push((JSON.parse(line) as { id: string }).id);
     }
     this.live.set(agentId, run);
-    const onAbort = () => this.stopRun(dir);
+    // Stopped on purpose: it's over now, even before the runner has finished
+    // exiting, so a quick restart never picks it back up.
+    const onAbort = () => {
+      writeFileSync(join(dir, "consumed"), "");
+      this.stopRun(dir);
+    };
     signal.addEventListener("abort", onAbort, { once: true });
     if (signal.aborted) onAbort();
 
@@ -334,8 +339,6 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       rmSync(join(dir, "mcp.json"), { force: true }); // the secret isn't needed once the turn is over
       rmSync(join(dir, "spec.json"), { force: true }); // nor the configured variables
     } finally {
-      // Stopped on purpose (pause, restart, Stop team): this turn is over, don't pick it up again.
-      if (signal.aborted) writeFileSync(join(dir, "consumed"), "");
       // If Cubicle is closing (the reader stops without aborting), the runner keeps going.
       signal.removeEventListener("abort", onAbort);
       if (this.live.get(agentId) === run) this.live.delete(agentId);

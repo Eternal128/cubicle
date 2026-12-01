@@ -75,7 +75,7 @@ describe.skipIf(process.platform === "win32")("closing Cubicle while an agent wo
     app.tools.humanMessage("Plan something");
     await vi.waitFor(() => expect(app.store.lead().status).toBe("working"), { timeout: 5000, interval: 20 });
     await app.close();
-    const again = await open(dir);
+    const again = await open(dir); // straight away: the stopped turn must not be picked up
     expect(again.resumed).toEqual([]);
     await again.close();
     expect(existsSync(join(dir, ".cubicle", "runs"))).toBe(true);
