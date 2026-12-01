@@ -343,7 +343,7 @@ They're saved in `.cubicle/config.json` inside your repo, which you can also edi
 | `team` | Ada (frontend), Linus (backend), Grace (testing), Alan (DevOps), Barbara (docs), … | Name, specialty and model for each worker. When set, its length is the team size. Specialties: `frontend`, `backend`, `testing`, `devops`, `docs`. |
 | `model` | Claude Code's default | Which Claude model the agents use |
 | `turnBudgetUsd` | 1 | Spending cap for a single turn. Claude Code checks it between model calls, so a turn can go over by up to one call. |
-| `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. |
+| `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. Click the spend in the top bar to see each agent against it, and what each task cost. |
 | `workerAllowedTools` | none | Extra commands workers may run, like your project's test command |
 | `baseBranch` | your current branch | Where new branches start from |
 | `officeName` | none | A name for the office, shown in the top bar and the tab |
