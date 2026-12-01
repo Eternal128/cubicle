@@ -40,6 +40,9 @@ describe("checkReview", () => {
     expect(checkReview({ verdict: "request_changes", findings: [finding({ fix: " " })] })).toMatch(/Say how to fix the required finding in src\/cart\/total.ts/);
     expect(checkReview({ verdict: "request_changes", findings: [finding({ file: "../secrets.txt" })] })).toMatch(/isn't a path in the repo/);
     expect(checkReview({ verdict: "request_changes", findings: [finding({ file: "/etc/passwd" })] })).toMatch(/isn't a path in the repo/);
+    expect(checkReview({ verdict: "request_changes", findings: [finding({ file: ".git/HEAD" })] })).toMatch(/isn't a path in the repo/);
+    expect(checkReview({ verdict: "request_changes", findings: [finding({ file: ".cubicle/config.json" })] })).toMatch(/isn't a path in the repo/);
+    expect(checkReview({ verdict: "request_changes", findings: [finding({ file: ".github/workflows/ci.yml" })] })).toBeNull();
   });
 
   it("writes a finding as one line", () => {
@@ -73,6 +76,7 @@ describe("the reviewer's prompts", () => {
     expect(brief).toContain("1. met: total.test.ts");
     expect(brief).toContain("```diff\ndiff --git a/src/cart/total.ts");
     expect(brief).toMatch(/too long to show in full/);
+    expect(brief).toMatch(/submit_review with taskId task_1/);
     expect(brief).not.toMatch(/last time/);
 
     const again = { ...task, codeReview: { approved: false, summary: "No.", findings: [finding(), finding({ severity: "nit", issue: "Name." })], doneWell: ["Small"], commit: "c1", changesAsked: 1, at: 1 } };
@@ -80,6 +84,12 @@ describe("the reviewer's prompts", () => {
     expect(second).toMatch(/You asked for these changes last time. Check each one is fixed:\n- required · correctness/);
     expect(second).not.toContain("Name.");
     expect(second).toMatch(/couldn't get the diff/);
+  });
+
+  it("fences the diff so backticks inside it can't close the fence early", () => {
+    const brief = reviewBrief(task, { patch: "+```js\n+const a = 1;\n+```", cut: false });
+    expect(brief).toContain("````diff\n+```js");
+    expect(brief).toMatch(/\+```\n````\n/);
   });
 
   it("tells the builder what must change, apart from what's only a suggestion", () => {
@@ -103,6 +113,8 @@ describe("the reviewer's tools", () => {
     const denied = args.slice(args.indexOf("--disallowedTools") + 1);
     expect(denied).toEqual(expect.arrayContaining(["Edit", "Write", "Bash", "Bash(git push:*)", "Bash(gh pr merge:*)"]));
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("default");
+    // The branch under review can't bring its own .claude/settings.json (hooks, permissions).
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("user");
   });
 
   it("gets the lead's extra MCP servers, not the builders'", () => {

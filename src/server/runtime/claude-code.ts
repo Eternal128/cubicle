@@ -128,6 +128,8 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
+    // The reviewer works in a builder's branch: that branch's .claude/settings.json (hooks, permissions) mustn't apply to it.
+    ...(role === "reviewer" ? ["--setting-sources", "user"] : []),
     "--permission-mode",
     readOnly ? "default" : "acceptEdits",
     "--allowedTools",

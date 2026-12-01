@@ -51,6 +51,13 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
 /** Delivers a message to an agent's inbox and wakes it up. */
 export type Notify = (agentId: string, from: string, text: string, messageId?: string) => void;
 
+/** A task's check is next: it's pending, and every check before it passed or was skipped (review comes after QA). */
+function isNext(task: Task, gate: CheckGate): boolean {
+  const steps = task.checks ?? [];
+  const at = steps.findIndex((c) => c.gate === gate && c.status === "pending");
+  return at >= 0 && steps.slice(0, at).every((c) => c.status === "passed" || c.status === "skipped");
+}
+
 /** The most of a branch's diff the reviewer is sent; past it, they read the files. */
 const REVIEW_DIFF_CHARS = 40_000;
 
@@ -259,8 +266,8 @@ export class ToolHost {
     const review = task.checks?.find((c) => c.gate === "review");
     if (qa?.status === "failed" && task.qa && !task.qa.passed) await this.returnToBuilder(task);
     else if (review?.status === "failed" && task.codeReview && !task.codeReview.approved) await this.returnForChanges(task);
-    else if (qa?.status === "pending") await this.dispatchQa(task);
-    else if (review?.status === "pending" && qa?.status !== "running") await this.dispatchReview(task);
+    else if (isNext(task, "qa")) await this.dispatchQa(task);
+    else if (isNext(task, "review")) await this.dispatchReview(task);
   }
 
   // ---- review ----
@@ -289,10 +296,18 @@ export class ToolHost {
    */
   async submitReview(
     agentId: string,
-    input: { verdict: "approve" | "request_changes"; summary: string; findings: ReviewFinding[]; doneWell: string[] },
+    input: { taskId: string; verdict: "approve" | "request_changes"; summary: string; findings: ReviewFinding[]; doneWell: string[] },
   ): Promise<string> {
     const agent = this.agent(agentId);
     this.requireRole(agent, "reviewer");
+    // A turn can outlive its task (merged, closed or marked done mid-review): its verdict must not land on the next one.
+    if (agent.taskId !== input.taskId) {
+      const was = this.store.task(input.taskId);
+      throw new ToolError(
+        `You're not reviewing ${input.taskId} any more${was ? ` (it's ${label(was.status)})` : ""}, so nothing was recorded.` +
+          (agent.taskId ? ` You're reviewing ${agent.taskId} now: get_my_task.` : ""),
+      );
+    }
     const task = this.currentTask(agent);
     const check = task.checks?.find((c) => c.gate === "review");
     if (task.status !== "checks" || !task.branch || check?.status !== "running") {
@@ -303,12 +318,18 @@ export class ToolHost {
 
     // A review reads; it never changes the code it approves.
     const dirty = await this.workspace.uncommitted(agent.name);
-    const head = await this.workspace.branchHead(task.branch);
-    if (dirty.length > 0 || (task.reviewStart && head !== task.reviewStart)) {
+    if (dirty.length > 0) {
       throw new ToolError(
-        `A reviewer doesn't change code, and the branch changed while you reviewed it${dirty.length > 0 ? ` (${dirty.slice(0, 5).join(", ")})` : ""}. ` +
-          `Put it back as it was and report what should change as findings instead.`,
+        `A reviewer doesn't change code, and these files changed in your copy: ${dirty.slice(0, 5).join(", ")}. ` +
+          `Nothing was recorded. Report what should change as findings instead.`,
       );
+    }
+    // Someone pushed to the PR meanwhile (a suggestion committed on GitHub, say): review what's there now.
+    const head = await this.workspace.branchHead(task.branch);
+    if (task.reviewStart && head !== task.reviewStart) {
+      this.store.updateTask(task.id, { reviewStart: head });
+      const brief = reviewBrief(this.store.task(task.id)!, await this.workspace.branchDiff(task.branch, REVIEW_DIFF_CHARS));
+      throw new ToolError(`The branch moved on while you reviewed it (someone pushed to the PR), so nothing was recorded. Review it as it is now:\n\n${brief}`);
     }
     const files = [...new Set(input.findings.map((f) => f.file))];
     const exists = await this.workspace.fileIds(head, files);
@@ -317,13 +338,19 @@ export class ToolHost {
     for (const f of files) if (exists[f] === null && !changed.has(f) && !(await this.workspace.fileExists(f))) missing.push(f);
     if (missing.length > 0) throw new ToolError(`These files aren't on the branch: ${missing.join(", ")}. Use repo-relative paths of files you read.`);
 
+    // The checks above take time: if the task moved on meanwhile (merged, closed), there's nothing to record.
+    const now = this.store.task(task.id);
+    if (!now || now.status !== "checks" || now.checks?.find((c) => c.gate === "review")?.status !== "running" || this.store.agent(agent.id)?.taskId !== task.id) {
+      return `${task.id} moved on while you reviewed it (it's ${label(now?.status ?? "done")}), so there's nothing to record. You're free.`;
+    }
+
     const review: CodeReview = {
       approved: input.verdict === "approve",
       summary: input.summary,
       findings: input.findings,
       doneWell: input.doneWell,
       commit: head,
-      changesAsked: (task.codeReview?.changesAsked ?? 0) + (input.verdict === "request_changes" ? 1 : 0),
+      changesAsked: (now.codeReview?.changesAsked ?? 0) + (input.verdict === "request_changes" ? 1 : 0),
       at: Date.now(),
     };
     const blocking = input.findings.filter((f) => f.severity === "critical" || f.severity === "required").length;
@@ -331,7 +358,7 @@ export class ToolHost {
     const summary = review.approved
       ? `Approved${rest > 0 ? `, ${rest} suggestion${rest === 1 ? "" : "s"}` : ""}`
       : `Changes requested: ${blocking} to fix${rest > 0 ? `, ${rest} suggestion${rest === 1 ? "" : "s"}` : ""}`;
-    const checks = (task.checks ?? []).map((c) => (c.gate === "review" ? { ...c, status: review.approved ? ("passed" as const) : ("failed" as const), note: summary } : c));
+    const checks = (now.checks ?? []).map((c) => (c.gate === "review" ? { ...c, status: review.approved ? ("passed" as const) : ("failed" as const), note: summary } : c));
     this.store.updateTask(task.id, { codeReview: review, checks, note: `Review: ${summary}` });
     await this.releaseChecker(task);
 
@@ -472,13 +499,7 @@ export class ToolHost {
 
   /** The next task waiting for each checker, once they're free. */
   private async dispatchWaitingChecks(): Promise<void> {
-    const waiting = (gate: CheckGate) =>
-      this.store.tasksWithStatus("checks").find((t) => {
-        const steps = t.checks ?? [];
-        const at = steps.findIndex((c) => c.gate === gate && c.status === "pending");
-        // Only when every check before it has passed or been skipped: review comes after QA.
-        return at >= 0 && steps.slice(0, at).every((c) => c.status === "passed" || c.status === "skipped");
-      });
+    const waiting = (gate: CheckGate) => this.store.tasksWithStatus("checks").find((t) => isNext(t, gate));
     const forQa = waiting("qa");
     if (forQa) await this.dispatchQa(forQa);
     const forReview = waiting("review");
@@ -825,6 +846,7 @@ export class ToolHost {
         );
         this.moveTask(task, "done", { note: "Merged", ...(checks ? { checks } : {}) });
         await this.releaseDesk(task);
+        await this.dispatchWaitingChecks(); // the checker it freed can take the next one
         const lead = this.store.lead();
         const unblocked = this.store
           .tasksWithStatus("backlog")

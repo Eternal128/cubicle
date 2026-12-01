@@ -206,7 +206,7 @@ export function checkReview(review: { verdict: "approve" | "request_changes"; fi
   if (review.verdict === "request_changes" && blocking.length === 0) {
     return "Requesting changes needs at least one critical or required finding: the change the builder must make. If everything left is optional or a nit, approve.";
   }
-  const unsafe = review.findings.find((f) => !safeRepoPath(f.file));
+  const unsafe = review.findings.find((f) => !safeRepoPath(f.file) || /^\.(git|cubicle)(\/|$)/.test(f.file));
   if (unsafe) return `"${unsafe.file}" isn't a path in the repo. Use the repo-relative path, like src/app.ts.`;
   const noFix = blocking.find((f) => (f.fix?.trim().length ?? 0) < 3);
   if (noFix) return `Say how to fix the ${noFix.severity} finding in ${noFix.file}: "${noFix.issue}". The builder needs to know what to change.`;

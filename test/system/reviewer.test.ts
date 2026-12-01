@@ -39,6 +39,10 @@ const nit: ReviewFinding = { severity: "nit", axis: "readability", file: "src/th
 const approve = { verdict: "approve" as const, summary: "Does what the spec asks.", findings: [nit], doneWell: ["Small and focused."] };
 const requestChanges = { verdict: "request_changes" as const, summary: "Close, one thing.", findings: [required, nit], doneWell: ["Clear names."] };
 
+/** Edsger submits a review of the task he holds now. */
+const submit = (review: Omit<Parameters<App["tools"]["submitReview"]>[1], "taskId">) =>
+  app.tools.submitReview("edsger", { taskId: app.store.agent("edsger")?.taskId ?? "task_none", ...review });
+
 /** A task built and handed to checks, with QA's pass done: the reviewer has it. */
 async function reviewing(worker: "Ada" | "Linus" = "Ada", title = "Add theme switch") {
   await app.tools.createTask("lead", { ...spec, title });
@@ -72,7 +76,7 @@ describe("the reviewer", () => {
 
   it("passes an approved task on to you, with the suggestions on the card", async () => {
     const task = await reviewing();
-    await expect(app.tools.submitReview("edsger", approve)).resolves.toBe("Recorded. Approved, 1 suggestion. The task moves on.");
+    await expect(submit(approve)).resolves.toBe("Recorded. Approved, 1 suggestion. The task moves on.");
     const after = app.store.task(task.id)!;
     expect(after).toMatchObject({ status: "review", note: "Passed QA and Review: ready for you" });
     expect(after.codeReview).toMatchObject({ approved: true, findings: [nit], doneWell: ["Small and focused."], commit: `${task.branch}@1`, changesAsked: 0 });
@@ -83,7 +87,7 @@ describe("the reviewer", () => {
 
   it("sends changes back to the builder, then reviews the fix after QA has tested it again", async () => {
     const task = await reviewing();
-    await expect(app.tools.submitReview("edsger", requestChanges)).resolves.toMatch(/Changes requested: 1 to fix, 1 suggestion. It goes back to the builder/);
+    await expect(submit(requestChanges)).resolves.toMatch(/Changes requested: 1 to fix, 1 suggestion. It goes back to the builder/);
     expect(app.store.task(task.id)).toMatchObject({ status: "in_progress", note: "Fixing what Edsger asked for" });
     expect(app.store.agent("ada")).toMatchObject({ taskId: task.id, branch: task.branch });
     expect(app.orchestrator.pendingMail("ada")).toBeGreaterThan(0); // the findings are in Ada's inbox
@@ -95,21 +99,21 @@ describe("the reviewer", () => {
     await app.tools.reportTests("margaret", { result: "pass", notes: "Still fine." });
     const again = await app.tools.getMyTask("edsger");
     expect(again).toMatch(/You asked for these changes last time. Check each one is fixed:\n- required · correctness · src\/theme.ts:3/);
-    await app.tools.submitReview("edsger", approve);
+    await submit(approve);
     expect(app.store.task(task.id)).toMatchObject({ status: "review", codeReview: { approved: true, changesAsked: 1 } });
   });
 
   it("refuses a verdict that doesn't match the findings", async () => {
     await reviewing();
-    await expect(app.tools.submitReview("edsger", { ...approve, findings: [required] })).rejects.toThrow(/can't approve with a required finding open/);
-    await expect(app.tools.submitReview("edsger", { ...requestChanges, findings: [nit] })).rejects.toThrow(/needs at least one critical or required finding/);
-    await expect(app.tools.submitReview("edsger", { ...requestChanges, findings: [{ ...required, fix: undefined }] })).rejects.toThrow(/Say how to fix/);
+    await expect(submit({ ...approve, findings: [required] })).rejects.toThrow(/can't approve with a required finding open/);
+    await expect(submit({ ...requestChanges, findings: [nit] })).rejects.toThrow(/needs at least one critical or required finding/);
+    await expect(submit({ ...requestChanges, findings: [{ ...required, fix: undefined }] })).rejects.toThrow(/Say how to fix/);
   });
 
   it("refuses findings on files that aren't there", async () => {
     ws.files.set("src/theme.ts", "export {}"); // the pretend repo now knows its files exactly
     await reviewing();
-    await expect(app.tools.submitReview("edsger", { ...requestChanges, findings: [{ ...required, file: "src/nowhere.ts" }] })).rejects.toThrow(
+    await expect(submit({ ...requestChanges, findings: [{ ...required, file: "src/nowhere.ts" }] })).rejects.toThrow(
       /These files aren't on the branch: src\/nowhere.ts/,
     );
   });
@@ -117,25 +121,75 @@ describe("the reviewer", () => {
   it("refuses a review that changed the code it reviewed", async () => {
     const task = await reviewing();
     ws.dirty.set("Edsger", ["src/theme.ts"]);
-    await expect(app.tools.submitReview("edsger", approve)).rejects.toThrow(/A reviewer doesn't change code[\s\S]*\(src\/theme.ts\)/);
-    ws.dirty.delete("Edsger");
-    ws.commit(task.branch!, "Tidy while reviewing", ["src/theme.ts"]);
-    await expect(app.tools.submitReview("edsger", approve)).rejects.toThrow(/the branch changed while you reviewed it/);
-    expect(app.store.task(task.id)!.status).toBe("checks");
+    await expect(submit(approve)).rejects.toThrow(/A reviewer doesn't change code, and these files changed in your copy: src\/theme.ts/);
+    expect(app.store.task(task.id)!.checks![1]!.status).toBe("running");
+  });
+
+  it("has the reviewer look again when someone pushes to the PR mid-review, instead of getting stuck", async () => {
+    const task = await reviewing();
+    ws.commit(task.branch!, "Apply a suggestion on GitHub", ["src/theme.ts"]); // what catching up with origin brings in
+    await expect(submit(approve)).rejects.toThrow(/The branch moved on while you reviewed it[\s\S]*Review task_\w+: "Add theme switch"[\s\S]*diff --git/);
+    expect(app.store.task(task.id)).toMatchObject({ status: "checks", reviewStart: `${task.branch}@2` });
+    await expect(submit(approve)).resolves.toMatch(/Approved/); // the second look is of the new head
+    expect(app.store.task(task.id)).toMatchObject({ status: "review", codeReview: { commit: `${task.branch}@2` } });
+  });
+
+  it("never records a verdict on a task the reviewer no longer holds", async () => {
+    const first = await reviewing("Ada", "Add theme switch");
+    const second = await reviewing("Linus", "Add a footer");
+    await app.tools.markDone(first.id); // merged mid-review: Edsger is freed and gets the footer
+    expect(app.store.task(first.id)!.checks![1]).toEqual({ gate: "review", status: "skipped", note: "Marked done before this check finished" });
+    expect(app.store.agent("edsger")!.taskId).toBe(second.id);
+    // The old turn finishes and reports on the first task: refused, and the footer is untouched.
+    await expect(app.tools.submitReview("edsger", { taskId: first.id, ...approve })).rejects.toThrow(
+      new RegExp(`not reviewing ${first.id} any more \\(it's done\\), so nothing was recorded. You're reviewing ${second.id} now`),
+    );
+    expect(app.store.task(second.id)).toMatchObject({ status: "checks" });
+    expect(app.store.task(second.id)!.codeReview).toBeUndefined();
+  });
+
+  it("is freed, and the check skipped, when the PR is closed mid-review", async () => {
+    const task = await reviewing();
+    ws.pullRequests.get(task.prUrl!)!.state = "closed";
+    await app.tools.syncPullRequests();
+    expect(app.store.task(task.id)).toMatchObject({ status: "assigned" });
+    expect(app.store.task(task.id)!.checks![1]).toEqual({ gate: "review", status: "skipped", note: "The PR was closed before this check finished" });
+    expect(app.store.agent("edsger")).toMatchObject({ taskId: null, branch: null });
+    await expect(app.tools.submitReview("edsger", { taskId: task.id, ...approve })).rejects.toThrow(/not reviewing/);
+  });
+
+  it("reviews only what QA has passed: a QA failure goes back first, then the fix is tested and reviewed", async () => {
+    await app.tools.createTask("lead", { ...spec, title: "Add theme switch" });
+    const task = app.store.tasks()[0]!;
+    await app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
+    ws.commit(task.branch!, "Add theme switch", ["src/theme.ts"]);
+    await app.tools.openPullRequest("ada", handoff);
+    ws.nextRuns.set("Margaret", { exitCode: 1, output: "1 failed" });
+    await app.tools.reportTests("margaret", { result: "fail", notes: "Reload forgets it.", failures: [{ test: "theme.edge.test.ts", reason: "Forgets on reload" }] });
+    expect(app.store.task(task.id)).toMatchObject({ status: "in_progress" });
+    expect(app.store.agent("edsger")!.taskId).toBeNull(); // the reviewer never saw the failing build
+
+    ws.commit(task.branch!, "Save the theme", ["src/theme.ts"]);
+    await app.tools.openPullRequest("ada", handoff);
+    expect(app.store.agent("edsger")!.taskId).toBeNull(); // still QA's turn
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Fixed." });
+    expect(app.store.agent("edsger")!.taskId).toBe(task.id);
+    await submit(approve);
+    expect(app.store.task(task.id)).toMatchObject({ status: "review", note: "Passed QA and Review: ready for you" });
   });
 
   it("is the only one who can submit a review, and only while reviewing", async () => {
-    await expect(app.tools.submitReview("edsger", approve)).rejects.toThrow(/no task|isn't|don't have/i);
+    await expect(app.tools.submitReview("edsger", { taskId: "task_1", ...approve })).rejects.toThrow("You're not reviewing task_1 any more, so nothing was recorded.");
     await reviewing();
-    await expect(app.tools.submitReview("ada", approve)).rejects.toThrow(/Only the reviewer can do that/);
-    await expect(app.tools.submitReview("margaret", approve)).rejects.toThrow(/Only the reviewer can do that/);
+    await expect(app.tools.submitReview("ada", { taskId: "task_x", ...approve })).rejects.toThrow(/Only the reviewer can do that/);
+    await expect(app.tools.submitReview("margaret", { taskId: "task_x", ...approve })).rejects.toThrow(/Only the reviewer can do that/);
   });
 
   it("reviews one task at a time; the next waits, then follows", async () => {
     const first = await reviewing("Ada", "Add theme switch");
     const second = await reviewing("Linus", "Add a footer");
     expect(app.store.task(second.id)).toMatchObject({ status: "checks", note: "Waiting for Edsger (Review)" });
-    await app.tools.submitReview("edsger", approve);
+    await submit(approve);
     expect(app.store.task(first.id)!.status).toBe("review");
     expect(app.store.agent("edsger")!.taskId).toBe(second.id);
   });

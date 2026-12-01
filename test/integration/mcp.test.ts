@@ -73,10 +73,11 @@ describe("MCP tools", () => {
       await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
 
       expect(text(await call(edsger, "get_my_task"))).toMatch(/Review task_\w+: "Add a dark mode toggle"[\s\S]*diff --git a\/src\/theme.ts/);
-      const noPraise = await call(edsger, "submit_review", { verdict: "approve", summary: "Fine.", doneWell: [] });
+      const noPraise = await call(edsger, "submit_review", { taskId, verdict: "approve", summary: "Fine.", doneWell: [] });
       expect(noPraise.isError).toBe(true);
       expect(text(noPraise)).toMatch(/at least one thing done well/);
       const overBlocker = await call(edsger, "submit_review", {
+        taskId,
         verdict: "approve",
         summary: "Fine.",
         findings: [{ severity: "critical", axis: "security", file: "src/theme.ts", issue: "Leaks the token.", fix: "Drop it." }],
@@ -84,7 +85,7 @@ describe("MCP tools", () => {
       });
       expect(overBlocker.isError).toBe(true);
       expect(text(overBlocker)).toMatch(/can't approve with a critical finding open/);
-      expect(text(await call(edsger, "submit_review", { verdict: "approve", summary: "Fine.", doneWell: ["Small."] }))).toBe("Recorded. Approved. The task moves on.");
+      expect(text(await call(edsger, "submit_review", { taskId, verdict: "approve", summary: "Fine.", doneWell: ["Small."] }))).toBe("Recorded. Approved. The task moves on.");
       expect(app.store.task(taskId)!.status).toBe("review");
     } finally {
       await edsger.close();

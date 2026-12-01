@@ -460,6 +460,7 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.say(signal, `One thing has to change: ${ask.issue}`);
       yield* this.call(signal, "mcp__cubicle__submit_review", {}, () =>
         tools.submitReview(agent.id, {
+          taskId: task.id,
           verdict: "request_changes",
           summary: "Good coverage, but one test can't fail when it should.",
           findings: [{ severity: "required", axis: "correctness", ...ask }],
@@ -470,6 +471,7 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.say(signal, "Reads well and matches the spec. Approving, with one small note.");
       yield* this.call(signal, "mcp__cubicle__submit_review", {}, () =>
         tools.submitReview(agent.id, {
+          taskId: task.id,
           verdict: "approve",
           summary: `Does what "${task.title}" asks, with tests for the edge cases.`,
           findings: [{ severity: "nit", axis: "readability", file: code, issue: "One name could say more about what it holds.", fix: "Rename it when you next touch this file." }],

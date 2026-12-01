@@ -121,6 +121,7 @@ export const reportTestsInput = {
 };
 
 export const submitReviewInput = {
+  taskId: z.string().trim().min(1).max(40).describe("The task you reviewed, from get_my_task"),
   verdict: z.enum(["approve", "request_changes"]).describe("approve if nothing critical or required is left; request_changes otherwise"),
   summary: text(600).describe("One or two sentences: what the change does and your overall judgement"),
   findings: z
