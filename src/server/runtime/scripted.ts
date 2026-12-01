@@ -1,7 +1,7 @@
-// A deterministic fake team for `cubicle --demo` and tests. No model, no
-// network, no cost. It plays a believable session on a made-up online store:
-// the lead reads the repo and plans three tasks, workers pick them up, one
-// worker stops to ask the human a question, and everyone opens pull requests.
+// A deterministic fake team for `cubicle --demo`, the hosted demo and tests.
+// No model, no network, no cost. The lead plans whatever the visitor asks for
+// (demo-planner.ts), briefs each worker, and the workers read, edit, test,
+// sometimes stop to ask the human something, and open pull requests.
 //
 // It calls the same ToolHost as real agents (via MCP), so the demo exercises
 // the real checks: the state machine, branch rules, trailer checks and all.
@@ -9,45 +9,14 @@ import type { Agent, Task } from "../../shared/types.js";
 import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
+import { type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS } from "./demo-planner.js";
 import { summarizeTool } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
-interface DemoTask {
-  title: string;
-  description: string;
-  files: string[];
-  test: string;
-  commit: string;
-  question?: string;
-}
+export type { DemoTask } from "./demo-planner.js";
 
-export const DEMO_TASKS: DemoTask[] = [
-  {
-    title: "Add a dark mode toggle",
-    description:
-      "Add a light/dark switch to the header (src/layout/Header.tsx). Save the choice in localStorage and apply it before the first paint.\n\nDone when: the switch works, the choice survives a reload, and `npm test` passes.",
-    files: ["src/layout/Header.tsx", "src/theme/theme.ts", "src/theme/theme.test.ts"],
-    test: "npm test -- theme",
-    commit: "Add dark mode toggle to the header",
-  },
-  {
-    title: "Show a shipping estimate at checkout",
-    description:
-      "On the checkout page (src/checkout/Summary.tsx), show 'Arrives by <date>' using the rules in src/shipping/rules.ts.\n\nDone when: the estimate shows for every shipping option and has unit tests.",
-    files: ["src/shipping/rules.ts", "src/checkout/Summary.tsx", "src/shipping/estimate.test.ts"],
-    test: "npm test -- shipping",
-    commit: "Show a delivery estimate at checkout",
-    question: "Should the shipping estimate count business days only, or calendar days?",
-  },
-  {
-    title: "Add tests for the cart total",
-    description:
-      "src/cart/total.ts has no tests. Cover discounts, free shipping over $50, and rounding.\n\nDone when: the new tests pass and coverage for total.ts is above 90%.",
-    files: ["src/cart/total.ts", "src/cart/total.test.ts"],
-    test: "npm test -- cart",
-    commit: "Add tests for cart totals",
-  },
-];
+/** The plan behind the demo's suggested request (tests use it). */
+export const DEMO_TASKS = POLISH_STORE_TASKS;
 
 export interface ScriptedOptions {
   store: Store;
@@ -59,8 +28,20 @@ export interface ScriptedOptions {
 
 const COST_PER_TURN = 0.03;
 
+/** Everything the human wrote in this turn's inbox, oldest first. */
+export function humanRequests(prompt: string): string[] {
+  return prompt
+    .split(/\n\n---\n\n/)
+    .map((part) => /From human:\n([\s\S]*)/.exec(part)?.[1]?.split(/\n\n(?:Act on this|When you)/)[0]?.trim() ?? "")
+    .filter(Boolean);
+}
+
+const STARTERS = ["On it!", "Okay, let's do this.", "Starting now.", "Right, let me take a look."];
+
 export class ScriptedRuntime implements AgentRuntime {
   readonly name = "scripted";
+  /** The script for every task the lead has created, by title. */
+  private scripts = new Map<string, DemoTask>();
 
   constructor(private readonly options: ScriptedOptions) {}
 
@@ -102,6 +83,11 @@ export class ScriptedRuntime implements AgentRuntime {
     }
   }
 
+  private async *say(signal: AbortSignal, text: string): AsyncGenerator<AgentEvent> {
+    yield { type: "text", text };
+    await this.pause(signal);
+  }
+
   private session(agent: Agent): AgentEvent {
     return { type: "session", sessionId: agent.sessionId ?? `demo-${agent.name.toLowerCase()}` };
   }
@@ -115,82 +101,117 @@ export class ScriptedRuntime implements AgentRuntime {
     yield { type: "thinking" };
     await this.pause(signal);
 
-    const fromHuman = /From human:/.test(prompt);
-    const tasks = store.tasks();
+    const requests = humanRequests(prompt).filter((r) => !isSmallTalk(r));
+    const request = requests.at(-1);
 
-    if (fromHuman && tasks.length === 0) {
-      yield { type: "text", text: "Let me look around the repo before I plan." };
-      yield* this.call(signal, "Glob", { pattern: "src/**/*.tsx" });
-      yield* this.call(signal, "Read", { file_path: "src/checkout/Summary.tsx" });
-      yield* this.call(signal, "Read", { file_path: "src/cart/total.ts" });
-      yield { type: "text", text: "Three small, independent pieces of work. I'll split them into one PR each." };
-      for (const task of DEMO_TASKS) {
+    if (request) {
+      const plan = planFor(request);
+      const open = new Set(store.tasks().filter((t) => t.status !== "done").map((t) => t.title.toLowerCase()));
+      const fresh = plan.tasks.filter((t) => !open.has(t.title.toLowerCase()));
+
+      if (fresh.length === 0) {
+        yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
+          tools.sendMessage(agent.id, { to: "human", text: `Patience! We're already on ${plan.topic}. Each piece will arrive as a PR.` }),
+        );
+        yield { type: "done", costUsd: COST_PER_TURN / 2, summary: "Already planned." };
+        return;
+      }
+
+      yield* this.say(signal, "Mwahaha… let me inspect the lair. I mean, the repo.");
+      yield* this.call(signal, "Glob", { pattern: "src/**/*" });
+      for (const file of plan.reads) yield* this.call(signal, "Read", { file_path: file });
+      yield* this.say(signal, `Excellent. ${plan.intro}`);
+
+      for (const task of fresh) {
+        this.scripts.set(task.title, task);
         yield* this.call(signal, "mcp__cubicle__create_task", { title: task.title }, () =>
           tools.createTask(agent.id, { title: task.title, description: task.description }),
         );
       }
-      yield* this.assignFree(agent, signal);
+      const assigned = yield* this.assignFree(agent, signal);
       const backlog = store.tasksWithStatus("backlog").length;
+      const who = assigned.map(([w, t]) => `${w} has "${t}".`).join(" ");
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `Plan: ${DEMO_TASKS.length} tasks, one PR each. ${this.assignmentSummary()}${backlog ? ` ${backlog} more waits in the backlog for whoever frees up first.` : ""}`,
+          text: `Plan: ${fresh.length} tasks, one PR each, for ${plan.topic}. ${who}${backlog ? ` ${backlog} more ${backlog === 1 ? "waits" : "wait"} in the backlog for whoever frees up first.` : ""}`,
         }),
       );
-      yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${DEMO_TASKS.length} tasks and handed them out.` };
+      yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}.` };
       return;
     }
 
     if (store.tasksWithStatus("backlog").length > 0 && store.workers().some((w) => !w.taskId)) {
-      yield { type: "text", text: "Someone's free. Handing out the next task." };
+      yield* this.say(signal, "Ah, a free minion. Here's your next mission.");
       yield* this.assignFree(agent, signal);
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Assigned the next task." };
       return;
     }
 
     const open = store.tasks().filter((t) => t.status !== "done");
-    if (open.length > 0 && open.every((t) => t.status === "review") && /opened/.test(prompt)) {
+    if (open.length > 0 && open.every((t) => t.status === "review") && /opened/i.test(prompt)) {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge when you're happy.`,
+          text: `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge them, and my plan is complete. Mwahaha!`,
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Everything is in review." };
       return;
     }
 
-    if (fromHuman) {
+    if (/merged/i.test(prompt)) {
+      yield* this.say(signal, "Merged. All according to plan. Mwahaha!");
+      yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
+      return;
+    }
+
+    if (humanRequests(prompt).length > 0) {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
-        tools.sendMessage(agent.id, { to: "human", text: "Got it. I'll fold that into the plan once the current PRs are in review." }),
+        tools.sendMessage(agent.id, { to: "human", text: "At your service. Name the next scheme and I'll plan it." }),
       );
     }
-    yield { type: "done", costUsd: COST_PER_TURN / 2, summary: "Noted." };
+    yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
   }
 
-  private async *assignFree(lead: Agent, signal: AbortSignal): AsyncGenerator<AgentEvent> {
+  /** Gives backlog tasks to free workers, briefing each one. Returns [worker, title] pairs. */
+  private async *assignFree(lead: Agent, signal: AbortSignal): AsyncGenerator<AgentEvent, [string, string][]> {
     const { store } = this.options;
     const tools = this.options.tools();
+    const assigned: [string, string][] = [];
     for (const worker of store.workers()) {
       if (worker.taskId) continue;
       const next = store.tasksWithStatus("backlog")[0];
       if (!next) break;
-      yield* this.call(signal, "mcp__cubicle__assign_task", { taskId: next.id }, () =>
+      const ok = yield* this.call(signal, "mcp__cubicle__assign_task", { taskId: next.id }, () =>
         tools.assignTask(lead.id, { taskId: next.id, workerName: worker.name }),
       );
+      if (!ok) continue;
+      assigned.push([worker.name, next.title]);
+      yield* this.call(signal, "mcp__cubicle__send_message", { to: worker.name }, () =>
+        tools.sendMessage(lead.id, {
+          to: worker.name,
+          text: `${worker.name}, your mission: "${next.title}". Small steps, real tests. Report back!`,
+        }),
+      );
     }
-  }
-
-  private assignmentSummary(): string {
-    const { store } = this.options;
-    return store
-      .workers()
-      .filter((w) => w.taskId)
-      .map((w) => `${w.name} has "${store.task(w.taskId!)?.title}".`)
-      .join(" ");
+    return assigned;
   }
 
   // ---- workers ----
+
+  private scriptFor(task: Task): DemoTask {
+    const known = this.scripts.get(task.title) ?? POLISH_STORE_TASKS.find((t) => t.title === task.title);
+    if (known) return known;
+    // A task from before a restart: improvise a small script.
+    const slug = task.branch?.replace(/^feat\//, "") ?? "change";
+    return { title: task.title, description: task.description, files: [`src/${slug}.ts`, `src/${slug}.test.ts`], test: "npm test", commit: task.title };
+  }
+
+  private questionState(agent: Agent, question: string): "unasked" | "waiting" | "answered" {
+    const item = this.options.store.snapshot().actionItems.find((i) => i.agentId === agent.id && i.question === question);
+    return !item ? "unasked" : item.answer === null ? "waiting" : "answered";
+  }
 
   private async *workerTurn({ agent, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
     const { store, workspace } = this.options;
@@ -200,29 +221,39 @@ export class ScriptedRuntime implements AgentRuntime {
     await this.pause(signal);
 
     const task = agent.taskId ? store.task(agent.taskId) : undefined;
-    const script = task && DEMO_TASKS.find((d) => d.title === task.title);
-    if (!task || !script) {
-      yield { type: "text", text: "Thanks, noted." };
+    if (!task) {
+      yield* this.say(signal, "Got it. I'm free whenever the next task comes in.");
+      yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
+      return;
+    }
+    const script = this.scriptFor(task);
+    const question = script.question ? this.questionState(agent, script.question) : "answered";
+
+    if (question === "waiting") {
+      yield* this.say(signal, "Still waiting on an answer before I go on.");
       yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
       return;
     }
 
     if (task.status === "assigned") {
+      yield* this.say(signal, STARTERS[(agent.turns + task.title.length) % STARTERS.length]!);
       yield* this.call(signal, "mcp__cubicle__get_my_task", {}, () => tools.getMyTask(agent.id));
       yield* this.call(signal, "mcp__cubicle__update_task", {}, () =>
         tools.updateTask(agent.id, { status: "in_progress", note: "Reading the code" }),
       );
       for (const file of script.files.slice(0, -1)) yield* this.call(signal, "Read", { file_path: file });
 
-      if (script.question && !this.asked(agent, script.question)) {
-        yield { type: "text", text: "The task doesn't say how to count days. That changes the result, so I'll ask." };
+      if (script.question && question === "unasked") {
+        yield* this.say(signal, "The task leaves one decision open, and it changes the result. I'll ask.");
         yield* this.call(signal, "mcp__cubicle__ask_human", {}, () => tools.askHuman(agent.id, { question: script.question! }));
-        yield { type: "done", costUsd: COST_PER_TURN, summary: "Waiting for an answer about shipping days." };
+        yield { type: "done", costUsd: COST_PER_TURN, summary: "Waiting for an answer." };
         return;
       }
+    } else if (script.question) {
+      yield* this.say(signal, "Thanks for the answer! Back to it.");
     }
 
-    yield* this.build(agent, task, script, signal);
+    yield* this.build(agent, script, signal);
     workspace.commit(task.branch!, script.commit);
     yield* this.call(signal, "Bash", { description: `git commit -m "${script.commit}"` });
     yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
@@ -231,11 +262,13 @@ export class ScriptedRuntime implements AgentRuntime {
         body: `## What\n${task.description.split("\n")[0]}\n\n## How I tested it\n\`${script.test}\` passes.`,
       }),
     );
+    yield* this.say(signal, "PR's up. Taking it to the review table.");
     yield { type: "done", costUsd: COST_PER_TURN * 2, summary: `Opened a pull request for "${task.title}".` };
   }
 
-  private async *build(agent: Agent, task: Task, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {
-    yield { type: "text", text: `Plan: change ${script.files.length - 1} files and add tests.` };
+  private async *build(agent: Agent, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {
+    const edits = script.files.length - 1;
+    yield* this.say(signal, `Plan: change ${edits} ${edits === 1 ? "file" : "files"} and add tests.`);
     yield* this.call(signal, "TodoWrite", {});
     for (const file of script.files) {
       yield* this.call(signal, "Edit", { file_path: file });
@@ -243,14 +276,9 @@ export class ScriptedRuntime implements AgentRuntime {
     }
     yield* this.call(signal, "Bash", { description: script.test });
     await this.pause(signal, 2);
-    yield { type: "text", text: "All tests pass." };
+    yield* this.say(signal, "All tests pass.");
     yield* this.call(signal, "mcp__cubicle__update_task", {}, () =>
       this.options.tools().updateTask(agent.id, { status: "in_progress", note: "Tests pass, opening a PR" }),
     );
-    void task;
-  }
-
-  private asked(agent: Agent, question: string): boolean {
-    return this.options.store.snapshot().actionItems.some((i) => i.agentId === agent.id && i.question === question);
   }
 }

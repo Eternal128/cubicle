@@ -10,7 +10,7 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
     if (new URL(req.url()).pathname.startsWith("/api/")) apiCalls.push(req.url());
   });
 
-  await page.goto("/");
+  await page.goto("/?speed=fast");
   await expect(page.getByRole("complementary", { name: "About this demo" })).toContainText("runs right here in your browser");
   await expect(page.locator(".pixel-person")).toHaveCount(3);
   await expect(page.getByText("Live", { exact: true })).toBeVisible();
@@ -26,4 +26,20 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
   await expect(needsYou).toBeHidden();
 
   expect(apiCalls).toEqual([]);
+});
+
+test("the hosted demo plans what you actually ask for, with speech bubbles and a mute button", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator("#chat-input").fill("i want to make a website to have ecommerce");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks, one PR each, for an online store" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".card-title").filter({ hasText: "Build the product listing page" })).toBeVisible();
+  await expect(page.locator(".dialog").first()).toBeVisible();
+
+  const mute = page.getByRole("button", { name: "Mute sound" });
+  await mute.click();
+  await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
 });

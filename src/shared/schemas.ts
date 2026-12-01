@@ -50,7 +50,7 @@ export const openPullRequestInput = {
 };
 
 export const sendMessageInput = {
-  to: z.string().describe("An agent's name (e.g. 'James', 'Ada'), or 'human' for the person running Cubicle"),
+  to: z.string().describe("An agent's name (e.g. 'Dr. Deadline', 'Ada'), or 'human' for the person running Cubicle"),
   text: text(2000),
 };
 

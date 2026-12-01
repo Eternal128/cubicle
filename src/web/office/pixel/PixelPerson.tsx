@@ -11,6 +11,7 @@ export type Pose = "seated" | "standing" | "walking" | "lounging";
 const HALF_W = (PERSON_W * P) / 2;
 const TOP = 26; // office units from the sprite's top to its centre
 const lookStyle = (name: string) => lookFor(name).style;
+const costumeOf = (name: string) => lookFor(name).costume;
 
 interface Props {
   agent: Agent;
@@ -46,8 +47,8 @@ export function PixelPerson({ agent, x, y, pose, facing }: Props) {
         </PixelGroup>
       )}
       <g className={b ? `frames ${pose === "walking" ? "walk" : "type"}` : undefined}>
-        <Sprite className="fa" rows={personRows(lookStyle(agent.name), look, a)} palette={palette} x={left} y={top} flip={flip} />
-        {b && <Sprite className="fb" rows={personRows(lookStyle(agent.name), look, b)} palette={palette} x={left} y={top} flip={flip} />}
+        <Sprite className="fa" rows={personRows(lookStyle(agent.name), look, a, costumeOf(agent.name))} palette={palette} x={left} y={top} flip={flip} />
+        {b && <Sprite className="fb" rows={personRows(lookStyle(agent.name), look, b, costumeOf(agent.name))} palette={palette} x={left} y={top} flip={flip} />}
       </g>
       {pose === "seated" && (
         <PixelGroup x={x - 7 * P} y={y + P}>

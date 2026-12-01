@@ -7,14 +7,17 @@ import { Office } from "./office/Office.js";
 import { ActionItems } from "./panels/ActionItems.js";
 import { AgentDrawer } from "./panels/AgentDrawer.js";
 import { ChatPanel } from "./panels/ChatPanel.js";
+import { useMuted, useSounds } from "./sound/useSounds.js";
 import { useTheme } from "./ui/theme.js";
 import { Logo, TopBar } from "./ui/TopBar.js";
 
 export function App() {
   const { state, connection } = useTeam();
+  useSounds(state);
   const [selected, setSelected] = useState<string | null>(null);
   const chatInput = useRef<HTMLTextAreaElement>(null);
   const [, toggleTheme] = useTheme();
+  const [, toggleSound] = useMuted();
 
   // Shortcuts: "/" focuses the chat, "t" switches theme, Esc closes the drawer.
   useEffect(() => {
@@ -26,10 +29,11 @@ export function App() {
         e.preventDefault();
         chatInput.current?.focus();
       } else if (e.key === "t") toggleTheme();
+      else if (e.key === "m") toggleSound();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggleTheme]);
+  }, [toggleTheme, toggleSound]);
 
   if (!state) {
     return (

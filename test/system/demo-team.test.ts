@@ -48,6 +48,46 @@ describe("a demo team", () => {
     expect(ws.desks.size).toBe(0);
   });
 
+  it("plans whatever the human asks for, and follow-up requests too", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("i want to make a website to have ecommerce");
+    await orchestrator.whenIdle();
+    expect(store.tasks().map((t) => t.title)).toEqual([
+      "Build the product listing page",
+      "Add a shopping cart",
+      "Add checkout with an order summary",
+    ]);
+    expect(store.snapshot().messages.find((m) => m.from === "lead" && m.to === "human")?.text).toMatch(/^Plan: 3 tasks, one PR each, for an online store\./);
+    // The lead briefs each worker it hands a task to.
+    expect(store.snapshot().messages.filter((m) => m.from === "lead" && m.to !== "human").map((m) => m.to).sort()).toEqual(["ada", "ada", "linus"]);
+
+    // Linus asked about the cart; he doesn't carry on until he's answered.
+    const question = store.snapshot().actionItems.find((i) => i.answer === null)!;
+    expect(question).toMatchObject({ agentId: "linus" });
+    expect(store.task(store.agent("linus")!.taskId!)!.status).toBe("in_progress");
+
+    tools.humanMessage("Also start a blog");
+    await orchestrator.whenIdle();
+    expect(store.tasks().map((t) => t.title)).toContain("Add the blog post list");
+    expect(store.task(store.agent("linus")!.taskId!)!.status).toBe("in_progress"); // still waiting
+
+    tools.humanMessage("Also start a blog");
+    await orchestrator.whenIdle();
+    expect(store.snapshot().messages.at(-1)?.text).toMatch(/already on a blog/);
+
+    tools.answer(question.id, "Save it in their browser");
+    await orchestrator.whenIdle();
+    // The blog plan has its own question; answer whatever comes up until the team is done.
+    for (let open = store.snapshot().actionItems.find((i) => i.answer === null); open; open = store.snapshot().actionItems.find((i) => i.answer === null)) {
+      tools.answer(open.id, "Yes, that's fine");
+      await orchestrator.whenIdle();
+    }
+    expect(store.tasks()).toHaveLength(6);
+    expect(store.tasks().filter((t) => t.status === "backlog")).toHaveLength(0);
+    expect(store.tasks().every((t) => t.status === "review")).toBe(true);
+  });
+
   it("picks unfinished work back up after a stop", async () => {
     const { store, tools, orchestrator } = app;
     orchestrator.start();
