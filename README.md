@@ -105,7 +105,7 @@ npm install        # also builds the app
 npm run demo
 ```
 
-Your browser opens the office. Click the suggested request in the chat, then watch Dr. Deadline plan the work, Ada and Linus build it, and Linus stop to ask you a question.
+Your browser opens the office. Click the suggested request in the chat, then watch Dr. Deadline plan the work, Ada and Linus build it, and Linus stop to ask you a question. A minute later, press <kbd>w</kbd> (or the clock in the top bar) to catch up on everything they did.
 
 ---
 

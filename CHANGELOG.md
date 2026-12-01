@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The debrief (bet)
+- Come back to the office after 10 minutes or more and, if anything happened, one card says what: what merged, what's ready for you, questions waiting, what each agent did and what it cost, and the lead's latest note. Press <kbd>w</kbd> or the clock in the top bar to catch up any time.
+- Worked out in the browser from the team's state and your last visit (remembered per repo). No new server state.
+
 ### Specs and checked handoffs
 - Every task gets a spec from the lead: a goal, acceptance criteria (what "done" means, one testable line each), edge cases and a risk tier. Cubicle checks it before the task can be assigned: high risk needs reasons, listed files must exist, and quoted rules must really be in `AGENTS.md` or `CLAUDE.md`.
 - **The risk floor:** anything that looks risky (sign-in, payments, data and schema, infrastructure, security, a public API) is raised to high risk, from the task's words and again from the files its PR touches, with the reason shown.
