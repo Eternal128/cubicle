@@ -1,5 +1,6 @@
 // A fresh team: one lead and N workers, nobody working yet. Each worker seat
 // gets a default name and specialty, which the config's `team` can override.
+import { CHECKERS, type CheckerRole } from "../../shared/checkers.js";
 import { LEAD_NAME, WORKER_NAMES } from "../../shared/names.js";
 import type { TeamMember } from "../../shared/schemas.js";
 import { DEFAULT_SKILLS, type Skill } from "../../shared/skills.js";
@@ -44,7 +45,22 @@ export function makeWorker(seat: Seat): Agent {
   return makeAgent(seat.name.toLowerCase(), seat.name, "worker", seat.skill, seat.model);
 }
 
-export function initialState(repoName: string, workers: number, demo: boolean, team?: TeamMember[]): TeamState {
+/** A checker (QA, an auditor, the reviewer), when hired. */
+export function makeChecker(role: CheckerRole, hire: { name: string; model?: string }): Agent {
+  return makeAgent(hire.name.toLowerCase(), hire.name, role, null, hire.model ?? null);
+}
+
+export function initialState(
+  repoName: string,
+  workers: number,
+  demo: boolean,
+  team?: TeamMember[],
+  checkers: Partial<Record<CheckerRole, { enabled: boolean; name: string; model?: string }>> = {},
+): TeamState {
+  const hired = CHECKERS.flatMap((c) => {
+    const hire = checkers[c.role];
+    return hire?.enabled ? [makeChecker(c.role, hire)] : [];
+  });
   return {
     repoName,
     running: false,
@@ -52,6 +68,7 @@ export function initialState(repoName: string, workers: number, demo: boolean, t
     agents: [
       makeAgent("lead", LEAD_NAME, "lead"),
       ...workerSeats(workers, team).map(makeWorker),
+      ...hired,
     ],
     tasks: [],
     messages: [],
