@@ -79,6 +79,20 @@ describe("HTTP API", () => {
   });
 });
 
+describe("GitHub issues", () => {
+  it("lists the open issues and hands one to the lead, refusing one that isn't open", async () => {
+    const list = (await (await fetch(url("/api/issues"))).json()) as { issues: { number: number }[] };
+    expect(list.issues.map((i) => i.number)).toEqual([14, 11, 9]);
+    const start = await fetch(url("/api/issues/11/start"), { method: "POST" });
+    expect(start.status).toBe(200);
+    const handoff = app.store.snapshot().messages.find((m) => m.from === "human" && m.text.includes("GitHub issue #11:"));
+    expect(handoff?.text).toContain('GitHub issue #11: "Add a Back to top button on long product lists"');
+    const missing = await fetch(url("/api/issues/404/start"), { method: "POST" });
+    expect(missing.status).toBe(409);
+    expect(((await missing.json()) as { error: string }).error).toMatch(/isn't open on GitHub/);
+  });
+});
+
 describe("listenOnFreePort", () => {
   it("moves to the next port when one is taken", async () => {
     const { createServer } = await import("node:http");

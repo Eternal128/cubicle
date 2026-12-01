@@ -66,6 +66,12 @@ export const createTaskInput = {
   description: text(4000).describe("Context for the builder: what to change, where, and anything they need to know."),
   ...specShape,
   dependsOn: taskIds,
+  issue: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("The GitHub issue this task resolves, if the human handed you one: its pull request will close it"),
 };
 
 export const editTaskInput = {

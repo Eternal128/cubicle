@@ -318,6 +318,22 @@ function genericPlan(request: string): DemoPlan {
   };
 }
 
+/** A GitHub issue the human handed over, from the hand-off message Cubicle writes. */
+export function issueFrom(request: string): { number: number; title: string } | null {
+  const m = /GitHub issue #(\d+): "([^"\n]+)"/.exec(request);
+  return m ? { number: Number(m[1]), title: m[2]!.slice(0, 80) } : null;
+}
+
+/** One issue, one task, one PR that closes it. */
+export function issuePlan(issue: { number: number; title: string }): DemoPlan {
+  return {
+    topic: `issue #${issue.number}`,
+    intro: `Issue #${issue.number} it is. One task, and its PR will close the issue.`,
+    reads: ["src/App.tsx"],
+    tasks: [task(issue.title, `Resolve GitHub issue #${issue.number}: ${issue.title}.`, ["src/App.tsx", `src/issue-${issue.number}.test.ts`], "npm test", `Fix #${issue.number}: ${issue.title}`)],
+  };
+}
+
 /** A plan for any request. */
 export function planFor(request: string): DemoPlan {
   const template = TEMPLATES.find((t) => t.match.test(request));

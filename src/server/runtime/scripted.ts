@@ -10,7 +10,7 @@ import type { Agent, Task } from "../../shared/types.js";
 import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
-import { criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
+import { criteriaFor, type DemoTask, isSmallTalk, issueFrom, issuePlan, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
 import { summarizeTool } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
@@ -141,7 +141,8 @@ export class ScriptedRuntime implements AgentRuntime {
     const request = requests.at(-1);
 
     if (request) {
-      const plan = planFor(request);
+      const issue = issueFrom(request);
+      const plan = issue ? issuePlan(issue) : planFor(request);
       const open = new Set(store.tasks().filter((t) => t.status !== "done").map((t) => t.title.toLowerCase()));
       const fresh = plan.tasks.filter((t) => !open.has(t.title.toLowerCase()));
 
@@ -161,7 +162,7 @@ export class ScriptedRuntime implements AgentRuntime {
       for (const task of fresh) {
         this.scripts.set(task.title, task);
         yield* this.call(signal, "mcp__cubicle__create_task", { title: task.title }, () =>
-          tools.createTask(agent.id, { title: task.title, description: task.description, ...specFor(task) }),
+          tools.createTask(agent.id, { title: task.title, description: task.description, ...specFor(task), ...(issue ? { issue: issue.number } : {}) }),
         );
       }
       const assigned = yield* this.assignFree(agent, signal);
@@ -170,7 +171,7 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `Plan: ${fresh.length} tasks, one PR each, for ${plan.topic}. ${who}${backlog ? ` ${backlog} more ${backlog === 1 ? "waits" : "wait"} in the backlog for whoever frees up first.` : ""}`,
+          text: `Plan: ${fresh.length === 1 ? "1 task, one PR" : `${fresh.length} tasks, one PR each`}, for ${plan.topic}. ${who}${backlog ? ` ${backlog} more ${backlog === 1 ? "waits" : "wait"} in the backlog for whoever frees up first.` : ""}`,
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}.` };
@@ -189,7 +190,10 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge them, and my plan is complete. Mwahaha!`,
+          text:
+            open.length === 1
+              ? "The open task is in review. Its PR has a description and test notes. Merge it, and my plan is complete. Mwahaha!"
+              : `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge them, and my plan is complete. Mwahaha!`,
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Everything is in review." };

@@ -298,4 +298,36 @@ describe("a demo team", () => {
     // The testing specialist got the testing task.
     expect(store.tasks().find((t) => t.title === "Add tests for the cart total")?.assigneeId).toBe("grace");
   });
+
+  it("takes on a GitHub issue you hand over, and its PR closes it", async () => {
+    const { store, tools, orchestrator } = app;
+    const ws = app.workspace as MemoryWorkspace;
+    orchestrator.start();
+    expect((await tools.listIssues())!.map((i) => i.number)).toEqual([14, 11, 9]);
+
+    const handoff = await tools.startIssue(14);
+    // The issue's words reach the lead quoted, as someone else's request.
+    expect(handoff).toContain('GitHub issue #14: "Cart total shows NaN when the cart is empty"');
+    expect(handoff).toContain("> Steps: open the cart");
+    expect(handoff).toMatch(/someone else's words/);
+    await orchestrator.whenIdle();
+
+    const task = store.tasks().find((t) => t.issue === 14)!;
+    expect(task.title).toBe("Cart total shows NaN when the cart is empty");
+    expect(task.status).toBe("review");
+    const pr = ws.pullRequests.get(task.prUrl!)!;
+    expect(pr.body).toMatch(/\n\nCloses #14$/);
+
+    // Handing it over again while it's open is refused, and so is an issue that isn't open.
+    await expect(tools.startIssue(14)).rejects.toThrow(/already "Cart total shows NaN/);
+    await expect(tools.startIssue(99)).rejects.toThrow(/isn't open on GitHub/);
+  });
+
+  it("won't let the lead link an issue you didn't hand over", async () => {
+    const { tools } = app;
+    await expect(
+      tools.createTask("lead", { title: "Close it", description: "x", goal: "x", acceptance: ["x"], edgeCases: [], risk: "low", riskReasons: [], files: [], rules: [], issue: 11 } as never),
+    ).rejects.toThrow(/wasn't handed to you/);
+  });
 });
+
