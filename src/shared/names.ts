@@ -9,6 +9,9 @@ export const WORKER_NAMES = ["Ada", "Linus", "Grace", "Alan", "Barbara", "Dennis
 /** The QA tester's default name (Margaret Hamilton), when one is hired. */
 export const QA_NAME = "Margaret";
 
+/** The reviewer's default name (Edsger Dijkstra), when one is hired. */
+export const REVIEWER_NAME = "Edsger";
+
 export const MAX_WORKERS = WORKER_NAMES.length;
 
 export const BRANCH_PREFIX = "feat/";

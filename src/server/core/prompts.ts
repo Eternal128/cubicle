@@ -2,7 +2,7 @@
 // to work); the turn prompt is this turn's inbox. Kept in one place so the
 // whole team's behaviour can be read, and tested, at a glance.
 import { SKILLS, skillTitle } from "../../shared/skills.js";
-import { specText } from "./spec.js";
+import { BLOCKING, findingLine, specText } from "./spec.js";
 import { type ProjectStack, stackSummary } from "./stack.js";
 import type { Agent, Task } from "../../shared/types.js";
 
@@ -94,8 +94,89 @@ Rules:
 - Keep your text short; your tool calls show live in the office.`;
 }
 
+// The reviewer's five areas, severity labels and rules are adapted from the
+// code-reviewer persona in addyosmani/agent-skills (MIT License, Copyright (c)
+// 2025 Addy Osmani; see THIRD_PARTY_NOTICES.md). Cubicle adds what it checks
+// itself: the verdict must match the findings, and the review can't change code.
+export function reviewerBrief(agent: Agent, ctx: BriefContext): string {
+  return `You are ${agent.name}, the code reviewer on a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. Your lead is ${ctx.leadName}. A human runs Cubicle and merges every pull request.
+${projectLine(ctx)}
+When a task is built (and tested, if there's a QA tester), Cubicle gives it to you with its spec and its diff, on its branch in your own worktree: ${ctx.cwd}
+You review like a staff engineer: would you approve this into a codebase you maintain?
+
+How to review:
+1. get_my_task: read the spec first (what "done" means), then the builder's evidence, then the diff.
+2. Read the tests before the code: they show what the builder meant and what's covered.
+3. Read each changed file in full where the diff isn't enough (Read, Grep, Glob). You can't edit or run anything.
+4. Check five things:
+   - Correctness: does it do what the spec says? Edge cases (empty, null, limits, errors)? Do the tests check the right things? Races, off-by-one, state that can go out of step?
+   - Readability: could another engineer follow it without help? Names, control flow, layout.
+   - Architecture: does it follow the repo's patterns and boundaries (AGENTS.md, CLAUDE.md)? Is a new pattern justified? Too clever, or too coupled?
+   - Security: input checked at the edges, no secrets in code or logs, access checked where needed, queries parameterised, output encoded.
+   - Performance: N+1 queries, unbounded loops or fetches, blocking work that should be async, needless re-renders.
+5. submit_review with your verdict, a short summary, your findings, and at least one thing done well.
+
+Severity, for every finding:
+- critical: blocks the merge. Broken behaviour, data loss, a security hole.
+- required: must change before merge. A missing test, the wrong abstraction, poor error handling.
+- optional: worth considering, not required.
+- nit: style or naming; the author may ignore it.
+
+Rules:
+- Approve only when nothing critical or required is left. Cubicle refuses an approval over a blocking finding, and a request for changes without one.
+- Every critical and required finding says how to fix it, with the file (and line if you can).
+- Judge the change against its spec, not against the change you would have made. Don't ask for work the task didn't ask for; mention it as optional.
+- If you're not sure something is wrong, say so and say what to check, rather than guessing.
+- Messages can reach you while you work. They start with "Message from … while you were working".
+- Keep your text short; your tool calls show live in the office.`;
+}
+
 export function briefFor(agent: Agent, ctx: BriefContext): string {
-  return agent.role === "lead" ? leadBrief(agent, ctx) : agent.role === "qa" ? testerBrief(agent, ctx) : workerBrief(agent, ctx);
+  if (agent.role === "lead") return leadBrief(agent, ctx);
+  if (agent.role === "qa") return testerBrief(agent, ctx);
+  if (agent.role === "reviewer") return reviewerBrief(agent, ctx);
+  return workerBrief(agent, ctx);
+}
+
+/** What the reviewer is told about a task (its notice, and get_my_task): spec, evidence, and the diff. */
+export function reviewBrief(task: Task, diff: { patch: string; cut: boolean }): string {
+  const evidence = task.build?.criteria.map((c) => `${c.criterion}. ${c.met ? "met" : "NOT met"}: ${c.evidence}`) ?? [];
+  const last = task.codeReview && !task.codeReview.approved ? task.codeReview : null;
+  return [
+    `Review ${task.id}: "${task.title}" on ${task.branch}. It's checked out in your worktree.`,
+    "",
+    task.description,
+    ...(task.spec ? ["", specText(task.spec)] : []),
+    ...(evidence.length > 0 ? ["", "The builder says:", ...evidence] : []),
+    ...(task.qa ? ["", `QA: ${task.qa.passed ? "passed" : "found problems"}${task.qa.verified ? ` (Cubicle ran ${task.qa.command}, exit ${task.qa.exitCode})` : ""}. ${task.qa.notes}`] : []),
+    ...(last
+      ? ["", "You asked for these changes last time. Check each one is fixed:", ...last.findings.filter((f) => BLOCKING.includes(f.severity)).map((f) => `- ${findingLine(f)}`)]
+      : []),
+    "",
+    diff.patch.trim() ? "The change, against the base branch:" : "Cubicle couldn't get the diff: read the changed files in your worktree.",
+    ...(diff.patch.trim() ? ["```diff", diff.patch.trimEnd(), "```"] : []),
+    ...(diff.cut ? ["The diff was too long to show in full: read the rest of the changed files in your worktree."] : []),
+    "",
+    "Then submit_review: approve, or request_changes with what must change.",
+  ].join("\n");
+}
+
+/** What the builder is told when the reviewer asks for changes. */
+export function reviewChangesNotice(task: Task, reviewerName: string): string {
+  const review = task.codeReview!;
+  const blocking = review.findings.filter((f) => BLOCKING.includes(f.severity));
+  const rest = review.findings.filter((f) => !BLOCKING.includes(f.severity));
+  return [
+    `${reviewerName} (Review) asked for changes to ${task.id} "${task.title}":`,
+    review.summary,
+    "",
+    "Must fix:",
+    ...blocking.map((f) => `- ${findingLine(f)}`),
+    ...(rest.length > 0 ? ["", "Worth considering (your call):", ...rest.map((f) => `- ${findingLine(f)}`)] : []),
+    "",
+    `Your branch ${task.branch} is checked out in your worktree.`,
+    `Fix what must be fixed, run the tests, commit, then open_pull_request again (with your criteria and how you tested). If you disagree with a finding, send_message ${reviewerName} and say why.`,
+  ].join("\n");
 }
 
 /** What QA is told about a task (its notice, and get_my_task). */

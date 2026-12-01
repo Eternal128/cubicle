@@ -262,6 +262,11 @@ export class GitWorkspace implements Workspace {
     return out.length > 3000 ? `${out.slice(0, 2999)}…` : out;
   }
 
+  async branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
+    const out = await exec("git", ["diff", "--stat", "--patch", "-M", "--no-color", `${this.baseBranch}...${branch}`], this.root).catch(() => "");
+    return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
+  }
+
   async runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }> {
     const cwd = this.deskPath(workerName);
     const shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };

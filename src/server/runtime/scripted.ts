@@ -51,7 +51,15 @@ export class ScriptedRuntime implements AgentRuntime {
   constructor(private readonly options: ScriptedOptions) {}
 
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
-    const turn = request.agent.role === "lead" ? this.leadTurn(request) : request.agent.role === "qa" ? this.qaTurn(request) : this.workerTurn(request);
+    const role = request.agent.role;
+    const turn =
+      role === "lead"
+        ? this.leadTurn(request)
+        : role === "qa"
+          ? this.qaTurn(request)
+          : role === "reviewer"
+            ? this.reviewerTurn(request)
+            : this.workerTurn(request);
     return this.tracked(request, turn);
   }
 
@@ -272,8 +280,8 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.addressReview(agent, task, script, signal);
       return;
     }
-    if (/CI is failing on|has merge conflicts with|had merge conflicts with|\(QA\) found problems with/.test(prompt)) {
-      const kind = /conflict/.test(prompt) ? "conflicts" : /\(QA\) found problems/.test(prompt) ? "qa" : "ci";
+    if (/CI is failing on|has merge conflicts with|had merge conflicts with|\(QA\) found problems with|\(Review\) asked for changes to/.test(prompt)) {
+      const kind = /conflict/.test(prompt) ? "conflicts" : /\(QA\) found problems/.test(prompt) ? "qa" : /\(Review\) asked for changes/.test(prompt) ? "review" : "ci";
       yield* this.fixPullRequest(agent, task, script, kind, signal);
       return;
     }
@@ -343,15 +351,22 @@ export class ScriptedRuntime implements AgentRuntime {
     agent: Agent,
     task: Task,
     script: DemoTask,
-    kind: "ci" | "conflicts" | "qa",
+    kind: "ci" | "conflicts" | "qa" | "review",
     signal: AbortSignal,
   ): AsyncGenerator<AgentEvent> {
     const tools = this.options.tools();
     const file = script.files[0] ?? "src/app.ts";
-    const message = kind === "ci" ? "Fix the failing check" : kind === "qa" ? "Fix the case QA found" : "Resolve merge conflicts";
+    const message =
+      kind === "ci" ? "Fix the failing check" : kind === "qa" ? "Fix the case QA found" : kind === "review" ? "Make the changes the review asked for" : "Resolve merge conflicts";
     yield* this.say(
       signal,
-      kind === "ci" ? "CI's red. Let me reproduce it locally." : kind === "qa" ? "Good catch from QA. Fixing it, and leaving their test alone." : "Conflicts with main. Untangling them now.",
+      kind === "ci"
+        ? "CI's red. Let me reproduce it locally."
+        : kind === "qa"
+          ? "Good catch from QA. Fixing it, and leaving their test alone."
+          : kind === "review"
+            ? "Fair point from the review. Tightening it up."
+            : "Conflicts with main. Untangling them now.",
     );
     yield* this.call(signal, "Read", { file_path: file });
     yield* this.call(signal, "Edit", { file_path: file });
@@ -414,6 +429,55 @@ export class ScriptedRuntime implements AgentRuntime {
       );
     }
     yield { type: "done", costUsd: COST_PER_TURN, summary: `Tested "${task.title}".` };
+  }
+
+  // ---- Review ----
+
+  /** Tasks the demo's reviewer has already asked to change (so the fix is approved). */
+  private reviewed = new Set<string>();
+
+  /** The demo's reviewer: reads the spec, the tests, then the code, and approves or asks for changes. */
+  private async *reviewerTurn({ agent, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
+    const { store } = this.options;
+    const tools = this.options.tools();
+    yield this.session(agent);
+    const task = agent.taskId ? store.task(agent.taskId) : undefined;
+    if (!task?.branch) {
+      yield* this.say(signal, "Nothing to review right now.");
+      yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
+      return;
+    }
+    const script = this.scriptFor(task);
+    yield* this.call(signal, "mcp__cubicle__get_my_task", {}, () => tools.getMyTask(agent.id));
+    yield* this.say(signal, "Spec first, then the tests, then the code.");
+    for (const file of [...script.files].reverse()) yield* this.call(signal, "Read", { file_path: file });
+    await this.pause(signal);
+    const code = script.files[0] ?? "src/app.ts";
+    const doneWell = [`Small and focused: it does what the spec asks and no more.`];
+    const ask = script.reviewFinds && !this.reviewed.has(task.id) ? script.reviewFinds : null;
+    if (ask) {
+      this.reviewed.add(task.id);
+      yield* this.say(signal, `One thing has to change: ${ask.issue}`);
+      yield* this.call(signal, "mcp__cubicle__submit_review", {}, () =>
+        tools.submitReview(agent.id, {
+          verdict: "request_changes",
+          summary: "Good coverage, but one test can't fail when it should.",
+          findings: [{ severity: "required", axis: "correctness", ...ask }],
+          doneWell: ["Covers the free-shipping boundary at exactly $50."],
+        }),
+      );
+    } else {
+      yield* this.say(signal, "Reads well and matches the spec. Approving, with one small note.");
+      yield* this.call(signal, "mcp__cubicle__submit_review", {}, () =>
+        tools.submitReview(agent.id, {
+          verdict: "approve",
+          summary: `Does what "${task.title}" asks, with tests for the edge cases.`,
+          findings: [{ severity: "nit", axis: "readability", file: code, issue: "One name could say more about what it holds.", fix: "Rename it when you next touch this file." }],
+          doneWell,
+        }),
+      );
+    }
+    yield { type: "done", costUsd: COST_PER_TURN, summary: `Reviewed "${task.title}".` };
   }
 
   private async *build(agent: Agent, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {

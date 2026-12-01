@@ -2,7 +2,7 @@
 // and tool inputs from agents. Server code parses with these; the UI uses the
 // inferred types so both sides agree.
 import { z } from "zod";
-import { MAX_WORKERS, QA_NAME, WORKER_NAMES } from "./names.js";
+import { MAX_WORKERS, QA_NAME, REVIEWER_NAME, WORKER_NAMES } from "./names.js";
 import { SKILL_KEYS, type Skill } from "./skills.js";
 
 const text = (max: number) => z.string().trim().min(1, "Can't be empty").max(max, `At most ${max} characters`);
@@ -120,6 +120,27 @@ export const reportTestsInput = {
     .describe("Required for a fail: each problem the builder must fix"),
 };
 
+export const submitReviewInput = {
+  verdict: z.enum(["approve", "request_changes"]).describe("approve if nothing critical or required is left; request_changes otherwise"),
+  summary: text(600).describe("One or two sentences: what the change does and your overall judgement"),
+  findings: z
+    .array(
+      z.strictObject({
+        severity: z
+          .enum(["critical", "required", "optional", "nit"])
+          .describe("critical: breaks things, loses data or opens a hole. required: must change before merge. optional: worth considering. nit: style, the author may ignore it"),
+        axis: z.enum(["correctness", "readability", "architecture", "security", "performance"]),
+        file: z.string().trim().min(1).max(200).describe("Repo-relative path"),
+        line: z.number().int().min(1).optional(),
+        issue: text(500).describe("What's wrong, specifically"),
+        fix: z.string().trim().max(500).optional().describe("What to do instead. Required for critical and required findings"),
+      }),
+    )
+    .max(25)
+    .default([]),
+  doneWell: z.array(text(300)).min(1, "Name at least one thing done well.").max(5).describe("What's good about the change and should stay"),
+};
+
 export const replyToReviewInput = {
   text: text(4000).describe("What you changed for the review, and anything you disagreed with and why. Posted on the PR."),
 };
@@ -165,6 +186,16 @@ const qaSchema = z.strictObject({
   model: z.string().trim().min(1).max(60).optional(),
 });
 
+/** The code reviewer, when hired. */
+const reviewerSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  name: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z'-]{0,15}$/, "A name is one word of letters, up to 16 characters.")
+    .default(REVIEWER_NAME),
+  model: z.string().trim().min(1).max(60).optional(),
+});
+
 /** One worker in `team`: any field left out keeps the default for that seat. */
 export const teamMemberSchema = z.strictObject({
   name: z
@@ -200,6 +231,8 @@ export const configSchema = z
     keepAgentsRunning: z.boolean().default(true),
     /** A QA tester: writes tests against each task's spec and runs the suite before the task reaches you. */
     qa: qaSchema.optional(),
+    /** A code reviewer: reads every build's diff against its spec and approves it or sends it back before it reaches you. */
+    reviewer: reviewerSchema.optional(),
     /** The command QA's runs are checked with (Cubicle runs it itself). Defaults to the detected test command. */
     testCommand: z.string().trim().min(1).max(300).optional(),
   })
@@ -210,6 +243,13 @@ export const configSchema = z
     const qaName = config.qa?.enabled ? (config.qa.name ?? QA_NAME).toLowerCase() : null;
     if (qaName && (names.includes(qaName) || qaName === "lead"))
       ctx.addIssue({ code: "custom", path: ["qa", "name"], message: `A builder is already called "${qaName}". Give the QA tester another name.` });
+    const reviewerName = config.reviewer?.enabled ? (config.reviewer.name ?? REVIEWER_NAME).toLowerCase() : null;
+    if (reviewerName && (names.includes(reviewerName) || reviewerName === "lead" || reviewerName === qaName))
+      ctx.addIssue({
+        code: "custom",
+        path: ["reviewer", "name"],
+        message: `Someone on the team is already called "${reviewerName}". Give the reviewer another name.`,
+      });
     const dupe = names.find((n, i) => names.indexOf(n) !== i);
     if (dupe)
       ctx.addIssue({
@@ -249,6 +289,7 @@ export const settingsBody = z.strictObject({
   env: envVars.default({}),
   keepAgentsRunning: z.boolean().default(true),
   qa: qaSchema.default({ enabled: false, name: QA_NAME }),
+  reviewer: reviewerSchema.default({ enabled: false, name: REVIEWER_NAME }),
   testCommand: z.string().trim().max(300).optional(),
 });
 export type Settings = z.infer<typeof settingsBody>;

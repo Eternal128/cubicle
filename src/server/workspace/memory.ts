@@ -113,6 +113,13 @@ export class MemoryWorkspace implements Workspace {
     return paths.map((p) => `--- ${from}:${p}\n+++ ${to}:${p}\n(changed)`).join("\n");
   }
 
+  async branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
+    const files = [...new Set((this.commitFiles.get(branch) ?? []).flat().filter((f) => !f.startsWith("!")))];
+    const changes = this.branchChanges.get(branch)?.map((c) => c.path) ?? [];
+    const patch = [...new Set([...changes, ...files])].map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ (demo) @@\n+…`).join("\n");
+    return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
+  }
+
   async runInDesk(workerName: string): Promise<{ exitCode: number | null; output: string }> {
     const scripted = this.nextRuns.get(workerName);
     this.nextRuns.delete(workerName);

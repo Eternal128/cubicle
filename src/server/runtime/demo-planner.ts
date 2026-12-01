@@ -15,6 +15,8 @@ export interface DemoTask {
   question?: string;
   /** A bug the demo's QA tester finds the first time it tests this task. */
   qaFinds?: { test: string; reason: string };
+  /** What the demo's reviewer asks to change the first time it reviews this task. */
+  reviewFinds?: { file: string; line: number; issue: string; fix: string };
   /** A hand-written spec (otherwise one is drawn from the description). */
   goal?: string;
   acceptance?: string[];
@@ -106,6 +108,12 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
       "Coverage for src/cart/total.ts is above 90%",
     ],
     edgeCases: ["An empty cart", "Totals that round to the cent"],
+    reviewFinds: {
+      file: "src/cart/total.test.ts",
+      line: 24,
+      issue: "The rounding test rounds before it compares, so a total that's a cent out still passes.",
+      fix: "Compare exact cents: expect(total(cart)).toBe(1999), not a rounded number.",
+    },
   },
 ];
 

@@ -50,15 +50,45 @@ describe("MCP tools", () => {
     expect(text(opened)).toContain("/pull/1");
 
     const task = app.store.task(taskId)!;
-    // The demo team has a QA tester, so a built task goes to checks, and QA has it.
+    // The demo team has a QA tester and a reviewer, so a built task goes to checks: QA first.
     expect(task.status).toBe("checks");
     expect(task.checks).toEqual([
       { gate: "qa", status: "running", note: "Margaret is testing it" },
-      { gate: "review", status: "skipped" },
+      { gate: "review", status: "pending" },
     ]);
     expect(app.store.agent("margaret")).toMatchObject({ taskId: task.id, branch: task.branch });
     expect(task.prUrl).toMatch(/\/pull\/1$/);
     expect(app.store.agent("ada")!.taskId).toBeNull();
+  });
+
+  it("lets the reviewer read its task and submit a review, checked, through MCP", async () => {
+    const edsger = await mcpClient(app, "edsger");
+    try {
+      expect((await edsger.listTools()).tools.map((t) => t.name).sort()).toEqual(["ask_human", "get_my_task", "list_tasks", "send_message", "submit_review"]);
+      const created = text(await call(lead, "create_task", { title: "Add a dark mode toggle", description: "Header switch.", goal: "Ship it", acceptance: ["It works"], risk: "low" }));
+      const taskId = /task_\w+/.exec(created)![0];
+      await call(lead, "assign_task", { taskId, workerName: "ada" });
+      (app.workspace as MemoryWorkspace).commit("feat/add-a-dark-mode-toggle", "Add dark mode toggle", ["src/theme.ts"]);
+      await call(ada, "open_pull_request", { title: "Add toggle", body: "Adds it.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts" }] });
+      await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+
+      expect(text(await call(edsger, "get_my_task"))).toMatch(/Review task_\w+: "Add a dark mode toggle"[\s\S]*diff --git a\/src\/theme.ts/);
+      const noPraise = await call(edsger, "submit_review", { verdict: "approve", summary: "Fine.", doneWell: [] });
+      expect(noPraise.isError).toBe(true);
+      expect(text(noPraise)).toMatch(/at least one thing done well/);
+      const overBlocker = await call(edsger, "submit_review", {
+        verdict: "approve",
+        summary: "Fine.",
+        findings: [{ severity: "critical", axis: "security", file: "src/theme.ts", issue: "Leaks the token.", fix: "Drop it." }],
+        doneWell: ["Small."],
+      });
+      expect(overBlocker.isError).toBe(true);
+      expect(text(overBlocker)).toMatch(/can't approve with a critical finding open/);
+      expect(text(await call(edsger, "submit_review", { verdict: "approve", summary: "Fine.", doneWell: ["Small."] }))).toBe("Recorded. Approved. The task moves on.");
+      expect(app.store.task(taskId)!.status).toBe("review");
+    } finally {
+      await edsger.close();
+    }
   });
 
   it("refuses commits and PR bodies with AI attribution", async () => {

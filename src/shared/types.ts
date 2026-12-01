@@ -3,8 +3,8 @@
 
 import type { Skill } from "./skills.js";
 
-/** lead plans; workers build; qa tests what's built against its spec. */
-export type Role = "lead" | "worker" | "qa";
+/** lead plans; workers build; qa tests what's built against its spec; reviewer reads the diff and approves or asks for changes. */
+export type Role = "lead" | "worker" | "qa" | "reviewer";
 
 /** What an agent is doing right now. Drives the desk light in the office. */
 export type AgentStatus =
@@ -87,6 +87,36 @@ export interface QaResult {
   at: number;
 }
 
+/** How much a review finding matters. Critical and required block the task; optional and nit don't. */
+export type ReviewSeverity = "critical" | "required" | "optional" | "nit";
+/** The five things a review looks at. */
+export type ReviewAxis = "correctness" | "readability" | "architecture" | "security" | "performance";
+
+export interface ReviewFinding {
+  severity: ReviewSeverity;
+  axis: ReviewAxis;
+  /** Repo-relative path, and the line if there is one. */
+  file: string;
+  line?: number;
+  issue: string;
+  /** What to do about it. Required for critical and required findings. */
+  fix?: string;
+}
+
+/** What the reviewer handed back, after Cubicle checked it. */
+export interface CodeReview {
+  approved: boolean;
+  summary: string;
+  findings: ReviewFinding[];
+  /** At least one thing done well, so the builder knows what to keep. */
+  doneWell: string[];
+  /** The commit that was reviewed: a later push needs a new review. */
+  commit: string;
+  /** How many times the reviewer has asked for changes to this task, this review included. */
+  changesAsked: number;
+  at: number;
+}
+
 /** A check a built task goes through. */
 export type CheckGate = "qa" | "security" | "review";
 export interface CheckStep {
@@ -131,6 +161,10 @@ export interface Task {
   qaHead?: string;
   /** The branch's last commit when QA picked it up: QA's changes are everything after it. */
   qaStart?: string;
+  /** The reviewer's last review of this task. */
+  codeReview?: CodeReview;
+  /** The branch's last commit when the reviewer picked it up: the review covers exactly this. */
+  reviewStart?: string;
   createdAt: number;
   updatedAt: number;
 }

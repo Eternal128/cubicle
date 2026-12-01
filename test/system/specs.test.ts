@@ -78,13 +78,13 @@ describe("handing over a build", () => {
     await expect(app.tools.openPullRequest("ada", handoff)).resolves.toMatch(/Opened PR/);
     const after = app.store.task(task.id)!;
     expect(after).toMatchObject({
-      status: "checks", // QA (hired in the demo) has it; security and review aren't hired
+      status: "checks", // QA (hired in the demo) has it; review waits for QA; security isn't hired
       spec: { risk: "high", riskReasons: ["auth"] },
       build: { tested: { commands: ["npm test"] } },
       checks: [
         { gate: "qa", status: "running" },
         { gate: "security", status: "skipped" },
-        { gate: "review", status: "skipped" },
+        { gate: "review", status: "pending" },
       ],
     });
     expect(after.spec!.raisedBecause).toMatch(/Raised to high risk: src\/auth\/session.ts/);

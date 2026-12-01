@@ -9,7 +9,7 @@ import { demoApp } from "../helpers.js";
 let app: App;
 let ws: MemoryWorkspace;
 beforeEach(async () => {
-  app = await demoApp(); // the demo team: Ada, Linus, and Margaret on QA
+  app = await demoApp({ reviewer: false }); // the demo team: Ada, Linus, and Margaret on QA (the reviewer has its own tests)
   ws = app.workspace as MemoryWorkspace;
 });
 afterEach(() => app.close());
@@ -43,7 +43,7 @@ describe("QA", () => {
     expect(app.store.agent("margaret")).toMatchObject({ taskId: task.id, branch: task.branch });
     expect(ws.desks.has("Ada")).toBe(false); // one copy of a branch at a time
     expect(ws.desks.get("Margaret")?.branch).toBe(task.branch);
-    const brief = app.tools.getMyTask("margaret");
+    const brief = await app.tools.getMyTask("margaret");
     expect(brief).toMatch(/1\. It switches\n2\. It remembers/);
     expect(brief).toMatch(/The builder says:\n1\. met: Header.tsx/);
   });
