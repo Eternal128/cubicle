@@ -13,6 +13,10 @@ export interface DemoTask {
   commit: string;
   /** One task per plan asks the human something before building. */
   question?: string;
+  /** A hand-written spec (otherwise one is drawn from the description). */
+  goal?: string;
+  acceptance?: string[];
+  edgeCases?: string[];
 }
 
 export interface DemoPlan {
@@ -58,6 +62,13 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
     files: ["src/layout/Header.tsx", "src/theme/theme.ts", "src/theme/theme.test.ts"],
     test: "npm test -- theme",
     commit: "Add dark mode toggle to the header",
+    goal: "Let shoppers switch between a light and a dark store.",
+    acceptance: [
+      "A switch in the header toggles light and dark",
+      "The choice is saved, and survives a reload",
+      "The theme applies before the first paint, with no flash",
+    ],
+    edgeCases: ["No saved choice yet: follow the system setting"],
   },
   {
     title: "Show a shipping estimate at checkout",
@@ -67,6 +78,13 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
     test: "npm test -- shipping",
     commit: "Show a delivery estimate at checkout",
     question: "Should the shipping estimate count business days only, or calendar days?",
+    goal: "Tell shoppers when their order will arrive, before they pay.",
+    acceptance: [
+      "Checkout shows 'Arrives by <date>' for every shipping option",
+      "The dates come from the rules in src/shipping/rules.ts",
+      "Unit tests cover the estimate",
+    ],
+    edgeCases: ["Orders placed at the weekend", "Business days or calendar days: ask before building"],
   },
   {
     title: "Add tests for the cart total",
@@ -75,6 +93,13 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
     files: ["src/cart/total.ts", "src/cart/total.test.ts"],
     test: "npm test -- cart",
     commit: "Add tests for cart totals",
+    goal: "Make the cart total safe to change.",
+    acceptance: [
+      "Tests cover discounts, free shipping over $50, and rounding",
+      "All the new tests pass",
+      "Coverage for src/cart/total.ts is above 90%",
+    ],
+    edgeCases: ["An empty cart", "Totals that round to the cent"],
   },
 ];
 
@@ -304,4 +329,38 @@ export function planFor(request: string): DemoPlan {
 /** True for messages that aren't requests: thanks, greetings, "ok". */
 export function isSmallTalk(text: string): boolean {
   return /^(hi|hey|hello|thanks|thank you|ok|okay|cool|nice|great|yes|no|sure|lol|lmao)\b[\s!.?]*$/i.test(text.trim());
+}
+
+/**
+ * The demo lead's spec for a task: its goal, what "done" means, and the files
+ * to start with. Risk starts low; Cubicle's risk floor raises it when the task
+ * touches something risky (sign-in, payments…), as it would for a real lead.
+ */
+export function specFor(task: DemoTask) {
+  if (task.goal && task.acceptance) {
+    return { goal: task.goal, acceptance: task.acceptance, edgeCases: task.edgeCases ?? [], risk: "low" as const, files: task.files.slice(0, -1) };
+  }
+  const [what = task.title, done = ""] = task.description.split(/\n\n/);
+  const goal = (what.split(/(?<=\.)\s/)[0] ?? what).slice(0, 300);
+  const doneWhen = done.replace(/^Done when:\s*/i, "").replace(/\.$/, "");
+  const acceptance = [goal.replace(/\.$/, ""), ...doneWhen.split(/,\s*(?:and\s+)?|\sand\s/).map((s) => s.trim()).filter(Boolean)]
+    .map((a) => (/^\S*[/.]/.test(a) ? a : a.charAt(0).toUpperCase() + a.slice(1))) // leave a leading file path as it is
+    .slice(0, 4);
+  return {
+    goal,
+    acceptance,
+    edgeCases: task.question ? [task.question.replace(/\?$/, "") + ": as the human decides"] : [],
+    risk: "low" as const,
+    files: task.files.slice(0, -1),
+  };
+}
+
+/** The demo builder's evidence for each acceptance criterion. */
+export function criteriaFor(task: DemoTask, acceptance: string[]) {
+  const testFile = task.files.at(-1) ?? "the tests";
+  return acceptance.map((a, i) => ({
+    criterion: i + 1,
+    met: true,
+    evidence: i === 0 ? `Done in ${task.files.slice(0, -1).join(", ") || "the code"}` : `Covered by ${testFile}; \`${task.test}\` passes`,
+  }));
 }

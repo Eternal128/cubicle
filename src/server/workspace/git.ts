@@ -2,10 +2,10 @@
 // the gh CLI for pull requests. Every command runs with an argument list,
 // never through a shell, so task titles can't inject anything.
 import { execFile } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
-import type { Desk, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
+import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
 
@@ -221,6 +221,43 @@ export class GitWorkspace implements Workspace {
   githubPausedUntil(): number {
     return pausedUntil > Date.now() ? pausedUntil : 0;
   }
+
+  /** A path inside the repo, or null if it would escape it. */
+  private inside(path: string): string | null {
+    if (!path || path.startsWith("/") || path.split(/[\\/]/).includes("..")) return null;
+    return join(this.root, path);
+  }
+
+  async repoFile(path: string): Promise<string | null> {
+    const full = this.inside(path);
+    if (!full || !existsSync(full)) return null;
+    try {
+      return statSync(full).size <= 1024 * 1024 ? readFileSync(full, "utf8") : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async fileExists(path: string): Promise<boolean> {
+    const full = this.inside(path.replace(/\/+$/, ""));
+    return full !== null && existsSync(full);
+  }
+
+  async changedFiles(branch: string): Promise<FileChange[]> {
+    const out = await exec("git", ["diff", "--name-status", "-M", `${this.baseBranch}...${branch}`], this.root);
+    return parseNameStatus(out);
+  }
+}
+
+/** `git diff --name-status -M` output → file changes. Renames have two paths: from, then to. */
+export function parseNameStatus(out: string): FileChange[] {
+  return out
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [status = "", a = "", b] = line.split("\t");
+      return status.startsWith("R") || status.startsWith("C") ? { status, from: a, path: b ?? a } : { status, path: a };
+    });
 }
 
 interface GhCheck {

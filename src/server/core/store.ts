@@ -6,6 +6,7 @@ import type {
   Party,
   ServerEvent,
   Task,
+  TaskSpec,
   TaskStatus,
   TeamState,
 } from "../../shared/types.js";
@@ -69,7 +70,8 @@ export class Store {
       {
         ...initial,
         agents,
-        tasks: saved.tasks ?? [],
+        // Tasks saved before specs: an unblocked backlog task is ready to assign.
+        tasks: (saved.tasks ?? []).map((t) => (t.status === "backlog" && !t.dependsOn?.length ? { ...t, status: "spec_ready" } : t)),
         messages: saved.messages ?? [],
         actionItems: saved.actionItems ?? [],
         log: saved.log ?? [],
@@ -163,18 +165,20 @@ export class Store {
     return this.state.tasks.find((t) => t.id === id);
   }
 
-  addTask(title: string, description: string, dependsOn: string[] = []): Task {
+  /** A new task: waiting in the backlog when it depends on unfinished tasks, otherwise ready to assign. */
+  addTask(title: string, description: string, dependsOn: string[] = [], spec?: TaskSpec, waiting = false): Task {
     const now = Date.now();
     const task: Task = {
       id: newId("task"),
       title,
       description,
-      status: "backlog",
+      status: waiting ? "backlog" : "spec_ready",
       assigneeId: null,
       branch: null,
       prUrl: null,
       note: null,
       ...(dependsOn.length > 0 ? { dependsOn } : {}),
+      ...(spec ? { spec } : {}),
       createdAt: now,
       updatedAt: now,
     };

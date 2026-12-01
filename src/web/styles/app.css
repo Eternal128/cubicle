@@ -899,15 +899,13 @@ code,
 
 /* ---------- Board ---------- */
 
+/* Seven columns, the whole path; scrolls sideways rather than squashing cards. */
 .columns {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
-}
-@media (max-width: 900px) {
-  .columns {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  grid-template-columns: repeat(7, minmax(148px, 1fr)); /* overridden per board by columnSizes() */
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
 }
 .column {
   background: var(--sunken);
@@ -933,6 +931,12 @@ code,
 }
 .col-backlog .dot {
   background: var(--idle);
+}
+.col-spec_ready .dot {
+  background: #5bc0d8;
+}
+.col-checks .dot {
+  background: #f2994a;
 }
 .col-assigned .dot {
   background: var(--thinking);
@@ -1817,4 +1821,148 @@ kbd {
   .chat-open .toast {
     left: calc((100% - 412px) / 2);
   }
+}
+
+/* Specs and checks on task cards */
+.spec {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.spec summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.spec summary::-webkit-details-marker {
+  display: none;
+}
+.spec summary::after {
+  content: "▸";
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 10px;
+}
+.spec[open] summary::after {
+  content: "▾";
+}
+.column-empty .column-head {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+.column-empty .empty-col {
+  padding: 10px 0;
+  font-size: 11.5px;
+}
+.risk,
+.spec-count,
+.check-chip {
+  white-space: nowrap;
+}
+.spec-criteria span,
+.crit-evidence {
+  overflow-wrap: anywhere;
+}
+.risk {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--sunken);
+  color: var(--ink-2);
+}
+.risk-high {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 9%, transparent);
+  border-color: color-mix(in srgb, var(--error) 30%, transparent);
+}
+.spec-count {
+  color: var(--ink-3);
+}
+.spec-body {
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.spec-goal {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+.spec-raised {
+  margin: 0 0 6px;
+  color: var(--error);
+}
+.spec-criteria {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.spec-criteria li {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: 4px;
+}
+.crit-mark {
+  color: var(--ink-3);
+  font-weight: 800;
+}
+.spec-criteria .met .crit-mark {
+  color: var(--working);
+}
+.spec-criteria .unmet .crit-mark {
+  color: var(--error);
+}
+.crit-evidence {
+  display: block;
+  color: var(--ink-3);
+  font-size: 11px;
+}
+.spec-edges,
+.spec-tested {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+}
+.spec-tested code {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--sunken);
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-right: 4px;
+}
+.checks-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+}
+.check-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-strong);
+  color: var(--ink-3);
+}
+.check-chip.c-pending,
+.check-chip.c-running {
+  border-style: solid;
+  color: var(--ink-2);
+}
+.check-chip.c-passed {
+  border-style: solid;
+  color: var(--working);
+  border-color: color-mix(in srgb, var(--working) 40%, transparent);
+}
+.check-chip.c-failed {
+  border-style: solid;
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 40%, transparent);
 }

@@ -194,7 +194,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const resumed = orchestrator.reattach();
 
   const sync = setInterval(() => {
-    if (store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
+    if (store.tasksWithStatus("review", "checks").some((t) => t.prUrl)) void tools?.syncPullRequests();
   }, syncMs);
   sync.unref();
 

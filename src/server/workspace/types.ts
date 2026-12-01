@@ -11,6 +11,15 @@ export interface Desk {
 
 export type PullRequestState = "open" | "merged" | "closed";
 
+/** A file change between the base branch and a task's branch. */
+export interface FileChange {
+  /** A added, M modified, D deleted, R renamed (git's letters; renames carry a similarity, like R087). */
+  status: string;
+  path: string;
+  /** For renames: where it was before. */
+  from?: string;
+}
+
 /** What GitHub says about an open PR. Cubicle decides from this whether it's ready. */
 export type PullRequestHealth = Omit<PrStatus, "ready">;
 
@@ -45,6 +54,8 @@ export interface Workspace {
   /** Absolute path of the repo itself (the lead works here, read-only). */
   readonly root: string;
   readonly repoName: string;
+  /** The branch work starts from and PRs go into. */
+  readonly baseBranch: string;
 
   /** Creates (or reuses) a worker's worktree on `branch`, starting from the base branch. */
   createDesk(workerName: string, branch: string): Promise<Desk>;
@@ -86,4 +97,13 @@ export interface Workspace {
 
   /** When GitHub asked us to slow down: don't poll it before this time (ms since epoch; 0 = any time). */
   githubPausedUntil(): number;
+
+  /** A file in the repo (on the base branch), or null if there isn't one. For quoting AGENTS.md and the like. */
+  repoFile(path: string): Promise<string | null>;
+
+  /** Whether a repo-relative path exists (on the base branch). */
+  fileExists(path: string): Promise<boolean>;
+
+  /** What a branch changes compared with the base branch, renames detected. */
+  changedFiles(branch: string): Promise<FileChange[]>;
 }

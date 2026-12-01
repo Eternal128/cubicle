@@ -126,7 +126,7 @@ export function App() {
           <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => toggleSheet("board")}>
             <span aria-hidden="true">▦</span> Task board
             <span className="dock-count">{state.tasks.length}</span>
-            {inReview > 0 && <span className="dock-note">{inReview} in review</span>}
+            {inReview > 0 && <span className="dock-note">{inReview} ready for you</span>}
           </button>
           <button className="dock-btn" aria-expanded={sheet === "activity"} onClick={() => toggleSheet("activity")}>
             <span aria-hidden="true">≡</span> Activity

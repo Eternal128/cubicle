@@ -2,15 +2,19 @@
 // `transition`, so a task can never jump from backlog straight to done or
 // reopen silently.
 //
-//   backlog → assigned → in_progress → review → done
-//                ↑            │          │
-//                └────────────┴──────────┘   (reassign, or changes requested)
+//   backlog → spec_ready → assigned → in_progress → checks → review → done
+//   (waiting)  (specced)                            (QA…)    (you)
+//
+// plus the way back: reassigning, checks or reviews sending work back to the
+// builder, and a closed PR going back to assigned.
 import type { Task, TaskStatus } from "../../shared/types.js";
 
 const ALLOWED: Record<TaskStatus, readonly TaskStatus[]> = {
-  backlog: ["assigned"],
-  assigned: ["in_progress", "review", "backlog"],
-  in_progress: ["review", "assigned", "backlog"],
+  backlog: ["spec_ready"],
+  spec_ready: ["assigned", "backlog"],
+  assigned: ["in_progress", "checks", "review", "spec_ready"],
+  in_progress: ["checks", "review", "assigned", "spec_ready"],
+  checks: ["review", "in_progress", "assigned"], // in_progress: a check sent it back
   review: ["done", "assigned", "in_progress"], // in_progress: review feedback went back to the author
   done: [],
 };
@@ -34,7 +38,7 @@ export function transition(task: Pick<Task, "id" | "status" | "title">, to: Task
 }
 
 export function label(status: TaskStatus): string {
-  return status.replace("_", " ");
+  return status === "spec_ready" ? "spec ready" : status === "review" ? "ready for review" : status.replace("_", " ");
 }
 
 /** True while a worker is on the task. */

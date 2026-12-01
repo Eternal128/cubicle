@@ -104,7 +104,7 @@ async function main() {
   });
 
   const team = app.store.agents().map((a) => a.name).join(", ");
-  const unfinished = app.store.tasksWithStatus("backlog", "assigned", "in_progress").length;
+  const unfinished = app.store.tasksWithStatus("backlog", "spec_ready", "assigned", "in_progress").length;
   console.log(`\n  Cubicle ${pkg.version}${demo ? "  (demo: simulated team, no cost)" : ""}`);
   console.log(`  Repo:   ${app.workspace.repoName}${demo ? "" : `  (${app.workspace.root})`}`);
   console.log(`  Team:   ${team}`);

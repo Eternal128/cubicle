@@ -45,6 +45,7 @@ const WORKER_TOOLS = [
   "Bash(git commit:*)",
   "Bash(git log:*)",
   "Bash(git show:*)",
+  "Bash(git restore:*)",
   "Bash(ls:*)",
   "Bash(npm test:*)",
   "Bash(npm run:*)",

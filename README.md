@@ -162,12 +162,12 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | Tool | Dr. Deadline (lead) | Workers | What it does |
 | --- | :-: | :-: | --- |
 | `list_tasks` | ✓ | ✓ | The board: every task, who has it, its PR |
-| `create_task` | ✓ | | Write up a task with a "done when" description, and what it waits for |
+| `create_task` | ✓ | | Write up a task **with its spec**: goal, acceptance criteria, edge cases, risk tier. Cubicle checks it before it can be assigned. |
 | `edit_task` | ✓ | | Fix a task nobody has started yet |
 | `assign_task` | ✓ | | Give a task to a free worker. Cubicle makes their branch and wakes them. |
 | `get_my_task` | | ✓ | Read your task and branch |
 | `update_task` | | ✓ | Say you've started, with a one-line note |
-| `open_pull_request` | | ✓ | Cubicle checks your commits, pushes and opens the PR (or updates it after review) |
+| `open_pull_request` | | ✓ | Hand over the build: evidence for every acceptance criterion and how it was tested. Cubicle checks it, adds the checklist to the PR, pushes and opens it. |
 | `reply_to_review` | | ✓ | Reply on the PR to the review feedback: what changed, and anything it disagreed with |
 | `send_message` | ✓ | ✓ | Talk to a teammate, or to you |
 | `ask_human` | ✓ | ✓ | Ask you a question and wait |
@@ -233,7 +233,14 @@ flowchart LR
 
 **Ports and adapters.** The core never touches Claude Code, git or HTTP directly. It uses two small interfaces, and `app.ts` is the only file that picks the real or demo version of each.
 
-**A task state machine.** A task can only move `backlog → assigned → in progress → review → done` (plus rework paths). Every change goes through one function, so a task can't skip review or quietly reopen.
+**A task state machine.** A task can only move `backlog → spec ready → assigned → in progress → checks → ready for you → done` (plus rework paths). Every change goes through one function, so a task can't skip a step or quietly reopen.
+
+**Checked handoffs.** A task moves on when Cubicle has checked the facts, not when an agent says it's done:
+- **The spec:** acceptance criteria, and a risk tier. A task that touches sign-in, payments, data, infrastructure, security or a public API is raised to high risk automatically, from its words and from the files the PR touches.
+- **The build:** evidence for every criterion, and how it was tested.
+- **The rules:** listed files must exist, quoted rules must really be in `AGENTS.md`, and a branch can't delete or move away the tests on main.
+
+([ADR 012](docs/decisions/012-checked-handoffs.md))
 
 **One store.** All state lives in `core/store.ts`. Every change becomes a typed event, sent to the browser and appended to `.cubicle/events.jsonl`. That log will power session replay.
 

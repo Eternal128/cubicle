@@ -33,19 +33,19 @@ describe("MCP tools", () => {
   });
 
   it("runs a task from creation to pull request", async () => {
-    const created = text(await call(lead, "create_task", { title: "Add a dark mode toggle", description: "Header switch. Done when tests pass." }));
+    const created = text(await call(lead, "create_task", { title: "Add a dark mode toggle", description: "Header switch. Done when tests pass.", goal: "Ship it", acceptance: ["It works"], risk: "low" }));
     const taskId = /task_\w+/.exec(created)![0];
 
     expect(text(await call(lead, "assign_task", { taskId, workerName: "ada" }))).toContain("feat/add-a-dark-mode-toggle");
     expect(text(await call(ada, "get_my_task"))).toContain("Header switch.");
     await call(ada, "update_task", { status: "in_progress", note: "Starting" });
 
-    const noCommits = await call(ada, "open_pull_request", { title: "Add toggle", body: "What and how tested." });
+    const noCommits = await call(ada, "open_pull_request", { title: "Add toggle", body: "What and how tested.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts passes" }] });
     expect(noCommits.isError).toBe(true);
     expect(text(noCommits)).toMatch(/no commits/);
 
     (app.workspace as MemoryWorkspace).commit("feat/add-a-dark-mode-toggle", "Add dark mode toggle");
-    const opened = await call(ada, "open_pull_request", { title: "Add toggle", body: "What and how tested." });
+    const opened = await call(ada, "open_pull_request", { title: "Add toggle", body: "What and how tested.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts passes" }] });
     expect(opened.isError).toBeFalsy();
     expect(text(opened)).toContain("/pull/1");
 
@@ -56,33 +56,33 @@ describe("MCP tools", () => {
   });
 
   it("refuses commits and PR bodies with AI attribution", async () => {
-    const taskId = /task_\w+/.exec(text(await call(lead, "create_task", { title: "Fix footer", description: "Links." })))![0];
+    const taskId = /task_\w+/.exec(text(await call(lead, "create_task", { title: "Fix footer", description: "Links.", goal: "Ship it", acceptance: ["It works"], risk: "low" })))![0];
     await call(lead, "assign_task", { taskId, workerName: "Ada" });
     const ws = app.workspace as MemoryWorkspace;
     ws.commit("feat/fix-footer", "Fix footer\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
 
-    const refused = await call(ada, "open_pull_request", { title: "Fix footer", body: "Fixed." });
+    const refused = await call(ada, "open_pull_request", { title: "Fix footer", body: "Fixed.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts passes" }] });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toMatch(/AI attribution/);
 
     ws.commits.set("feat/fix-footer", ["Fix footer"]);
-    const body = await call(ada, "open_pull_request", { title: "Fix footer", body: "Fixed.\n\n🤖 Generated with [Claude Code](https://claude.com)" });
+    const body = await call(ada, "open_pull_request", { title: "Fix footer", body: "Fixed.\n\n🤖 Generated with [Claude Code](https://claude.com)", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts passes" }] });
     expect(text(body)).toMatch(/Remove the AI attribution/);
   });
 
   it("validates input before Cubicle sees it", async () => {
-    const result = await call(lead, "create_task", { title: "", description: "x" });
+    const result = await call(lead, "create_task", { title: "", description: "x", goal: "Ship it", acceptance: ["It works"], risk: "low" });
     expect(result.isError).toBe(true);
     expect(app.store.tasks()).toHaveLength(0);
   });
 
   it("explains refusals so the model can recover", async () => {
-    const t1 = /task_\w+/.exec(text(await call(lead, "create_task", { title: "One", description: "1" })))![0];
-    const t2 = /task_\w+/.exec(text(await call(lead, "create_task", { title: "Two", description: "2" })))![0];
+    const t1 = /task_\w+/.exec(text(await call(lead, "create_task", { title: "One", description: "1", goal: "Ship it", acceptance: ["It works"], risk: "low" })))![0];
+    const t2 = /task_\w+/.exec(text(await call(lead, "create_task", { title: "Two", description: "2", goal: "Ship it", acceptance: ["It works"], risk: "low" })))![0];
     await call(lead, "assign_task", { taskId: t1, workerName: "Ada" });
     expect(text(await call(lead, "assign_task", { taskId: t2, workerName: "Ada" }))).toMatch(/Ada is busy with task_/);
     expect(text(await call(lead, "assign_task", { taskId: t2, workerName: "Zed" }))).toMatch(/No worker called "Zed".*Ada, Linus/);
-    expect(text(await call(lead, "create_task", { title: "one", description: "dup" }))).toMatch(/already an open task/);
+    expect(text(await call(lead, "create_task", { title: "one", description: "dup", goal: "Ship it", acceptance: ["It works"], risk: "low" }))).toMatch(/already an open task/);
     expect(text(await call(ada, "send_message", { to: "Nobody", text: "hi" }))).toMatch(/No one called/);
   });
 

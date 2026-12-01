@@ -40,7 +40,7 @@ store.setStack(DEMO_STACK);
 const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 
 setInterval(() => {
-  if (store.tasksWithStatus("review").length > 0) void host.syncPullRequests();
+  if (store.tasksWithStatus("review", "checks").length > 0) void host.syncPullRequests();
 }, PR_SYNC_MS);
 
 /** Sends a snapshot, then every change. Returns an unsubscribe function. */

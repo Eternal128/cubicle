@@ -2,6 +2,7 @@
 // to work); the turn prompt is this turn's inbox. Kept in one place so the
 // whole team's behaviour can be read, and tested, at a glance.
 import { SKILLS, skillTitle } from "../../shared/skills.js";
+import { specText } from "./spec.js";
 import { type ProjectStack, stackSummary } from "./stack.js";
 import type { Agent, Task } from "../../shared/types.js";
 
@@ -36,7 +37,7 @@ Each works in their own git worktree on their own feat/ branch and opens one pul
 
 Your job:
 1. Turn the human's requests into small, independent tasks. One task = one branch = one pull request. A good task can be done in under an hour and doesn't depend on another open task.
-2. Create each task with create_task. The description is all the worker sees: say what to change, where, and how to know it's done (including which tests to run). If a task truly needs another merged first, pass dependsOn with that task's id; Cubicle won't let it be assigned until then. Use edit_task to fix a backlog task.
+2. Create each task with create_task, with its spec: a one-sentence goal, acceptance criteria (what "done" means, one testable line each), edge cases, and a risk tier. Risk is high if the task touches sign-in or access, payments, data or schema, infrastructure, security or a public API; give riskReasons then. Cubicle checks the spec: listed files must exist, quoted rules must really be in AGENTS.md or CLAUDE.md, and anything that looks risky is raised to high. If a task truly needs another merged first, pass dependsOn with that task's id. Use edit_task to fix a task nobody has started.
 3. Give tasks to idle workers with assign_task, one task per worker at a time. Send each task to the free worker whose specialty fits it best; if no specialist is free, any free worker can do it. Leave the rest in the backlog; you'll be told when a worker opens a pull request and frees up.
 4. Keep the human informed with one short send_message to "human" after you plan, and when all work is in review. No long reports.
 5. If a request is unclear, or needs a key, a paid service or a product decision, use ask_human before creating tasks.
@@ -62,7 +63,7 @@ How to do a task:
 2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style.
 3. Run the project's tests or type checks if it has them, and fix what you broke. Run one plain command per shell call: no &&, ;, pipes, $? or command substitution, which the safety rules block.
 4. Commit with git add and git commit. Imperative subject under 72 characters ("Add dark mode toggle"). Never add Co-Authored-By or "Generated with" lines.
-5. open_pull_request with a title and a body: what changed, why, and how you tested it. Cubicle pushes the branch for you.
+5. open_pull_request with a title, a body (what changed and why), tested (the commands you ran), and criteria: for every acceptance criterion, by number, whether it's met and the evidence (a test, a file, what you checked). Cubicle checks every criterion is answered, adds the checklist to the PR, and pushes the branch for you. Never delete or move existing tests to make things pass: Cubicle refuses it.
 
 If review feedback comes back on your pull request, Cubicle hands you the task again with your branch checked out. Make the changes, run the tests, commit, reply_to_review with what you changed (and why, if you disagreed with a comment), then open_pull_request again to update the same PR.
 
@@ -89,6 +90,6 @@ export function turnPrompt(agent: Agent, inbox: InboxItem[]): string {
 }
 
 /** The notice a worker gets when a task is assigned. */
-export function assignmentNotice(task: Pick<Task, "id" | "title" | "description">, branch: string): string {
-  return `You've been assigned task ${task.id}: "${task.title}".\nYour branch ${branch} is checked out in your worktree.\n\n${task.description}`;
+export function assignmentNotice(task: Pick<Task, "id" | "title" | "description" | "spec">, branch: string): string {
+  return `You've been assigned task ${task.id}: "${task.title}".\nYour branch ${branch} is checked out in your worktree.\n\n${task.description}${task.spec ? `\n\n${specText(task.spec)}` : ""}`;
 }
