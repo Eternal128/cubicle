@@ -2,92 +2,67 @@ import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/app.js";
 import type { TeamState } from "../../src/shared/types.js";
 import { errandsBetween, homeFor, resolve } from "../../src/web/office/choreography.js";
-import { layoutOffice, type Rect } from "../../src/web/office/layout.js";
+import { layoutOffice, type Rect, type Room } from "../../src/web/office/layout.js";
 import { length, places, pointAt, route, simplify, type Spot } from "../../src/web/office/paths.js";
 
 const within = (pt: { x: number; y: number }, r: Rect) => pt.x > r.x && pt.x < r.x + r.w && pt.y > r.y && pt.y < r.y + r.h;
 
+const ALL = ["qa", "security", "accessibility", "performance", "reviewer"] as const;
+
+/** Is a point on a room's wall within one of its doorways? */
+function inDoorway(pt: { x: number; y: number }, room: Room): boolean {
+  const { x, y, w, h } = room.rect;
+  return room.doors.some((d) => {
+    const along = d.side === "top" || d.side === "bottom" ? pt.x : pt.y;
+    const near = d.side === "top" ? Math.abs(pt.y - y) : d.side === "bottom" ? Math.abs(pt.y - (y + h)) : d.side === "left" ? Math.abs(pt.x - x) : Math.abs(pt.x - (x + w));
+    return near <= 6 && along >= d.from && along <= d.to;
+  });
+}
+
 describe("walking routes", () => {
-  it.each([1, 2, 4, 5, 8])("never walks through a wall (%i workers)", (n) => {
-    const layout = layoutOffice(n);
+  it.each([0, 2, 5, 8])("goes in and out of rooms only through doorways, through no other room, and across no desk (%i builders)", (n) => {
+    const layout = layoutOffice(n, ALL);
     const p = places(layout);
-    const named: [Spot, Rect | null][] = [
-      [p.leadDesk, layout.lead.room],
-      [p.leadVisit, layout.lead.room],
-      [p.tray, null],
-      [p.whiteboard, null],
-      ...p.sofa.map((s): [Spot, Rect | null] => [s, layout.lounge]),
-      ...p.workerDesks.map((s, i): [Spot, Rect | null] => [s, layout.workers[i]!.room]),
-      ...p.visit.map((s, i): [Spot, Rect | null] => [s, layout.workers[i]!.room]),
-    ];
-    const obstacles = [layout.lead.room, ...layout.workers.map((w) => w.room), ...layout.vacant, layout.whiteboard, layout.tray, layout.lounge];
-
-    for (const [from, fromRoom] of named) {
-      for (const [to, toRoom] of named) {
+    const spots: Spot[] = [p.leadDesk, p.leadVisit, p.tray, p.whiteboard, ...p.sofa, ...p.workerDesks, ...p.visit];
+    const desks: Rect[] = [layout.lead.desk, ...layout.workers.map((s) => s.desk), ...layout.vacant.map((r) => ({ x: r.x + 12, y: r.y + 12, w: r.w - 24, h: 60 })), ...layout.checkRooms.map((c) => c.seat.desk)];
+    const building: Rect = { x: 24, y: layout.corridors.top, w: layout.width - 48, h: layout.corridors.bottom - layout.corridors.top };
+    for (const from of spots) {
+      for (const to of spots) {
         const path = route(from, to, p);
         const total = length(path);
-        for (let d = 0; d <= total; d += 4) {
-          const pt = pointAt(path, d);
-          for (const room of obstacles) {
-            if (room === fromRoom || room === toRoom) continue;
-            expect(within(pt, room), `${JSON.stringify(from)} → ${JSON.stringify(to)} crosses a room at ${pt.x},${pt.y}`).toBe(false);
+        let prev = pointAt(path, 0);
+        for (let d = 4; d <= total + 4; d += 4) { // every 4 units: walls are 6 thick
+          const pt = pointAt(path, Math.min(d, total));
+          const where = `${from.room} (${from.x},${from.y}) → ${to.room} (${to.x},${to.y}) at ${pt.x},${pt.y}`;
+          expect(within(pt, building), `outside the building: ${where}`).toBe(true);
+          for (const room of layout.rooms) {
+            const own = room.kind === from.room || room.kind === to.room;
+            if (!own) expect(within(pt, room.rect), `through the ${room.kind} room: ${where}`).toBe(false);
+            // Crossing a room's wall: only through a doorway.
+            if (within(pt, room.rect) !== within(prev, room.rect)) expect(inDoorway(pt, room) || inDoorway(prev, room), `through the ${room.kind} wall: ${where}`).toBe(true);
           }
+          for (const desk of desks) expect(within(pt, desk), `across a desk: ${where}`).toBe(false);
+          prev = pt;
         }
       }
     }
+  }, 60_000);
+
+  it("meets on the room's walkway when both spots are in the same room", () => {
+    const p = places(layoutOffice(8, ALL));
+    const { c1x, c2x, h1y } = p.corridors;
+    const onCorridor = (pt: { x: number; y: number }) => pt.x === c1x || pt.x === c2x || pt.y === h1y;
+    expect(route(p.workerDesks[0]!, p.workerDesks[3]!, p).some(onCorridor)).toBe(false); // along the row's aisle
+    expect(route(p.workerDesks[0]!, p.workerDesks[4]!, p).some(onCorridor)).toBe(false); // down the edge walkway to the next row
+    expect(route(p.leadDesk, p.leadVisit, p).some(onCorridor)).toBe(false);
   });
 
-  it.each([2, 6])("walks in and out of the checkers' rooms through their doors, and through no other room (%i builders)", (n) => {
-    const layout = layoutOffice(n, ["qa", "security", "accessibility", "performance", "reviewer"]);
-    const p = places(layout);
-    const rooms = layout.checkRooms;
-    const builders = layout.workers.length;
-    const named: [Spot, number | null][] = [
-      [p.tray, null],
-      [p.whiteboard, null],
-      [p.leadDesk, null],
-      ...p.workerDesks.map((s, i): [Spot, number | null] => [s, i >= builders ? i - builders : null]),
-      ...p.visit.map((s, i): [Spot, number | null] => [s, i >= builders ? i - builders : null]),
-    ];
-    const blocking = [...layout.workers.map((w) => w.room), ...layout.vacant, layout.whiteboard, layout.tray, layout.lounge];
-    for (const [from, fromRoom] of named) {
-      for (const [to, toRoom] of named) {
-        const path = route(from, to, p);
-        const total = length(path);
-        for (let d = 0; d <= total; d += 3) {
-          const pt = pointAt(path, d);
-          for (const r of blocking) {
-            const own = layout.workers.some((w, i) => w.room === r && (p.workerDesks[i] === from || p.workerDesks[i] === to || p.visit[i] === from || p.visit[i] === to));
-            if (!own) expect(within(pt, r), `crosses a builder's desk or a prop at ${pt.x},${pt.y}`).toBe(false);
-          }
-          rooms.forEach(({ room, doorX }, i) => {
-            if (!within(pt, room)) return;
-            // Inside a checker's room only when it's where the walk starts or ends...
-            expect(i === fromRoom || i === toRoom, `walks through the ${rooms[i]!.role} room at ${pt.x},${pt.y}`).toBe(true);
-            // ...and across its top wall only through the doorway.
-            if (pt.y < room.y + 6) expect(Math.abs(pt.x - doorX)).toBeLessThan(18);
-          });
-        }
-      }
-    }
-  });
-
-  it("leaves the lead's room through the door", () => {
-    const layout = layoutOffice(2);
-    const p = places(layout);
-    const path = route(p.leadDesk, p.workerDesks[0]!, p);
-    // Some straight stretch runs along the door's line, across the doorway.
-    const crossesDoor = path.slice(1).some((b, i) => {
-      const a = path[i]!;
-      return a.y === p.door.y && b.y === p.door.y && Math.min(a.x, b.x) <= p.door.x && Math.max(a.x, b.x) >= p.door.x;
-    });
-    expect(crossesDoor).toBe(true);
-  });
-
-  it("walks straight along a shared aisle", () => {
-    const p = places(layoutOffice(4));
-    const path = route(p.workerDesks[0]!, p.workerDesks[3]!, p);
-    expect(path.some((pt) => pt.x === p.corridorX)).toBe(false);
+  it("takes the corridors between rooms", () => {
+    const p = places(layoutOffice(2, ALL));
+    const { c1x, c2x, h1y } = p.corridors;
+    // The lead to the performance lab: out on the left corridor, across the middle, up the right one.
+    const path = route(p.leadDesk, p.workerDesks[2 + 3]!, p);
+    expect(path).toEqual(expect.arrayContaining([{ x: c1x, y: h1y }, { x: c2x, y: h1y }]));
   });
 
   it("follows a path at a given distance", () => {

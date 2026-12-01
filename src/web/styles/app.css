@@ -534,6 +534,37 @@ code,
 .vacant {
   opacity: 0.6;
 }
+/* The floor plan's partitions: glass, solid in the server room. */
+.wall-glass {
+  fill: var(--px-glass);
+  stroke: var(--px-glass-edge);
+  stroke-width: 1.5;
+}
+.wall-solid {
+  fill: var(--px-metal-dark);
+}
+/* A room's name plate: what it is and who works there. */
+.plate rect {
+  fill: var(--plate-bg);
+}
+.plate-name {
+  font-family: var(--pixel);
+  font-size: 16px;
+  font-weight: 600;
+  fill: var(--plate-name);
+}
+.plate-role {
+  font-size: 12px;
+  fill: var(--plate-role);
+}
+.plate-dim {
+  opacity: 0.7;
+}
+/* A checker's room nobody is hired for: lights off. */
+.unlit {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
 .carpet-edge {
   fill: none;
   stroke: var(--px-carpet-edge);
@@ -542,8 +573,13 @@ code,
 
 .floor-label {
   font-family: var(--pixel);
-  font-size: 11px;
+  font-size: 13px;
   fill: var(--px-label);
+}
+/* Labels on a room's floor (wood, carpet): the stronger ink, so they read on any floor. */
+.floor-label.count-label {
+  fill: var(--px-label-strong);
+  font-weight: 600;
 }
 .floor-label.zone {
   font-size: 12px;
@@ -551,13 +587,12 @@ code,
 }
 .board-label {
   font-family: var(--pixel);
-  font-size: 12px;
+  font-size: 10px; /* seven columns fit across the board */
   fill: var(--px-board-text);
-  letter-spacing: 0.03em;
 }
 .review-count {
   font-family: var(--pixel);
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 700;
   fill: var(--px-label-strong);
 }

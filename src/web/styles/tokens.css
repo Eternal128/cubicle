@@ -134,6 +134,16 @@
   --px-tag: #262335;
   --px-label: #9d9383;
   --px-label-strong: #4a4458;
+  /* The floor plan: glass partitions, room plates, lab tile and the server room */
+  --px-glass: rgb(120 160 200 / 0.35);
+  --px-glass-edge: rgb(110 140 180 / 0.9);
+  --px-grid-line: rgb(40 50 80 / 0.07);
+  --px-server: #4a5066;
+  --px-server-line: #3b4058;
+  --px-server-dot: #565d76;
+  --plate-bg: rgb(255 255 255 / 0.9);
+  --plate-name: #2a2638;
+  --plate-role: #5f6378;
 }
 
 [data-theme="dark"] {
@@ -234,4 +244,13 @@
   --px-tag: #0d0b14;
   --px-label: #6f6984;
   --px-label-strong: #d6d2e6;
+  --px-glass: rgb(150 160 230 / 0.22);
+  --px-glass-edge: rgb(160 170 240 / 0.6);
+  --px-grid-line: rgb(255 255 255 / 0.05);
+  --px-server: #262a38;
+  --px-server-line: #1c1f2a;
+  --px-server-dot: #313648;
+  --plate-bg: rgb(26 26 33 / 0.9);
+  --plate-name: #ecebf3;
+  --plate-role: #a9a7b8;
 }

@@ -1,13 +1,14 @@
-// The office, in pixel art: a tiled hallway, a carpeted team floor with one
-// desk per worker, the lead's office with its own door, a whiteboard showing
-// the task board, a review table where pull requests pile up, and a lounge.
+// The office, in pixel art, on the floor plan from the big-office design
+// prototype: corridors between three columns of rooms (see layout.ts). The
+// engineering floor has a desk per builder, the whiteboard and the hand-in
+// table; each checker has a room; your desk shows what's waiting for you.
 // Geometry comes from layoutOffice(); people are drawn last, on top.
 import { type PointerEvent, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import type { Task, TeamState } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
 import { layoutOffice, type OfficeLayout, type Rect, WALL } from "./layout.js";
 import { deskAgents } from "./choreography.js";
-import { CheckRooms } from "./CheckRooms.js";
+import { EmptyCheckRoom, Furnishings, Rooms, YourDesk } from "./Rooms.js";
 import { type CheckerRole, isChecker } from "../../shared/checkers.js";
 import { places as placesFor } from "./paths.js";
 import { People } from "./People.js";
@@ -113,17 +114,18 @@ export function Office({ state, selectedId, onSelect }: Props) {
         <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
           {/* The hallway floor runs past the office's edges, so a full-screen office sits on one continuous floor. */}
           <rect className="hallway" x={-width * 3} y={-height * 6} width={width * 7} height={height * 13} fill="url(#px-tiles)" />
+          <Rooms layout={layout} leadName={lead?.name ?? "Lead"} agents={state.agents} />
+          <OuterWalls layout={layout} />
           <TopWall layout={layout} />
-          <TeamFloor layout={layout} />
-          <LeadRoom room={layout.lead.room} name={lead?.name ?? "Lead"} />
+          <Furnishings layout={layout} />
           <Whiteboard box={layout.whiteboard} tasks={state.tasks} />
-          <ReviewTable box={layout.tray} tasks={state.tasks} />
-          <Lounge box={layout.lounge} />
-          <CheckRooms rooms={layout.checkRooms} />
+          <HandInTable box={layout.tray} tasks={state.tasks} />
+          <YourDesk layout={layout} tasks={state.tasks} questions={state.actionItems.filter((i) => i.answer === null).length} />
+          {layout.checkRooms.map((c, i) => (!c.hired ? <EmptyCheckRoom key={c.role} room={c} index={i} /> : null))}
 
           {lead && <Workstation agent={lead} seat={layout.lead} index={0} selected={selectedId === lead.id} onSelect={onSelect} />}
           {workers.map((agent, i) => {
-            const seat = i < builders ? layout.workers[i] : layout.checkRooms[i - builders]?.seat;
+            const seat = i < builders ? layout.workers[i] : layout.checkRooms.find((c) => c.role === agent.role)?.seat;
             return seat ? (
               <Workstation key={agent.id} agent={agent} seat={seat} index={i} selected={selectedId === agent.id} onSelect={onSelect} />
             ) : null;
@@ -165,6 +167,25 @@ function Patterns() {
         <rect width={8 * P} height={P} fill="var(--px-tile-line)" />
         <rect width={P} height={8 * P} fill="var(--px-tile-line)" />
       </pattern>
+      {/* Wood planks: a light top edge, a dark seam, a joint every few boards. */}
+      <pattern id="px-wood" width={32 * P} height={8 * P} patternUnits="userSpaceOnUse">
+        <rect width={32 * P} height={8 * P} fill="var(--px-wood)" />
+        <rect width={32 * P} height={P} fill="var(--px-wood-light)" />
+        <rect y={7 * P} width={32 * P} height={P} fill="var(--px-wood-dark)" />
+        <rect x={20 * P} width={P} height={8 * P} fill="var(--px-wood-dark)" />
+      </pattern>
+      {/* Lab tile lines, over a room's own floor colour. */}
+      <pattern id="px-grid" width={16 * P} height={16 * P} patternUnits="userSpaceOnUse">
+        <rect width={16 * P} height={P} fill="var(--px-grid-line)" />
+        <rect width={P} height={16 * P} fill="var(--px-grid-line)" />
+      </pattern>
+      {/* The server room's floor plates. */}
+      <pattern id="px-plate" width={12 * P} height={12 * P} patternUnits="userSpaceOnUse">
+        <rect width={12 * P} height={12 * P} fill="var(--px-server)" />
+        <rect width={12 * P} height={P} fill="var(--px-server-line)" />
+        <rect width={P} height={12 * P} fill="var(--px-server-line)" />
+        <rect x={5 * P} y={5 * P} width={2 * P} height={2 * P} fill="var(--px-server-dot)" />
+      </pattern>
       <pattern id="px-carpet" width={8 * P} height={4 * P} patternUnits="userSpaceOnUse">
         <rect width={8 * P} height={4 * P} fill="var(--px-carpet)" />
         {[0, 1, 2, 3].map((i) => (
@@ -181,7 +202,8 @@ function Patterns() {
 function TopWall({ layout }: { layout: OfficeLayout }) {
   const w = Math.floor(layout.width / P);
   const h = Math.floor(WALL / P);
-  const windows = [18, 66, 150, 210, 270].filter((x) => x + 30 < w);
+  // A window every 56 art pixels along the wall, like the prototype's.
+  const windows = Array.from({ length: Math.floor((w - 40) / 56) }, (_, i) => 24 + i * 56);
   return (
     <PixelGroup x={0} y={0}>
       <Px x={0} y={0} w={w} h={h} c="var(--px-wall)" />
@@ -193,54 +215,6 @@ function TopWall({ layout }: { layout: OfficeLayout }) {
       ))}
       <Px x={0} y={h - 2} w={w} h={2} c="var(--px-wall-trim)" />
     </PixelGroup>
-  );
-}
-
-/** The carpet under the team's desks. */
-function TeamFloor({ layout }: { layout: OfficeLayout }) {
-  const rooms = [...layout.workers.map((s) => s.room), ...layout.vacant];
-  if (rooms.length === 0) return null;
-  const x0 = Math.min(...rooms.map((r) => r.x)) - 12;
-  const y0 = Math.min(...rooms.map((r) => r.y)) - 12;
-  const x1 = Math.max(...rooms.map((r) => r.x + r.w)) + 12;
-  const y1 = Math.max(...rooms.map((r) => r.y + r.h)) + 12;
-  return (
-    <g>
-      <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} fill="url(#px-carpet)" />
-      <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} className="carpet-edge" />
-      <text className="floor-label zone" x={x0 + 6} y={y1 + 14}>
-        Team floor
-      </text>
-    </g>
-  );
-}
-
-function LeadRoom({ room, name }: { room: Rect; name: string }) {
-  const w = Math.floor(room.w / P);
-  const h = Math.floor(room.h / P);
-  const doorTop = h - 24;
-  const doorBottom = h - 6;
-  return (
-    <g>
-      <PixelGroup x={room.x} y={room.y}>
-        <Px x={2} y={2} w={w - 4} h={h - 4} c="var(--px-office-floor)" />
-        <Px x={10} y={30} w={w - 20} h={h - 44} c="var(--px-rug)" />
-        <Px x={12} y={32} w={w - 24} h={1} c="var(--px-rug-dot)" />
-        <Px x={12} y={h - 17} w={w - 24} h={1} c="var(--px-rug-dot)" />
-        {/* Walls, with a doorway on the right */}
-        <Px x={0} y={0} w={w} h={2} c="var(--px-wall-inner)" />
-        <Px x={0} y={0} w={2} h={h} c="var(--px-wall-inner)" />
-        <Px x={0} y={h - 2} w={w} h={2} c="var(--px-wall-inner)" />
-        <Px x={w - 2} y={0} w={2} h={doorTop} c="var(--px-wall-inner)" />
-        <Px x={w - 2} y={doorBottom} w={2} h={h - doorBottom} c="var(--px-wall-inner)" />
-        <Px x={w - 2} y={doorTop} w={1} h={doorBottom - doorTop} c="var(--px-door)" />
-        <Bookshelf x={6} y={h - 20} />
-        <FloorPlant x={w - 30} y={h - 20} />
-      </PixelGroup>
-      <text className="floor-label zone" x={room.x + 4} y={room.y + room.h + 14}>
-        {name}'s office
-      </text>
-    </g>
   );
 }
 
@@ -300,9 +274,9 @@ function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
   );
 }
 
-/** Pull requests waiting for the human: a stack of papers on a table. */
-function ReviewTable({ box, tasks }: { box: Rect; tasks: Task[] }) {
-  const inReview = tasks.filter((t) => t.status === "review").length;
+/** Finished work handed in for its checks: papers on a table, collected by each checker in turn. */
+function HandInTable({ box, tasks }: { box: Rect; tasks: Task[] }) {
+  const inChecks = tasks.filter((t) => t.status === "checks").length;
   const w = 22;
   return (
     <g aria-hidden="true">
@@ -313,7 +287,7 @@ function ReviewTable({ box, tasks }: { box: Rect; tasks: Task[] }) {
         <Px x={2} y={17} w={2} h={4} c="var(--px-wood-dark)" />
         <Px x={w - 4} y={17} w={2} h={4} c="var(--px-wood-dark)" />
         <Px x={3} y={2} w={14} h={11} c="var(--px-tray)" />
-        {Array.from({ length: Math.min(inReview, 6) }, (_, i) => (
+        {Array.from({ length: Math.min(inChecks, 6) }, (_, i) => (
           <g key={i}>
             <Px x={4} y={10 - i * 2} w={12} h={2} c="var(--px-paper)" />
             <Px x={4} y={11 - i * 2} w={12} h={1} c="var(--px-desk-edge)" />
@@ -321,29 +295,26 @@ function ReviewTable({ box, tasks }: { box: Rect; tasks: Task[] }) {
         ))}
       </PixelGroup>
       <text className="review-count" x={box.x + 25 * P} y={box.y + 6 + 9 * P}>
-        {inReview}
+        {inChecks}
       </text>
-      <text className="floor-label" x={box.x + 25 * P} y={box.y + 6 + 14 * P}>
-        to review
+      <text className="floor-label count-label" x={box.x + 25 * P} y={box.y + 6 + 14 * P}>
+        in checks
       </text>
     </g>
   );
 }
 
-function Lounge({ box }: { box: Rect }) {
-  const w = Math.floor(box.w / P);
-  const sofaW = Math.min(30, w - 14);
+/** The building's outer walls, with the front door at the foot of the right-hand corridor. */
+function OuterWalls({ layout }: { layout: OfficeLayout }) {
+  const bottom = layout.corridors.bottom;
+  const door = { x: layout.corridors.c2x - 28, w: 56 };
   return (
     <g aria-hidden="true">
-      <PixelGroup x={box.x} y={box.y + 4}>
-        <Sofa w={sofaW} />
-        <RoundTable x={4} y={17} />
-        <FloorPlant x={w - 11} y={-4} />
-        <WaterCooler x={w - 10} y={13} />
-      </PixelGroup>
-      <text className="floor-label zone" x={box.x} y={box.y + box.h + 14}>
-        Lounge
-      </text>
+      <rect x={0} y={WALL} width={24} height={bottom + 24 - WALL} fill="var(--px-wall-trim)" />
+      <rect x={layout.width - 24} y={WALL} width={24} height={bottom + 24 - WALL} fill="var(--px-wall-trim)" />
+      <rect x={0} y={bottom} width={door.x} height={24} fill="var(--px-wall-trim)" />
+      <rect x={door.x + door.w} y={bottom} width={layout.width - door.x - door.w} height={24} fill="var(--px-wall-trim)" />
+      <rect x={door.x} y={bottom + 18} width={door.w} height={6} fill="var(--px-door)" />
     </g>
   );
 }
