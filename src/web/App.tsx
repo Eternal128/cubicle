@@ -1,3 +1,4 @@
+import { Caption } from "./office/Caption.js";
 import { useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
@@ -131,7 +132,7 @@ export function App() {
         onReplay={replaying ? replay.stop : replay.start}
         replaying={replaying}
       />
-      <main className={`stage${chatOpen ? " chat-open" : ""}`}>
+      <main className={`stage${chatOpen ? " chat-open" : ""}${replaying ? " replaying" : ""}`}>
         <section className="office-wrap" aria-label="Office">
           <Office state={state} selectedId={replaying ? null : selected} onSelect={select} clock={replay.state ? replay.clock : undefined} />
         </section>
@@ -142,6 +143,8 @@ export function App() {
           {HOSTED_DEMO && bannerOpen && !replaying && <DemoBanner onClose={() => setBannerOpen(false)} />}
           {!replaying && <ActionItems items={questions} agents={state.agents} />}
         </div>
+
+        <Caption state={state} onSelect={select} />
 
         {replaying && <ReplayBar replay={replay} waiting={openQuestions(live).length + readyToMerge(live).length} />}
         <div className="overlay overlay-dock" hidden={replaying}>

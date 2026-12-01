@@ -1,6 +1,7 @@
 // The composition root: the only file that picks adapters and wires them
 // together. Demo mode = scripted runtime + in-memory workspace; real mode =
 // Claude Code + git worktrees. Everything else is the same code.
+import { CHECKERS } from "../shared/checkers.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Consoles } from "./console.js";
 import { type ConsoleHost, DemoConsoles } from "./core/console-text.js";
@@ -97,13 +98,22 @@ export async function listenOnFreePort(server: Server, port: number): Promise<vo
 
 export async function createApp(options: AppOptions): Promise<App> {
   const { config, demo } = options;
+  let storeRef: Store | null = null; // for the demo's pretend merger, which is created before the store
 
   const workspace: Workspace = demo
-    ? new MemoryWorkspace(undefined, undefined, { autoMergeMs: options.demoAutoMergeMs, reviewFirstPrMs: options.demoReviewMs })
+    ? new MemoryWorkspace(undefined, undefined, {
+        autoMergeMs: options.demoAutoMergeMs,
+        reviewFirstPrMs: options.demoReviewMs,
+        // Like a person: merge only once the task is ready for review (past its checks).
+        readyToMerge: (url) => storeRef?.tasks().some((t) => t.prUrl === url && t.status === "review") ?? false,
+      })
     : await GitWorkspace.open(options.repoDir, config.baseBranch);
 
   const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
-  const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team), persistence);
+  // The demo shows the whole path, so it comes with every checker; real teams hire them in Settings.
+  const checkers = Object.fromEntries(CHECKERS.map((c) => [c.role, config[c.role] ?? (demo ? { enabled: true, name: c.name } : undefined)]));
+  const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
+  storeRef = store;
   // Replay reads .cubicle/events.jsonl; runs that don't write it keep their history in memory.
   const memoryHistory = persistence ? null : recordHistory(store);
   const history = () => {
@@ -158,8 +168,14 @@ export async function createApp(options: AppOptions): Promise<App> {
     agentBudgetUsd: config.agentBudgetUsd,
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
+    afterTurn: (agentId) => tools?.afterTurn(agentId),
   });
-  tools = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
+  tools = new ToolHost(
+    store,
+    workspace,
+    (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
+    () => liveConfig.testCommand ?? store.stack()?.test ?? null,
+  );
 
   const settings = {
     get: () => currentSettings(store.agents(), liveConfig),
@@ -203,7 +219,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   const resumed = orchestrator.reattach();
 
   const sync = setInterval(() => {
-    if (store.tasksWithStatus("review", "checks").some((t) => t.prUrl)) void tools?.syncPullRequests();
+    // Checks also settle without a PR link (no GitHub remote), so they count too.
+    if (store.tasksWithStatus("checks").length > 0 || store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
   }, syncMs);
   sync.unref();
 
