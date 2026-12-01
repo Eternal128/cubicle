@@ -33,6 +33,7 @@ describe("a demo team", () => {
     // Linus stopped to ask about shipping days.
     const question = store.snapshot().actionItems.find((i) => i.answer === null);
     expect(question).toMatchObject({ agentId: "linus" });
+    expect(question!.options?.map((o) => o.label)).toEqual(["Business days only", "Calendar days"]); // choices to click, his pick first
     expect(store.agent("linus")!.status).toBe("waiting");
 
     // Ada finished, so the lead gave her the third task, and she finished that too.
@@ -313,7 +314,7 @@ describe("a demo team", () => {
   it("puts a worker added in Settings straight to work", async () => {
     const { store, tools, orchestrator } = app;
     orchestrator.start();
-    const settings = { team: [{ name: "Ada", skill: "frontend" as const }, { name: "Linus", skill: "backend" as const }, { name: "Grace", skill: "testing" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
+    const settings = { team: [{ name: "Ada", skill: "frontend" as const }, { name: "Linus", skill: "backend" as const }, { name: "Grace", skill: "testing" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [], approvePlans: false };
     const res = await fetch(`${app.url}/api/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(settings) });
     expect(res.status).toBe(200);
     expect(store.agent("grace")).toMatchObject({ skill: "testing", status: "idle" });
@@ -326,7 +327,7 @@ describe("a demo team", () => {
 
   it("doesn't drop work handed to a busy agent, paced like the hosted demo (a reviewer comments, PRs merge on their own)", async () => {
     const paced = await createApp({
-      config: configSchema.parse({ workers: 2 }),
+      config: configSchema.parse({ workers: 2, approvePlans: false }),
       repoDir: process.cwd(),
       demo: true,
       port: 0,

@@ -9,12 +9,14 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { sendMessageBody } from "../shared/schemas.js";
 
-export const COMMANDS = ["doctor"] as const;
+export const COMMANDS = ["doctor", "mcp"] as const;
 
 export type CliCommand =
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "doctor"; repoDir: string }
+  /** `cubicle mcp`: the team as tools for your own Claude Code. */
+  | { kind: "mcp"; repoDir: string }
   | {
       kind: "start";
       repoDir: string;
@@ -45,6 +47,7 @@ export function parseCli(argv: string[], cwd: string): CliCommand {
 
   const repoDir = resolve(cwd, values.repo ?? ".");
   if (positionals[0] === "doctor" && positionals.length === 1) return { kind: "doctor", repoDir };
+  if (positionals[0] === "mcp" && positionals.length === 1) return { kind: "mcp", repoDir };
 
   const words = positionals.join(" ").trim();
   let request: string | null = null;

@@ -22,8 +22,9 @@ describe("parseCli", () => {
     expect(() => parseCli([`Do ${"x".repeat(4000)}`], cwd)).toThrow(/The request is too long: At most 4000 characters/);
   });
 
-  it("keeps doctor, help and version", () => {
+  it("keeps doctor, mcp, help and version", () => {
     expect(parseCli(["doctor", "--repo", "../api"], cwd)).toEqual({ kind: "doctor", repoDir: "/work/api" });
+    expect(parseCli(["mcp"], cwd)).toEqual({ kind: "mcp", repoDir: cwd });
     expect(parseCli(["--help"], cwd)).toEqual({ kind: "help" });
     expect(parseCli(["-v"], cwd)).toEqual({ kind: "version" });
   });

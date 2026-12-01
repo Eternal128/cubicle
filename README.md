@@ -96,14 +96,13 @@ Cubicle is a local app you run inside any git repository. It starts a small team
 
 To run it on your own machine instead: the demo runs a pretend team on a pretend online store. **No API key, no Claude account, no cost.** It goes through the same engine and checks as the real thing; only the "brain" is scripted.
 
-You need [Node.js](https://nodejs.org) 22.12 or newer and Git.
+You need [Node.js](https://nodejs.org) 22.12 or newer and Git. Then, in any folder:
 
 ```bash
-git clone https://github.com/Eternal128/cubicle.git
-cd cubicle
-npm install        # also builds the app
-npm run demo
+npx @eternal128/cubicle --demo
 ```
+
+Or from a clone of this repo: `npm install` (it also builds the app), then `npm run demo`.
 
 Your browser opens the office. Click the suggested request in the chat, then watch Dr. Deadline plan the work, Ada and Linus build it, and Linus stop to ask you a question.
 
@@ -296,20 +295,20 @@ You need:
 **The quickest way: one command, nothing to install.** In your project folder, give the team its first job:
 
 ```bash
-npx github:Eternal128/cubicle "Add a CONTRIBUTING.md with setup, test and PR steps"
+npx @eternal128/cubicle "Add a CONTRIBUTING.md with setup, test and PR steps"
 ```
 
-It downloads and builds Cubicle (about half a minute the first time), checks your setup, opens the office in your browser, and the team starts on your request, the way `claude "…"` starts Claude Code. If anything is missing, it says how to fix it. Leave out the request to just open the office.
+It downloads Cubicle, checks your setup, opens the office in your browser, and the team starts on your request, the way `claude "…"` starts Claude Code. If anything is missing, it says how to fix it. Leave out the request to just open the office.
 
 To use it every day, install the command instead:
 
-**1. Install the `cubicle` command.** Either from a release (no build step; replace `1.0.0` with the [latest release](https://github.com/Eternal128/cubicle/releases)):
+**1. Install the `cubicle` command:**
 
 ```bash
-npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/eternal128-cubicle-1.0.0.tgz
+npm install -g @eternal128/cubicle
 ```
 
-or from a clone:
+(Or skip installing and run `npx @eternal128/cubicle` in your project each time.) Each [release](https://github.com/Eternal128/cubicle/releases) also has the package attached, if you'd rather install that file. To build it yourself from a clone:
 
 ```bash
 git clone https://github.com/Eternal128/cubicle.git
@@ -336,6 +335,18 @@ or with the first request straight away: `cubicle "Add a dark mode toggle"`.
 
 Then tell Dr. Deadline what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
 
+Dr. Deadline plans first and shows you the plan in **Needs you**, the way Claude Code shows a plan before it starts. Click **Start** (or press <kbd>1</kbd>) and the tasks go out. To change something, type what to change instead; you'll get the new plan back. Nobody touches the code until you start. To skip this step, turn off "Ask me before starting a plan" in Settings.
+
+When an agent asks you something, it usually gives you choices: click one, or type your own answer.
+
+**Or use the team from your own Claude Code.** Keep working in Claude Code as usual, and hand the team the bigger jobs. Connect it once, in your project folder:
+
+```bash
+claude mcp add cubicle -- cubicle mcp
+```
+
+Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team add dark mode`. Claude hands it to Dr. Deadline, starts Cubicle in the background if it isn't running, and gives you the office's link. When the team needs you (the plan to start, a question, a website to allow), Claude shows you the question and its choices and passes on your answer. It never answers for you. An office Claude started closes when your Claude Code session ends. Agents mid-task finish on their own, and the next start picks them up.
+
 **Settings** are in the app: click the gear (or press <kbd>,</kbd>) to add, remove or rename workers, pick each one's specialty and model, set spending caps and name the office. Changes apply at once. The **Setup** tab checks your machine, the same as `cubicle doctor`, and gives you the command to fix anything missing.
 
 They're saved in `.cubicle/config.json` inside your repo, which you can also edit by hand:
@@ -361,6 +372,8 @@ They're saved in `.cubicle/config.json` inside your repo, which you can also edi
 | `workerAllowedTools` | none | Extra commands workers may run, like your project's test command |
 | `baseBranch` | your current branch | Where new branches start from |
 | `officeName` | none | A name for the office, shown in the top bar and the tab |
+| `approvePlans` | `true` | Show you each plan and wait for Start before handing out tasks |
+| `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
 | `mcpServers` | none | Extra MCP servers for agents, by name: `{ "command": "npx", "args": [...] }` or `{ "url": "https://..." }`, each with `"for": ["worker"]` (or `"lead"`) |
 | `env` | none | Environment variables for every agent's Claude Code process, like test API keys. Shown masked in the app. |
 | `passEnv` | none | Names of variables from your shell that agents get even though they look secret, like `["NPM_TOKEN"]`. Agents don't get tokens, keys, passwords or URLs with a password in them from your shell otherwise; Cubicle lists the ones it held back when it starts. |
@@ -390,6 +403,7 @@ Cubicle keeps its state in `.cubicle/` and hides it from `git status` without ch
 | Risk | Guard |
 | --- | --- |
 | An agent edits your own checkout | Workers only work in `.cubicle/desks/<name>`. The lead can read the repo but can't edit it. |
+| A command (or a script it starts) reaches past its desk | On by default: every agent's commands run in **Claude Code's sandbox**. They can write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites in Settings (package registries to start). When one needs another site, the agent asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. Nothing to install on a Mac; Linux needs `bubblewrap` and `socat`, Windows needs WSL2. See [ADR 020](docs/decisions/020-sandboxed-commands.md). |
 | An agent runs something dangerous | Each role has a **tool allow-list**. `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied, and chained shell commands need approval, so they're refused. |
 | Another program acting as an agent | Each agent's tool endpoint needs a secret that's new every run, handed to Claude Code in a private file, never on the command line. |
 | An agent leaking your shell's secrets | Agents get your shell's environment minus anything that looks secret (tokens, keys, passwords, URLs with a password). Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`) are kept. You choose what else to give them (`env`, `passEnv`). |
