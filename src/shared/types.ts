@@ -207,6 +207,9 @@ export type ServerEvent =
   | { type: "log"; entry: LogEntry }
   | { type: "team"; running: boolean };
 
+/** A recorded event and when it happened: one line of .cubicle/events.jsonl, and what replay plays. */
+export type HistoryEvent = ServerEvent & { at: number };
+
 export const TASK_COLUMNS: { status: TaskStatus; label: string; short: string; hint: string }[] = [
   { status: "backlog", label: "Backlog", short: "WAITING", hint: "Waiting on another task to be merged" },
   { status: "spec_ready", label: "Spec ready", short: "SPEC", hint: "Specced and checked, ready for a builder" },

@@ -23,6 +23,7 @@ import { initialState } from "./core/team.js";
 import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
+import { recordHistory } from "./core/history.js";
 import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
 import type { AgentRuntime } from "./runtime/types.js";
@@ -103,6 +104,13 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team), persistence);
+  // Replay reads .cubicle/events.jsonl; runs that don't write it keep their history in memory.
+  const memoryHistory = persistence ? null : recordHistory(store);
+  const history = () => {
+    if (!persistence) return memoryHistory!();
+    store.saveNow(); // events still waiting to be written
+    return persistence.readEvents();
+  };
   if (config.officeName) store.setOfficeName(config.officeName);
   const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));
   detectStack();
@@ -184,6 +192,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     detectStack,
     consoles,
     consoleCwd,
+    history,
   });
   await listenOnFreePort(server, options.port);
   const { port } = server.address() as AddressInfo;

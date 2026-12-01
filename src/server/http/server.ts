@@ -10,7 +10,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import type { z } from "zod";
 import { answerBody, consoleBody, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
 import type { ConsoleHost } from "../core/console-text.js";
-import type { ServerEvent, SetupCheck } from "../../shared/types.js";
+import type { HistoryEvent, ServerEvent, SetupCheck } from "../../shared/types.js";
 import type { Orchestrator } from "../core/orchestrator.js";
 import type { Store } from "../core/store.js";
 import { ToolError, type ToolHost } from "../core/tool-host.js";
@@ -50,6 +50,8 @@ export interface HttpDeps {
   /** The desk console, and where each agent's commands run. */
   consoles?: ConsoleHost;
   consoleCwd?: (agentId: string) => string;
+  /** Recorded events, for replay. */
+  history?: () => HistoryEvent[];
 }
 
 class HttpError extends Error {
@@ -180,6 +182,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       handle: async (_req, res) => send(res, 200, deps.setup ? await deps.setup() : []),
     },
     { method: "GET", pattern: /^\/api\/events$/, handle: (req, res) => streamEvents(req, res, store) },
+    { method: "GET", pattern: /^\/api\/history$/, handle: (_req, res) => send(res, 200, deps.history?.() ?? []) },
     {
       method: "POST",
       pattern: /^\/api\/team\/start$/,

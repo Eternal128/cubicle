@@ -10,7 +10,8 @@ import { TransitionError } from "../../server/core/tasks.js";
 import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
 import { configSchema, type Settings } from "../../shared/schemas.js";
-import type { ServerEvent, SetupCheck } from "../../shared/types.js";
+import type { HistoryEvent, ServerEvent, SetupCheck } from "../../shared/types.js";
+import { recordHistory } from "../../server/core/history.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
 import { DEMO_CHECKS } from "../../server/core/setup.js";
 import { DEMO_STACK } from "../../server/core/stack.js";
@@ -25,6 +26,7 @@ const PR_SYNC_MS = 2_000;
 
 const workspace = new MemoryWorkspace(undefined, undefined, { autoMergeMs: AUTO_MERGE_MS, reviewFirstPrMs: REVIEW_MS });
 const store = Store.load(initialState(workspace.repoName, 2, true), null);
+const history = recordHistory(store);
 let tools: ToolHost | null = null;
 const runtime = new ScriptedRuntime({ store, tools: () => tools!, workspace, stepMs: STEP_MS });
 const orchestrator = new Orchestrator(store, runtime, workspace, {
@@ -99,4 +101,5 @@ export const actions = {
   consoleRead: async (id: string, since: number): Promise<ConsoleRead | null> => consoles.read(id, since),
   consoleStop: (id: string) => attempt(() => consoles.stop()),
   syncPullRequests: () => attempt(() => host.syncPullRequests()),
+  history: async (): Promise<HistoryEvent[]> => history(),
 };
