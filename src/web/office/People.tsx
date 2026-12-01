@@ -161,7 +161,7 @@ export function People({
   order
     .filter((a) => drawn[a.id]!.pose === "lounging")
     .sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x)
-    .forEach((a, i) => lift.set(a.id, (i % 2) * 22));
+    .forEach((a, i) => lift.set(a.id, i * 22)); // each sitter's tag one row higher, so three never overlap
   const lines = currentLines(state, now);
   // Above the name tag: the head top is 26 units up, the tag about 28 more.
   const bubbles = layoutBubbles(

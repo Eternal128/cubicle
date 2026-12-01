@@ -97,15 +97,22 @@ export async function listenOnFreePort(server: Server, port: number): Promise<vo
 
 export async function createApp(options: AppOptions): Promise<App> {
   const { config, demo } = options;
+  let storeRef: Store | null = null; // for the demo's pretend merger, which is created before the store
 
   const workspace: Workspace = demo
-    ? new MemoryWorkspace(undefined, undefined, { autoMergeMs: options.demoAutoMergeMs, reviewFirstPrMs: options.demoReviewMs })
+    ? new MemoryWorkspace(undefined, undefined, {
+        autoMergeMs: options.demoAutoMergeMs,
+        reviewFirstPrMs: options.demoReviewMs,
+        // Like a person: merge only once the task is ready for review (past its checks).
+        readyToMerge: (url) => storeRef?.tasks().some((t) => t.prUrl === url && t.status === "review") ?? false,
+      })
     : await GitWorkspace.open(options.repoDir, config.baseBranch);
 
   const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
   // The demo shows the whole path, so it comes with a QA tester; real teams hire one in Settings.
   const qa = config.qa ?? (demo ? { enabled: true, name: QA_NAME } : undefined);
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, qa), persistence);
+  storeRef = store;
   if (config.officeName) store.setOfficeName(config.officeName);
   const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));
   detectStack();

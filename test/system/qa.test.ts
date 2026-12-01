@@ -1,7 +1,7 @@
 // The QA tester, through the real tool host with the in-memory repo. Cubicle,
 // not QA's word, decides: it checks what QA changed, runs the tests itself,
 // and guards QA's tests from the builder.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/server/app.js";
 import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
 import { demoApp } from "../helpers.js";
@@ -100,6 +100,15 @@ describe("QA", () => {
     expect(app.store.snapshot().messages.at(-1)!.text).toBe('Updated PR #1 for "Add theme switch".');
   });
 
+  it("frees QA and says so when you merge before QA finishes", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    ws.merge(task.prUrl!);
+    await app.tools.syncPullRequests();
+    expect(app.store.task(task.id)).toMatchObject({ status: "done" });
+    expect(app.store.task(task.id)!.checks![0]).toEqual({ gate: "qa", status: "skipped", note: "You merged it before this check finished" });
+    expect(app.store.agent("margaret")!.taskId).toBeNull();
+  });
+
   it("only lets QA change test files", async () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.commit(task.branch!, "Fix it myself", ["src/theme.ts", "src/theme.edge.test.ts"]);
@@ -139,4 +148,16 @@ describe("the demo team with QA", () => {
     expect(linus).toContain("Good catch from QA. Fixing it, and leaving their test alone.");
     expect(store.tasks().every((t) => t.status === "review" && t.checks?.[0]?.status === "passed")).toBe(true);
   });
+
+  it("doesn't drop work handed to an agent in the middle of its turn (paced like the real demo)", async () => {
+    await app.close();
+    app = await demoApp({ stepMs: 3 });
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await vi.waitFor(() => expect(store.snapshot().actionItems.some((i) => i.answer === null)).toBe(true), { timeout: 10_000, interval: 10 });
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await vi.waitFor(() => expect(store.tasks().map((t) => t.status)).toEqual(["review", "review", "review"]), { timeout: 20_000, interval: 20 });
+    expect(store.qa()!.taskId).toBeNull();
+  }, 30_000);
 });

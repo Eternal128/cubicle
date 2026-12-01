@@ -24,7 +24,12 @@ const AUTO_MERGE_MS = fast ? 3_000 : 20_000;
 const REVIEW_MS = fast ? 800 : 6_000;
 const PR_SYNC_MS = 2_000;
 
-const workspace = new MemoryWorkspace(undefined, undefined, { autoMergeMs: AUTO_MERGE_MS, reviewFirstPrMs: REVIEW_MS });
+// Like a person, the pretend merger waits until a task is ready for review (past QA).
+const workspace = new MemoryWorkspace(undefined, undefined, {
+  autoMergeMs: AUTO_MERGE_MS,
+  reviewFirstPrMs: REVIEW_MS,
+  readyToMerge: (url) => store.tasks().some((t) => t.prUrl === url && t.status === "review"),
+});
 const store = Store.load(initialState(workspace.repoName, 2, true, undefined, { enabled: true, name: QA_NAME }), null);
 let tools: ToolHost | null = null;
 const runtime = new ScriptedRuntime({ store, tools: () => tools!, workspace, stepMs: STEP_MS });

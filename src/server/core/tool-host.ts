@@ -643,7 +643,10 @@ export class ToolHost {
       const state = await this.workspace.pullRequestState(task.prUrl).catch(() => null);
       if (state === "merged") {
         await this.releaseChecker(task); // merged while QA was testing it
-        this.moveTask(task, "done", { note: "Merged" });
+        const checks = task.checks?.map((c) =>
+          c.status === "pending" || c.status === "running" ? { ...c, status: "skipped" as const, note: "You merged it before this check finished" } : c,
+        );
+        this.moveTask(task, "done", { note: "Merged", ...(checks ? { checks } : {}) });
         await this.releaseDesk(task);
         const lead = this.store.lead();
         const unblocked = this.store

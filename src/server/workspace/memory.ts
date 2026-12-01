@@ -18,6 +18,12 @@ interface MemoryPullRequest {
 
 export interface MemoryWorkspaceOptions {
   autoMergeMs?: number;
+  /**
+   * Demo: whether a PR may be "merged" yet. Like a person, the pretend
+   * merger waits until the task is ready for review (past QA), checking again
+   * every autoMergeMs.
+   */
+  readyToMerge?: (url: string) => boolean;
   hasRemote?: boolean;
   /** Demo: a reviewer comments on the first PR this long after it opens. */
   reviewFirstPrMs?: number;
@@ -149,7 +155,13 @@ export class MemoryWorkspace implements Workspace {
   }
 
   private scheduleMerge(url: string) {
-    if (this.options.autoMergeMs !== undefined) later(this.options.autoMergeMs, () => this.merge(url));
+    const ms = this.options.autoMergeMs;
+    if (ms === undefined) return;
+    later(ms, () => {
+      if (this.pullRequests.get(url)?.state !== "open") return;
+      if (this.options.readyToMerge && !this.options.readyToMerge(url)) this.scheduleMerge(url);
+      else this.merge(url);
+    });
   }
 
   /** Test and demo helper: a reviewer leaves feedback. */
