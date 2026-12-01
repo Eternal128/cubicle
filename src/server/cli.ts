@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // `cubicle`: start the office for the repo you're in, and open it in the browser.
 // `cubicle doctor`: check that everything Cubicle needs is installed.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +10,8 @@ import { parseArgs } from "node:util";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { formatChecks, runChecks } from "./doctor.js";
+import { realOffice, removeServerFile, writeServerFile } from "./bridge/office.js";
+import { createTeamBridge } from "./bridge/team-bridge.js";
 import { logError, setLogFile } from "./log.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -20,6 +23,12 @@ An AI dev team that checks its own work, in an office you can watch.
 Usage
   cubicle [options]          Start the office for this repo
   cubicle doctor [--repo p]  Check that everything Cubicle needs is ready
+  cubicle mcp                Cubicle's team as tools for your own Claude Code (see below)
+
+Use it from Claude Code
+  claude mcp add cubicle -- cubicle mcp
+  Then ask Claude to "have the team add dark mode", or type
+  /mcp__cubicle__team add dark mode. Cubicle starts in the background.
 
 Options
   --repo <path>     The repo to work on (default: the current folder)
@@ -46,9 +55,18 @@ function envNumber(name: string): number | undefined {
   return process.env[name] && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+/** Is the sandbox on in this repo's config? (A broken config is reported when Cubicle starts; the check assumes the default.) */
+function sandboxOn(repoDir: string): boolean | undefined {
+  try {
+    return loadConfig(repoDir).sandbox.enabled;
+  } catch {
+    return undefined;
+  }
+}
+
 async function doctor(repoDir: string): Promise<boolean> {
   console.log(`\n  Cubicle ${pkg.version}: checking ${repoDir}`);
-  const { text, ok } = formatChecks(await runChecks(repoDir));
+  const { text, ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
   console.log(text);
   return ok;
 }
@@ -70,6 +88,7 @@ async function main() {
   if (values.version) return console.log(pkg.version);
 
   const repoDir = resolve(values.repo ?? process.cwd());
+  if (positionals[0] === "mcp") return bridge(repoDir);
   if (positionals[0] === "doctor") {
     process.exitCode = (await doctor(repoDir)) ? 0 : 1;
     return;
@@ -81,7 +100,7 @@ async function main() {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port must be a number from 0 to 65535.`);
 
   if (!demo) {
-    const { ok } = formatChecks(await runChecks(repoDir));
+    const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
     if (!ok) {
       await doctor(repoDir);
       throw new Error("Cubicle can't start until the ✗ items are fixed. Or try `cubicle --demo`.");
@@ -119,6 +138,8 @@ async function main() {
   if (unfinished > 0) console.log(`\n  ${unfinished} unfinished task(s) from last time. Click "Start team" to pick them back up.`);
   console.log("\n  Press Ctrl+C to stop.\n");
   if (!values["no-open"]) openBrowser(app.url);
+  // So `cubicle mcp` (your Claude Code) can find this office.
+  if (!demo) writeServerFile(app.workspace.root, { url: app.url, pid: process.pid });
 
   // A bug in one request or turn should be logged, not take the whole team down.
   process.on("unhandledRejection", (reason) => logError("unhandled rejection", reason));
@@ -138,11 +159,30 @@ async function main() {
     } else {
       console.log("\n  Stopping the team…");
     }
+    if (!demo) removeServerFile(app.workspace.root, process.pid);
     await app.close({ keepAgents: keep });
     process.exit(0);
   };
   process.on("SIGINT", () => void shutdown());
   process.on("SIGTERM", () => void shutdown());
+}
+
+/**
+ * `cubicle mcp`: the team as tools for your own Claude Code, over stdio.
+ * Nothing may print to stdout here: it's the MCP channel.
+ */
+async function bridge(repoDir: string) {
+  const root = await new Promise<string>((done) =>
+    execFile("git", ["rev-parse", "--show-toplevel"], { cwd: repoDir }, (error, stdout) => done(error ? repoDir : stdout.trim())),
+  );
+  const office = realOffice(root, fileURLToPath(import.meta.url));
+  const transport = new StdioServerTransport();
+  transport.onclose = () => {
+    office.stop();
+    process.exit(0);
+  };
+  process.stdin.on("end", () => transport.onclose?.());
+  await createTeamBridge(office.find).connect(transport);
 }
 
 main().catch((error: unknown) => {

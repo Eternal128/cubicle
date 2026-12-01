@@ -5,6 +5,31 @@
 ### A clearer one-line description
 - Cubicle now describes itself by what sets it apart: an AI dev team that checks its own work before you ever see it. Updated in the README, the package, the CLI help and the page's title and preview text.
 
+### Use the team from your own Claude Code
+- `cubicle mcp` gives your own Claude Code three tools: `team_request` hands work to the team, `team_status` shows the team's questions (with their choices), tasks and pull requests, and `team_answer` passes on your decision. Connect it once with `claude mcp add cubicle -- cubicle mcp`.
+- `/mcp__cubicle__team <request>` does the same as a slash command.
+- If Cubicle isn't running, the first call starts it in the background for that repo, and it closes again when your Claude Code session ends (agents mid-task finish on their own). An office you started yourself is left alone.
+- Your Claude is told never to start a plan, allow a website or make a product decision on its own: it shows you the question and relays what you pick.
+
+### Sandboxed agents
+- Every agent's commands now run in Claude Code's own sandbox, on by default. A command, and any script it starts, can write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and can reach only allowed websites (package registries to start).
+- It fails closed: if the sandbox can't start, the agent doesn't run, and a blocked command can't be retried outside it. The setup checklist says what's missing: nothing on macOS, `bubblewrap` and `socat` on Linux, WSL2 on Windows.
+- When a command needs another website, the agent asks you in Needs you with the reason: **Allow** adds it for every agent (and saves it), **Keep blocked** tells them to find another way.
+- In Settings → Running: turn the sandbox on or off, and edit the list of websites.
+
+### Start a plan with one click
+- The lead now shows you its plan before anyone starts, like Claude Code does: a card in Needs you lists the tasks, with **Start** and **Keep planning**. Click Start (or press 1) and the tasks go out. Type what to change instead, and the lead revises the plan and shows it again.
+- Cubicle enforces it, not the lead: a task in a plan you haven't started can't be assigned, and the plan card can't be dismissed.
+- On by default, the demo included. Turn it off in Settings ("Ask me before starting a plan") or with `"approvePlans": false` in `.cubicle/config.json`.
+
+### Questions with choices
+- When an agent asks you something, it can offer two to four answers to pick from, like a question in Claude Code. Its recommendation comes first and is marked. Click one, or press its number, and the agent carries on; you can still type your own answer or dismiss it.
+- Agents are told to give choices whenever there are clear options. Cubicle refuses a single option, two options with the same label, or more than one recommendation.
+- In the demo, every question the team asks comes with choices.
+
+### Quieter office
+- No more typing clicks, footsteps or jingles for routine work. Sounds play only for what matters to you: a question for you, a message to you, a pull request ready for you, a task done, and an agent stuck.
+
 ## 1.0.0
 
 The first release: a team of real Claude Code agents, working on your repo, in a pixel-art office.
