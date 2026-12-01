@@ -7,6 +7,9 @@
 - Agents are told to give choices whenever there are clear options. Cubicle refuses a single option, two options with the same label, or more than one recommendation.
 - In the demo, every question the team asks comes with choices.
 
+### Quieter office
+- No more typing clicks, footsteps or jingles for routine work. Sounds play only for what matters to you: a question for you, a message to you, a pull request ready for you, a task done, and an agent stuck.
+
 ## 1.0.0
 
 The first release: a team of real Claude Code agents, working on your repo, in a pixel-art office.
