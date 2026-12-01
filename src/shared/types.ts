@@ -199,10 +199,21 @@ export interface Message {
 }
 
 /** Something an agent needs from the human before it can go on. */
+/** One answer an agent offers with its question: the human can pick it with one click. */
+export interface Choice {
+  label: string;
+  /** What picking it means, in a line. */
+  description?: string;
+  /** The agent's pick, when it has one. */
+  recommended?: boolean;
+}
+
 export interface ActionItem {
   id: string;
   agentId: string;
   question: string;
+  /** Answers to pick from (the human can still type their own). */
+  options?: Choice[];
   answer: string | null;
   /** The human closed it without answering. */
   dismissed?: boolean;

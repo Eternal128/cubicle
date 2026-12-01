@@ -65,6 +65,8 @@ export function App() {
   // "d" the debug view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A key a panel already used (a number picking a question's choice) isn't also a shortcut.
+      if (e.defaultPrevented) return;
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
       if (e.key === "Escape") {
         setSelected(null);

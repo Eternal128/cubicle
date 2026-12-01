@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Questions with choices
+- When an agent asks you something, it can offer two to four answers to pick from, like a question in Claude Code. Its recommendation comes first and is marked. Click one, or press its number, and the agent carries on; you can still type your own answer or dismiss it.
+- Agents are told to give choices whenever there are clear options. Cubicle refuses a single option, two options with the same label, or more than one recommendation.
+- In the demo, every question the team asks comes with choices.
+
 ### Quieter office
 - No more typing clicks, footsteps or jingles for routine work. Sounds play only for what matters to you: a question for you, a message to you, a pull request ready for you, a task done, and an agent stuck.
 

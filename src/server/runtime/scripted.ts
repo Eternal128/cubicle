@@ -11,7 +11,7 @@ import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
-import { criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
+import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
 import { summarizeTool } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
@@ -305,7 +305,7 @@ export class ScriptedRuntime implements AgentRuntime {
 
       if (script.question && question === "unasked") {
         yield* this.say(signal, "The task leaves one decision open, and it changes the result. I'll ask.");
-        yield* this.call(signal, "mcp__cubicle__ask_human", {}, () => tools.askHuman(agent.id, { question: script.question! }));
+        yield* this.call(signal, "mcp__cubicle__ask_human", {}, () => tools.askHuman(agent.id, { question: script.question!, ...(choicesFor(script.question!) ? { options: choicesFor(script.question!) } : {}) }));
         yield { type: "done", costUsd: COST_PER_TURN, summary: "Waiting for an answer." };
         return;
       }

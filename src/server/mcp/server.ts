@@ -70,7 +70,7 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
     "ask_human",
     {
       description:
-        "Ask the human a question you can't answer yourself: a decision, an API key, an approval. It shows up as an action item. End your turn after asking.",
+        "Ask the human a question you can't answer yourself: a decision, an API key, an approval. When it's a choice, pass 2-4 options (your recommendation first, marked recommended) and the human picks one with a click; they can still type their own answer. End your turn after asking.",
       inputSchema: askHumanInput,
     },
     (input) => respond(() => tools.askHuman(id, input)),

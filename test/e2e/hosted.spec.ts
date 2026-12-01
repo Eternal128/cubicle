@@ -21,8 +21,11 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
 
   const needsYou = page.getByRole("region", { name: /Needs you/ });
   await expect(needsYou).toContainText("business days", { timeout: 30_000 });
-  await needsYou.getByPlaceholder("Your answer…").fill("Business days only");
-  await needsYou.getByRole("button", { name: "Answer" }).click();
+  // The question comes with choices, like Claude Code's: one click answers it.
+  const choices = needsYou.getByRole("list", { name: /business days/ });
+  await expect(choices.getByRole("button")).toHaveCount(2);
+  await expect(choices.getByRole("button").first()).toContainText("Recommended");
+  await choices.getByRole("button", { name: /^Business days only/ }).click();
   await expect(needsYou).toBeHidden();
 
   expect(apiCalls).toEqual([]);
@@ -144,4 +147,17 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   expect(box!.x + box!.width).toBeLessThanOrEqual(width);
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
+});
+
+test("a number key picks a choice without also opening an agent", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  const first = needsYou.locator(".choice").first();
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  const question = (await needsYou.locator(".question").first().textContent()) ?? "";
+  await first.focus();
+  await page.keyboard.press("1");
+  await expect(needsYou.locator(".question").filter({ hasText: question })).toHaveCount(0); // answered
+  await expect(page.getByRole("dialog")).toHaveCount(0); // and agent 1's panel stayed closed
 });
