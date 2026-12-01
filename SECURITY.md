@@ -17,10 +17,12 @@ Please don't open a public issue. Use GitHub's private reporting instead: **Secu
 | Web pages talking to Cubicle | The server listens on `127.0.0.1` only and rejects requests whose Host or Origin isn't local, which blocks DNS rebinding and cross-site requests. |
 | Other programs posing as an agent | Each agent's MCP endpoint needs a secret that is new every run. It's passed to Claude Code in a file only you can read, never on the command line. |
 | Secrets in prompts | Cubicle never reads `.env` files into prompts. Agents ask for keys through "Needs you". |
+| Your shell's secrets reaching agents | Agents get your shell's environment minus anything that looks secret: names with a `TOKEN`, `KEY`, `SECRET`, `PASSWORD`… part, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`) are kept. Cubicle lists what it held back when it starts; you choose what else agents get (`passEnv`, or Settings → Environment). |
 
 ## What it doesn't protect against
 
 - **Allowed commands run on your machine.** Workers may run your tests and `npm install`, which can run package install scripts. Use Cubicle on code and dependencies you trust. Docker sandboxing is on the roadmap.
+- **Secrets with ordinary names.** The filter goes by names and URL shapes. A secret in a variable called, say, `STRIPE` gets through. Keep secrets in clearly named variables, or out of the shell you start Cubicle from.
 - **Prompt injection from the repo.** An agent reads your files; text in them could try to steer it. The allow-list and the review gate limit what it can do, and you review every PR.
 - **Local users with your permissions.** Anyone who can act as your user on this machine can already read `.cubicle/` and run commands as you. Other users on the machine can't. On Windows, file modes don't apply: `.cubicle/` gets your folder's permissions.
 
