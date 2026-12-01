@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### No lost work
+- When Cubicle clears a worker's desk (the task merged, or the worker moves to another branch), anything they hadn't committed is stashed first, new files included. The chat tells you how to find it (`git stash list`). If it can't be saved, the desk is left as it is.
+
 ### Install
 - Installing a release can't break on the `prepare` script any more: it does nothing outside a source checkout (newer npm versions flag it, and it used to run a build that can't work in an installed package).
 - The package no longer ships the hosted demo's build, which the `cubicle` command never uses.
