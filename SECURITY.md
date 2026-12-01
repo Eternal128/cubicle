@@ -24,9 +24,12 @@ Please don't open a public issue. Use GitHub's private reporting instead: **Secu
 - **Allowed commands run on your machine.** Workers may run your tests and `npm install`, which can run package install scripts. Use Cubicle on code and dependencies you trust. Docker sandboxing is on the roadmap.
 - **Secrets with ordinary names.** The filter goes by names and URL shapes. A secret in a variable called, say, `STRIPE` gets through. Keep secrets in clearly named variables, or out of the shell you start Cubicle from.
 - **Prompt injection from the repo.** An agent reads your files; text in them could try to steer it. The allow-list and the review gate limit what it can do, and you review every PR.
-- **Local users with your permissions.** Anyone who can act as your user on this machine can already read `.cubicle/` and run commands as you.
+- **Local users with your permissions.** Anyone who can act as your user on this machine can already read `.cubicle/` and run commands as you. Other users on the machine can't. On Windows, file modes don't apply: `.cubicle/` gets your folder's permissions.
 
 ## Files Cubicle writes
+
+- `.cubicle/` itself is readable only by you (mode 0700), checked and tightened every time Cubicle starts. The terminal says so if it had to tighten anything.
+- `.cubicle/config.json` holds your settings, including any environment variables and MCP server headers you gave agents (API keys, tokens). It's readable only by you (mode 0600).
 
 - `.cubicle/secrets.json` holds each agent's tool secret, so a turn that keeps running after Cubicle closes can still use its tools when Cubicle is back. It's created readable only by you (mode 0600), and `.cubicle/` is kept out of git.
 - `.cubicle/runs/<run>/` holds each turn's output. Its `spec.json` and `mcp.json` (which can include your configured environment variables and the agent's secret) are private files, deleted when the turn has been read to the end. Finished runs are deleted after a day.

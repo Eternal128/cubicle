@@ -66,6 +66,87 @@ describe("GitWorkspace", () => {
     expect(git(repo, "branch", "--list", "feat/keep-me")).toContain("feat/keep-me");
   });
 
+  it("saves uncommitted work, new files included, before clearing a desk", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/half-done");
+    writeFileSync(join(desk.path, "README.md"), "# test\nhalf an edit\n");
+    writeFileSync(join(desk.path, "new-file.ts"), "export const wip = 1;\n");
+
+    const moved = await ws.createDesk("Ada", "feat/next-thing");
+    expect(moved.saved).toContain("Ada left 2 uncommitted files on feat/half-done");
+    expect(moved.saved).toContain("git stash list");
+    expect(git(repo, "stash", "list")).toContain("Cubicle: Ada's uncommitted work on feat/half-done");
+
+    // The work comes back on its branch, both files.
+    git(repo, "switch", "-q", "feat/half-done");
+    git(repo, "stash", "pop", "-q");
+    expect(readFileSync(join(repo, "README.md"), "utf8")).toContain("half an edit");
+    expect(readFileSync(join(repo, "new-file.ts"), "utf8")).toContain("wip");
+  });
+
+  it("keeps commits made on a detached HEAD, and names ignored files it couldn't save", async () => {
+    writeFileSync(join(repo, ".gitignore"), ".env\nnode_modules/\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "ignore");
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/detached");
+    git(desk.path, "checkout", "-q", "--detach");
+    writeFileSync(join(desk.path, "lost.ts"), "export {};\n");
+    git(desk.path, "add", ".");
+    git(desk.path, "-c", "user.email=t@e", "-c", "user.name=T", "commit", "-q", "-m", "On a detached HEAD");
+    const head = git(desk.path, "rev-parse", "HEAD");
+    writeFileSync(join(desk.path, ".env"), "SECRET=1\n");
+    mkdirSync(join(desk.path, "node_modules"));
+    writeFileSync(join(desk.path, "node_modules", "x.js"), "\n");
+    const saved = await ws.removeDesk("Ada");
+    const ref = /refs\/cubicle\/saved\/ada-\d+/.exec(saved ?? "")?.[0];
+    expect(ref).toBeDefined();
+    expect(git(repo, "rev-parse", ref!)).toBe(head);
+    expect(saved).toContain("Not saved, because git ignores them: .env");
+    expect(saved).not.toContain("node_modules");
+  });
+
+  it("leaves a desk that's in the middle of a rebase, and won't move it to another branch", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/rebasing");
+    writeFileSync(join(desk.path, "README.md"), "# from the branch\n");
+    git(desk.path, "-c", "user.email=t@e", "-c", "user.name=T", "commit", "-q", "-am", "Branch change");
+    writeFileSync(join(repo, "README.md"), "# from main\n");
+    git(repo, "commit", "-q", "-am", "Main change");
+    expect(() => git(desk.path, "-c", "user.email=t@e", "-c", "user.name=T", "rebase", "main")).toThrow(); // conflict
+    expect((await ws.createDesk("Ada", "feat/rebasing")).path).toBe(desk.path); // the agent can finish it
+    expect(existsSync(join(desk.path, "README.md"))).toBe(true);
+    await expect(ws.createDesk("Ada", "feat/elsewhere")).rejects.toThrow(/middle of a merge or rebase on feat\/rebasing/);
+  });
+
+  it("still says the work was saved when switching the desk then fails", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/first");
+    writeFileSync(join(desk.path, "README.md"), "# half done\n");
+    // main is checked out in the repo itself, so a desk can't take it.
+    await expect(ws.createDesk("Ada", "main")).rejects.toThrow(/Before that: Ada left 1 uncommitted file on feat\/first/);
+    expect(git(repo, "stash", "list")).toContain("Cubicle: Ada's uncommitted work on feat/first");
+  });
+
+  it("says nothing when a desk being cleared has no uncommitted work", async () => {
+    const ws = await GitWorkspace.open(repo);
+    await ws.createDesk("Ada", "feat/clean");
+    expect(await ws.removeDesk("Ada")).toBeNull();
+    expect((await ws.createDesk("Ada", "feat/other")).saved).toBeUndefined();
+    expect(git(repo, "stash", "list")).toBe("");
+  });
+
+  it("keeps the desk, and the work, when it can't be saved", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/stuck");
+    writeFileSync(join(desk.path, "README.md"), "# test\nunsaved\n");
+    writeFileSync(join(repo, ".git", "refs", "stash.lock"), ""); // another git command holds the stash: saving fails
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/couldn't be saved, so it was left as it is/);
+    expect(readFileSync(join(desk.path, "README.md"), "utf8")).toContain("unsaved");
+    await expect(ws.createDesk("Ada", "feat/elsewhere")).rejects.toThrow(/couldn't be saved/);
+    expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/stuck");
+  });
+
   it("doesn't run the branch's git hooks when it sets up a desk (they could be agent-written)", async () => {
     mkdirSync(join(repo, "hooks"));
     writeFileSync(join(repo, "hooks", "post-checkout"), `#!/bin/sh\necho ran > "${join(repo, "hook-ran")}"\n`, { mode: 0o755 });
@@ -76,7 +157,6 @@ describe("GitWorkspace", () => {
     await ws.createDesk("Ada", "feat/hooked");
     expect(existsSync(join(repo, "hook-ran"))).toBe(false);
   });
-
   it("lists a desk's uncommitted files, new ones included", async () => {
     const ws = await GitWorkspace.open(repo);
     const desk = await ws.createDesk("Margaret", "feat/qa");

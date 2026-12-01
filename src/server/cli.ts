@@ -109,6 +109,7 @@ async function main() {
   console.log(`  Repo:   ${app.workspace.repoName}${demo ? "" : `  (${app.workspace.root})`}`);
   console.log(`  Team:   ${team}`);
   console.log(`  Office: ${app.url}`);
+  if (app.tightened.length > 0) console.log(`\n  Made .cubicle/ private: it holds secrets, and others on this machine could read it.`);
   if (app.withheldEnv.length > 0) {
     const names = app.withheldEnv.length > 6 ? `${app.withheldEnv.slice(0, 6).join(", ")} and ${app.withheldEnv.length - 6} more` : app.withheldEnv.join(", ");
     console.log(`\n  Agents don't get these secret-looking variables from your shell: ${names}.`);

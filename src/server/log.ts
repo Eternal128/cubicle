@@ -9,7 +9,8 @@ let file: string | null = null;
 
 export function setLogFile(path: string | null) {
   file = path;
-  if (path) mkdirSync(dirname(path), { recursive: true });
+  // Private from the start: this is .cubicle/, which also holds secrets (see private.ts).
+  if (path) mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 }
 
 /** Logs an error to stderr and, if set, to the log file (rotated at 1 MB). */
