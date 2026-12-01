@@ -1,14 +1,17 @@
 name: Release
 
 # Push a version tag (git tag v1.0.0 && git push origin v1.0.0) to build,
-# test and publish a GitHub Release with a ready-to-install package:
-#   npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/eternal128-cubicle-1.0.0.tgz
+# test and publish the package:
+#   - to npm, when the NPM_TOKEN secret is set: npx @eternal128/cubicle
+#   - as a GitHub Release with the packed file attached:
+#     npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/eternal128-cubicle-1.0.0.tgz
 on:
   push:
     tags: ["v*.*.*"]
 
 permissions:
   contents: write
+  id-token: write # npm provenance: links the published package to this run
 
 jobs:
   release:
@@ -19,12 +22,29 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: git config --global user.email "ci@example.com" && git config --global user.name "CI"
       - run: npm run typecheck
       - run: npm test
       - name: Check the tag matches package.json
         run: test "v$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME}"
+      - name: Take this version's release notes from the changelog
+        run: |
+          awk -v v="${GITHUB_REF_NAME#v}" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > release-notes.md
+          test -s release-notes.md || { echo "CHANGELOG.md has no '## ${GITHUB_REF_NAME#v}' section"; exit 1; }
+      - name: Leave the build script out of the package
+        # `prepare` builds a clone on `npm install`. The package already has
+        # dist/ built (npm ci ran it above), and newer npm versions warn on
+        # every install of a package with an install-time script.
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            delete pkg.scripts.prepare;
+            pkg.files = pkg.files.filter((f) => f !== "scripts/prepare.mjs");
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
       - run: npm pack
       - name: Smoke-test the packed install
         run: |
@@ -32,7 +52,20 @@ jobs:
           cubicle --version
           cubicle --demo --no-open --port 4810 & sleep 3
           curl -sf http://localhost:4810/api/state > /dev/null
-      - name: Publish the release
+      - name: Check for an npm token
+        id: npm
+        run: echo "token=${{ secrets.NPM_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Publish to npm
+        if: steps.npm.outputs.token == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        # From the folder, not the .tgz: provenance needs package.json. The
+        # contents are the same as the smoke-tested file (no build runs).
+        run: npm publish --access public --provenance
+      - name: Say npm was skipped
+        if: steps.npm.outputs.token != 'true'
+        run: echo "::warning::NPM_TOKEN isn't set, so this version wasn't published to npm. The GitHub Release still has the package."
+      - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" ./eternal128-cubicle-*.tgz --title "Cubicle ${GITHUB_REF_NAME}" --notes-file CHANGELOG.md
+        run: gh release create "${GITHUB_REF_NAME}" ./eternal128-cubicle-*.tgz --title "Cubicle ${GITHUB_REF_NAME}" --notes-file release-notes.md
