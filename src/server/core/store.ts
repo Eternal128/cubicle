@@ -277,13 +277,15 @@ export class Store {
 
   // ---- action items ----
 
-  addActionItem(agentId: string, question: string, options?: Choice[], plan?: { taskIds: string[] }): ActionItem {
+  /** `about` marks what answering does beyond telling the agent: start a plan, or allow a website. */
+  addActionItem(agentId: string, question: string, options?: Choice[], about: Pick<ActionItem, "plan" | "website"> = {}): ActionItem {
     const item: ActionItem = {
       id: newId("ask"),
       agentId,
       question,
       ...(options ? { options: options.map((o) => ({ ...o })) } : {}),
-      ...(plan ? { plan: { taskIds: [...plan.taskIds] } } : {}),
+      ...(about.plan ? { plan: { taskIds: [...about.plan.taskIds] } } : {}),
+      ...(about.website ? { website: { ...about.website } } : {}),
       answer: null,
       at: Date.now(),
     };

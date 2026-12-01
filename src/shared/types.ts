@@ -218,6 +218,8 @@ export interface ActionItem {
   options?: Choice[];
   /** A plan to approve: these tasks wait until the human picks Start. */
   plan?: { taskIds: string[] };
+  /** A website an agent's sandbox blocked: Allow adds it to the sandbox's list. */
+  website?: { domain: string };
   answer: string | null;
   /** The human closed it without answering. */
   dismissed?: boolean;

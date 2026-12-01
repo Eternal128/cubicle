@@ -46,9 +46,18 @@ function envNumber(name: string): number | undefined {
   return process.env[name] && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
+/** Is the sandbox on in this repo's config? (A broken config is reported when Cubicle starts; the check assumes the default.) */
+function sandboxOn(repoDir: string): boolean | undefined {
+  try {
+    return loadConfig(repoDir).sandbox.enabled;
+  } catch {
+    return undefined;
+  }
+}
+
 async function doctor(repoDir: string): Promise<boolean> {
   console.log(`\n  Cubicle ${pkg.version}: checking ${repoDir}`);
-  const { text, ok } = formatChecks(await runChecks(repoDir));
+  const { text, ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
   console.log(text);
   return ok;
 }
@@ -81,7 +90,7 @@ async function main() {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port must be a number from 0 to 65535.`);
 
   if (!demo) {
-    const { ok } = formatChecks(await runChecks(repoDir));
+    const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
     if (!ok) {
       await doctor(repoDir);
       throw new Error("Cubicle can't start until the ✗ items are fixed. Or try `cubicle --demo`.");

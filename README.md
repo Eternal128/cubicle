@@ -354,6 +354,7 @@ They're saved in `.cubicle/config.json` inside your repo, which you can also edi
 | `baseBranch` | your current branch | Where new branches start from |
 | `officeName` | none | A name for the office, shown in the top bar and the tab |
 | `approvePlans` | `true` | Show you each plan and wait for Start before handing out tasks |
+| `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
 | `mcpServers` | none | Extra MCP servers for agents, by name: `{ "command": "npx", "args": [...] }` or `{ "url": "https://..." }`, each with `"for": ["worker"]` (or `"lead"`) |
 | `env` | none | Environment variables for every agent's Claude Code process, like test API keys. Shown masked in the app. |
 
@@ -382,6 +383,7 @@ Cubicle keeps its state in `.cubicle/` and hides it from `git status` without ch
 | Risk | Guard |
 | --- | --- |
 | An agent edits your own checkout | Workers only work in `.cubicle/desks/<name>`. The lead can read the repo but can't edit it. |
+| A command (or a script it starts) reaches past its desk | On by default: every agent's commands run in **Claude Code's sandbox**. They can write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites in Settings (package registries to start). When one needs another site, the agent asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. Nothing to install on a Mac; Linux needs `bubblewrap` and `socat`, Windows needs WSL2. See [ADR 020](docs/decisions/020-sandboxed-commands.md). |
 | An agent runs something dangerous | Each role has a **tool allow-list**. `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied, and chained shell commands need approval, so they're refused. |
 | Another program acting as an agent | Each agent's tool endpoint needs a secret that's new every run, handed to Claude Code in a private file, never on the command line. |
 | Runaway cost | A spending cap per turn and per agent. At the cap the agent stops and raises a question. |

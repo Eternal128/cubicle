@@ -47,8 +47,13 @@ const host = new ToolHost(
   store,
   workspace,
   (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
-  undefined,
-  () => config.approvePlans,
+  {
+    approvePlans: () => config.approvePlans,
+    sandbox: () => config.sandbox,
+    allowWebsite: (domain) => {
+      config = { ...config, sandbox: { ...config.sandbox, allowedDomains: [...new Set([...config.sandbox.allowedDomains, domain])] } };
+    },
+  },
 );
 tools = host;
 store.setStack(DEMO_STACK);
