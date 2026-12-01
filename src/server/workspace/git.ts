@@ -1,9 +1,9 @@
 // The real Workspace: one git worktree per worker under .cubicle/desks/, and
 // the gh CLI for pull requests. Every command runs with an argument list,
 // never through a shell, so task titles can't inject anything.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
@@ -38,6 +38,13 @@ async function exec(cmd: string, args: string[], cwd: string): Promise<string> {
     throw new CommandError(`${cmd} ${args[0] ?? ""}`, stderr);
   }
 }
+
+/**
+ * For git commands Cubicle runs in (or into) a desk. A desk's branch is the
+ * agents' work, hook scripts included (a tracked core.hooksPath like .husky),
+ * and Cubicle's own git runs with your full environment: so no hooks there.
+ */
+const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
 
 export class GitWorkspace implements Workspace {
   readonly name = "git";
@@ -99,21 +106,34 @@ export class GitWorkspace implements Workspace {
 
   async createDesk(workerName: string, branch: string): Promise<Desk> {
     const path = this.deskPath(workerName);
+    let saved: string | null = null;
     if (existsSync(path)) {
       const current = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
       if (current === branch) {
         await this.catchUp(path, branch);
         return { path, branch };
       }
-      await this.removeDesk(workerName);
+      // Mid-merge or mid-rebase (HEAD is detached while rebasing): leave the desk
+      // as it is, so the agent can finish or abort it, rather than wedge on it.
+      if (await this.midOperation(path)) {
+        const on = current === "HEAD" ? await this.rebasing(path) : current;
+        if (on === branch || on === null) return { path, branch };
+        throw new Error(`${workerName}'s desk is in the middle of a merge or rebase on ${on}. Finish or abort it there first.`);
+      }
+      saved = await this.removeDesk(workerName);
     }
     mkdirSync(join(this.root, ".cubicle", "desks"), { recursive: true });
     const args = (await this.branchExists(branch))
       ? ["worktree", "add", path, branch]
       : ["worktree", "add", "-b", branch, path, this.baseBranch];
-    await exec("git", args, this.root);
+    try {
+      await exec("git", [...NO_HOOKS, ...args], this.root);
+    } catch (error) {
+      // Don't lose the news that the old desk's work was saved.
+      throw saved ? new Error(`${(error as Error).message} (Before that: ${saved})`) : error;
+    }
     await this.catchUp(path, branch);
-    return { path, branch };
+    return saved ? { path, branch, saved } : { path, branch };
   }
 
   /**
@@ -123,17 +143,92 @@ export class GitWorkspace implements Workspace {
   private async catchUp(path: string, branch: string) {
     if (!this.hasRemote) return;
     try {
-      await exec("git", ["fetch", "--quiet", "origin", branch], path);
-      await exec("git", ["merge", "--ff-only", "--quiet", `origin/${branch}`], path);
+      await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", branch], path);
+      await exec("git", [...NO_HOOKS, "merge", "--ff-only", "--quiet", `origin/${branch}`], path);
     } catch {
       // Not pushed yet, or diverged: leave the desk as it is.
     }
   }
 
-  async removeDesk(workerName: string): Promise<void> {
+  async removeDesk(workerName: string): Promise<string | null> {
     const path = this.deskPath(workerName);
-    if (existsSync(path)) await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+    let saved: string | null = null;
+    if (existsSync(path)) {
+      // Never throw away work: anything the worker didn't commit is stashed
+      // first. If that fails, the desk stays, and so does the work.
+      saved = await this.saveUncommitted(path, workerName);
+      await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+    }
     await exec("git", ["worktree", "prune"], this.root).catch(() => undefined);
+    return saved;
+  }
+
+  /** The branch a rebase under way is rebasing, if git recorded it. */
+  private async rebasing(path: string): Promise<string | null> {
+    for (const dir of ["rebase-merge", "rebase-apply"]) {
+      const at = await exec("git", ["rev-parse", "--git-path", `${dir}/head-name`], path).catch(() => null);
+      const file = at ? (isAbsolute(at) ? at : join(path, at)) : null;
+      if (file && existsSync(file)) return readFileSync(file, "utf8").trim().replace(/^refs\/heads\//, "");
+    }
+    return null;
+  }
+
+  /** A merge, rebase, cherry-pick or revert is under way in this checkout. */
+  private async midOperation(path: string): Promise<boolean> {
+    for (const marker of ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
+      const at = await exec("git", ["rev-parse", "--git-path", marker], path).catch(() => null);
+      if (at && existsSync(isAbsolute(at) ? at : join(path, at))) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Saves what a desk holds that removing it would lose: uncommitted changes
+   * (new files included) go to a stash, and commits on a detached HEAD get a
+   * ref. Says where they went, or null if there was nothing. Throws, keeping
+   * the desk, if something can't be saved.
+   */
+  private async saveUncommitted(path: string, workerName: string): Promise<string | null> {
+    const status = await exec("git", ["status", "--porcelain", "--untracked-files=all"], path).catch(() => null);
+    if (status === null) return null; // Not a working checkout any more: nothing git can save.
+    const branch = await exec("git", ["symbolic-ref", "-q", "--short", "HEAD"], path).catch(() => null);
+    const notes: string[] = [];
+
+    if (!branch) {
+      // Commits made on a detached HEAD would be unreachable once the desk goes.
+      const ref = `refs/cubicle/saved/${workerName.toLowerCase()}-${Date.now()}`;
+      const head = await exec("git", ["rev-parse", "HEAD"], path).catch(() => null);
+      if (head) {
+        await exec("git", ["update-ref", ref, head], path);
+        notes.push(`Its commits are kept at ${ref}.`);
+      }
+    }
+
+    if (status !== "") {
+      const label = `Cubicle: ${workerName}'s uncommitted work on ${branch ?? "a detached HEAD"}`;
+      const count = async () => (await exec("git", ["stash", "list"], path).catch(() => "")).split("\n").filter(Boolean).length;
+      const before = await count();
+      try {
+        await exec("git", ["stash", "push", "--include-untracked", "--message", label], path);
+      } catch (error) {
+        throw new Error(`${workerName}'s desk has uncommitted changes that couldn't be saved, so it was left as it is (${(error as Error).message}).`);
+      }
+      // git can say "nothing to save" and succeed (changes inside a submodule): then nothing was saved.
+      if ((await count()) <= before) {
+        throw new Error(`${workerName}'s desk has changes git can't stash (inside a submodule?), so it was left as it is.`);
+      }
+      const files = status.split("\n").length;
+      notes.unshift(`${workerName} left ${files === 1 ? "1 uncommitted file" : `${files} uncommitted files`} on ${branch ?? "a detached HEAD"}. Cubicle saved them before clearing the desk: run \`git stash list\` and look for "${label}".`);
+    } else if (notes.length > 0) {
+      notes.unshift(`${workerName}'s desk was on a detached HEAD.`);
+    }
+
+    // git leaves ignored files out of a stash. Say which ones go, beyond build output and dependencies.
+    const ignored = (await exec("git", ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], path).catch(() => ""))
+      .split("\n")
+      .filter((f) => f && !GENERATED.test(f));
+    if (ignored.length > 0 && notes.length > 0) notes.push(`Not saved, because git ignores them: ${ignored.slice(0, 5).join(", ")}${ignored.length > 5 ? "…" : ""}.`);
+    return notes.length > 0 ? notes.join(" ") : null;
   }
 
   async lobbyPath(workerName: string): Promise<string> {
@@ -206,9 +301,9 @@ export class GitWorkspace implements Workspace {
   async mergeBase(workerName: string): Promise<{ conflicts: string[] }> {
     const path = this.deskPath(workerName);
     const base = this.hasRemote ? `origin/${this.baseBranch}` : this.baseBranch;
-    if (this.hasRemote) await exec("git", ["fetch", "--quiet", "origin", this.baseBranch], path);
+    if (this.hasRemote) await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", this.baseBranch], path);
     try {
-      await exec("git", ["merge", "--no-edit", base], path);
+      await exec("git", [...NO_HOOKS, "merge", "--no-edit", base], path);
       return { conflicts: [] };
     } catch (error) {
       const unmerged = await exec("git", ["diff", "--name-only", "--diff-filter=U"], path).catch(() => "");
@@ -241,6 +336,79 @@ export class GitWorkspace implements Workspace {
   async fileExists(path: string): Promise<boolean> {
     const full = this.inside(path.replace(/\/+$/, ""));
     return full !== null && existsSync(full);
+  }
+
+  async branchHead(branch: string): Promise<string> {
+    return exec("git", ["rev-parse", branch], this.root);
+  }
+
+  async changedBetween(from: string, to: string): Promise<FileChange[]> {
+    return parseNameStatus(await exec("git", ["diff", "--name-status", "-M", from, to], this.root));
+  }
+
+  async fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>> {
+    const ids: Record<string, string | null> = {};
+    for (const path of paths) ids[path] = await exec("git", ["rev-parse", "--verify", "--quiet", `${ref}:${path}`], this.root).catch(() => null);
+    return ids;
+  }
+
+  async diffFiles(from: string, to: string, paths: string[]): Promise<string> {
+    const out = await exec("git", ["diff", "--stat", "--patch", from, to, "--", ...paths], this.root).catch(() => "");
+    return out.length > 3000 ? `${out.slice(0, 2999)}…` : out;
+  }
+
+  async branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
+    const out = await exec("git", ["diff", "--stat", "--patch", "-M", "--no-color", `${this.baseBranch}...${branch}`], this.root).catch(() => "");
+    return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
+  }
+
+  async runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }> {
+    const cwd = this.deskPath(workerName);
+    const shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };
+    const group = process.platform !== "win32";
+    return new Promise((resolve) => {
+      let output = "";
+      let settled = false;
+      const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-6000));
+      // Its own process group, so a timeout ends everything the tests started (servers, workers).
+      const child = spawn(shell.cmd, shell.args, { cwd, detached: group, env: { ...process.env, CI: "1", FORCE_COLOR: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      const kill = (signal: NodeJS.Signals) => {
+        try {
+          if (group && child.pid) process.kill(-child.pid, signal);
+          else child.kill(signal);
+        } catch {
+          // Already gone.
+        }
+      };
+      const done = (exitCode: number | null, extra = "") => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        clearTimeout(hard);
+        resolve({ exitCode, output: `${output}${extra}`.trim().split("\n").slice(-40).join("\n") });
+      };
+      child.stdout.on("data", keep);
+      child.stderr.on("data", keep);
+      let hard: ReturnType<typeof setTimeout> | undefined;
+      const timer = setTimeout(() => {
+        output += `\n(Stopped after ${Math.round(timeoutMs / 60_000)} minutes.)`;
+        kill("SIGTERM");
+        hard = setTimeout(() => kill("SIGKILL"), 5_000);
+      }, timeoutMs);
+      child.on("error", (error) => done(null, `\n${error.message}`));
+      child.on("close", (code) => done(code));
+      // A process the tests left running can hold the output open, so "close" may never come.
+      child.on("exit", (code) => {
+        kill("SIGTERM");
+        setTimeout(() => done(code), 1_000);
+      });
+    });
+  }
+
+  async uncommitted(workerName: string): Promise<string[]> {
+    const out = await exec("git", ["status", "--porcelain", "--untracked-files=all"], this.deskPath(workerName));
+    // exec trims, so the first line may have lost its leading space: drop the status column by pattern.
+    return out ? out.split("\n").map((l) => l.replace(/^\s*\S{1,2}\s+/, "")) : [];
   }
 
   async changedFiles(branch: string): Promise<FileChange[]> {
@@ -345,3 +513,7 @@ export function prNumber(url: string): number | null {
   const match = /\/pull\/(\d+)/.exec(url);
   return match ? Number(match[1]) : null;
 }
+
+/** Ignored files nobody minds losing: dependencies and build output, made again on demand. */
+const GENERATED = /^(node_modules|dist|build|out|coverage|\.next|\.nuxt|\.turbo|\.cache|target|__pycache__|\.venv|venv|\.pytest_cache)(\/|$)/;
+
