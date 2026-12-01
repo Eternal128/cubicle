@@ -286,9 +286,9 @@ export class ToolHost {
     try {
       if (builder && builder.branch === task.branch && builder.taskId !== task.id) {
         this.store.updateAgent(builder.id, { branch: null });
-        await this.workspace.removeDesk(builder.name);
+        this.tellSaved(await this.workspace.removeDesk(builder.name)); // work they left uncommitted is saved, and you're told where
       }
-      await this.workspace.createDesk(checker.name, task.branch!);
+      this.tellSaved((await this.workspace.createDesk(checker.name, task.branch!)).saved);
       return true;
     } catch (error) {
       this.store.log(checker.id, "error", `Couldn't set up ${checker.name}'s desk: ${(error as Error).message}`);

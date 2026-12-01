@@ -223,6 +223,9 @@ describe("a demo team", () => {
   });
 
   it("tells you where a worker's uncommitted work went when their desk is cleared", async () => {
+    // With no checkers, a builder keeps their desk until the PR merges. (A checker taking the branch is in qa.test.ts.)
+    await app.close();
+    app = await demoApp({ checkers: [] });
     const { store, tools, orchestrator } = app;
     const ws = app.workspace as MemoryWorkspace;
     orchestrator.start();
@@ -232,7 +235,7 @@ describe("a demo team", () => {
     await orchestrator.whenIdle();
 
     const linus = store.tasks().find((t) => t.assigneeId === "linus")!;
-    ws.uncommitted.set("Linus", 2);
+    ws.dirty.set("Linus", ["src/shipping/rules.ts", "src/checkout/Summary.tsx"]);
     ws.merge(linus.prUrl!);
     await tools.syncPullRequests();
 

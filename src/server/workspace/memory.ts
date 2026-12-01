@@ -62,15 +62,13 @@ export class MemoryWorkspace implements Workspace {
     return desk;
   }
 
-  /** Test helper: workers whose desk has uncommitted changes, and how many files. */
-  readonly uncommitted = new Map<string, number>();
-
   async removeDesk(workerName: string): Promise<string | null> {
     const branch = this.desks.get(workerName)?.branch;
     this.desks.delete(workerName);
-    const files = this.uncommitted.get(workerName);
-    this.uncommitted.delete(workerName);
-    return files && branch ? `${workerName} left ${files} uncommitted files on ${branch}. Cubicle saved them before clearing the desk.` : null;
+    // Uncommitted files (see `dirty`) are saved before the desk is cleared, as the git workspace does.
+    const files = this.dirty.get(workerName)?.length ?? 0;
+    this.dirty.delete(workerName);
+    return files > 0 && branch ? `${workerName} left ${files} uncommitted files on ${branch}. Cubicle saved them before clearing the desk.` : null;
   }
 
   async lobbyPath(workerName: string): Promise<string> {
