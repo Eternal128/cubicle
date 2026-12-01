@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Agents don't get your shell's secrets
+- Agent processes start from your shell's environment minus anything that looks secret: tokens, keys, passwords, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`, and AWS keys when you use Bedrock) are kept.
+- Cubicle says at start which variables it held back. To give agents one, add its name to `passEnv` in `.cubicle/config.json`, or set it in Settings → Environment.
+
+### No lost work
+- When Cubicle clears a worker's desk (the task merged, or the worker moves to another branch), anything they hadn't committed is stashed first, new files included. The chat tells you how to find it (`git stash list`). If it can't be saved, the desk is left as it is.
+
+### Install
+- Installing a release can't break on the `prepare` script any more: it does nothing outside a source checkout (newer npm versions flag it, and it used to run a build that can't work in an installed package).
+- The package no longer ships the hosted demo's build, which the `cubicle` command never uses.
+
 ### Security
 - `.cubicle/` is now private to you (0700), and `config.json` is saved 0600: since Settings can store agents' environment variables and MCP header tokens there, other users on a shared machine could read them. Existing folders are tightened at start, with a one-line notice.
 
