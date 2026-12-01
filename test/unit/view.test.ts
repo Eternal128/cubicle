@@ -21,6 +21,13 @@ describe("zooming and panning the office", () => {
     expect(isFit(FIT)).toBe(true);
   });
 
+  it("moves the office at the zoom it fits at, too", () => {
+    const moved = panBy(FIT, 120, -60, W, H);
+    expect(moved).toEqual({ scale: 1, x: 120, y: -60 });
+    expect(isFit(moved)).toBe(false); // the Fit button puts it back
+    expect(panBy(FIT, 99_999, 99_999, W, H)).toEqual({ scale: 1, x: W / 2, y: H / 2 }); // half of it always stays in sight
+  });
+
   it("won't let the office be dragged out of sight", () => {
     const zoomed = zoomAt(FIT, 2, 500, 200, W, H);
     const far = panBy(zoomed, 99_999, -99_999, W, H);

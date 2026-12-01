@@ -6,6 +6,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { appendOutput, type ConsoleHost, type ConsoleRead, type ConsoleSummary, readSince } from "./core/console-text.js";
 import { newId } from "./core/store.js";
+import { agentEnv } from "./runtime/agent-env.js";
 
 const MAX_RUNNING_PER_AGENT = 3;
 const MAX_RUN_MS = 30 * 60_000;
@@ -28,6 +29,12 @@ interface Run {
 export class Consoles implements ConsoleHost {
   private runs = new Map<string, Run>();
 
+  /**
+   * @param env What commands get: the same as agents (your shell minus its
+   * secrets, plus what you configured), since a desk holds agent-written code.
+   */
+  constructor(private readonly env: () => Record<string, string> = () => agentEnv(process.env).env) {}
+
   start(agentId: string, command: string, cwd: string): ConsoleSummary {
     const running = [...this.runs.values()].filter((r) => r.agentId === agentId && !r.done);
     if (running.length >= MAX_RUNNING_PER_AGENT) throw new Error(`${MAX_RUNNING_PER_AGENT} commands are already running here. Stop one first.`);
@@ -35,7 +42,7 @@ export class Consoles implements ConsoleHost {
     const shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };
     const child = spawn(shell.cmd, shell.args, {
       cwd,
-      env: { ...process.env, FORCE_COLOR: "0", CI: "1" },
+      env: { ...this.env(), FORCE_COLOR: "0", CI: "1" },
       stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32", // its own process group, so Stop ends everything it started
     });

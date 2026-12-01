@@ -2,6 +2,7 @@
 // headless mode, resuming the agent's own session so it remembers earlier
 // turns. The agent reaches Cubicle only through the MCP server we pass in, and
 // can use only the tools on its role's allow-list.
+import { isAuditor } from "../../shared/checkers.js";
 import type { McpServer } from "../../shared/schemas.js";
 import { spawn } from "node:child_process";
 import {
@@ -23,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
+import { agentEnv } from "./agent-env.js";
 
 /** Our MCP server's name inside Claude Code. Tools appear as mcp__cubicle__<tool>. */
 export const MCP_SERVER_NAME = "cubicle";
@@ -80,11 +82,17 @@ export interface ClaudeCodeOptions {
   mcpServers?: Record<string, McpServer>;
   /** Extra environment variables for the claude process. */
   env?: Record<string, string>;
+  /** Shell variables agents get even though they look secret. */
+  passEnv?: string[];
+  /** The shell environment agents start from (tests pass their own). */
+  shellEnv?: Record<string, string | undefined>;
 }
 
 /** The extra servers this role gets. */
 export function serversFor(role: Role, servers: Record<string, McpServer> = {}): [string, McpServer][] {
-  return Object.entries(servers).filter(([, s]) => s.for.includes(role));
+  // QA gets the workers' servers; the reviewer and auditors only read, so they get the lead's.
+  const as = role === "lead" || isAuditor(role) ? "lead" : "worker";
+  return Object.entries(servers).filter(([, s]) => s.for.includes(as));
 }
 
 /** Claude Code's MCP config for one agent: Cubicle's server with the agent's secret, plus any extra servers for its role. */
@@ -105,8 +113,11 @@ export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { 
 export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">, mcpConfigPath: string, options: ClaudeCodeOptions = {}): string[] {
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
-  const allowed = role === "lead" ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
-  const denied = role === "lead" ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
+  // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
+  // The lead, the reviewer and the auditors read: no edits, no shell (and no extra worker tool rules).
+  const readOnly = role === "lead" || isAuditor(role);
+  const allowed = readOnly ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
+  const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
 
   return [
     "-p",
@@ -123,8 +134,10 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
+    // Reviewers and auditors work in a builder's branch: its .claude/settings.json (hooks, permissions) mustn't apply to them.
+    ...(isAuditor(role) ? ["--setting-sources", "user"] : []),
     "--permission-mode",
-    role === "lead" ? "default" : "acceptEdits",
+    readOnly ? "default" : "acceptEdits",
     "--allowedTools",
     ...allowed,
     "--disallowedTools",
@@ -230,7 +243,9 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     };
     writeFileSync(join(dir, "spec.json"), JSON.stringify(spec), { mode: 0o600 });
     // Its own session: Ctrl+C in Cubicle's terminal, or closing it, doesn't reach the turn.
-    const runner = spawn(process.execPath, [...runnerCommand(), dir], { detached: true, stdio: "ignore", cwd: request.cwd });
+    // The runner passes its own environment on to Claude Code: your shell's, minus what looks secret.
+    const { env } = agentEnv(this.options.shellEnv ?? process.env, this.options.passEnv, this.options.env);
+    const runner = spawn(process.execPath, [...runnerCommand(), dir], { detached: true, stdio: "ignore", cwd: request.cwd, env });
     runner.unref();
     yield* this.follow(request.agent.id, dir, request.cwd, request.signal, 0);
   }
