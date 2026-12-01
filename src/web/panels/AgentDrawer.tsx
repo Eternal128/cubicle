@@ -1,6 +1,7 @@
 import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../data/client.js";
+import { DeskConsole } from "./DeskConsole.js";
 import { initials } from "../../shared/names.js";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor, STATUS_LABEL } from "../office/colors.js";
@@ -139,6 +140,9 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         </button>
       </form>
       {sendNote && <p className="small muted">{sendNote}</p>}
+
+      <h3 className="log-title">Console</h3>
+      <DeskConsole agent={agent} />
 
       <h3 className="log-title">Activity</h3>
       <ol className="log" ref={logRef}>

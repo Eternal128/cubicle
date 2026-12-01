@@ -1256,6 +1256,16 @@ code,
 .drawer-send input {
   flex: 1;
   min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.console {
+  margin-bottom: 8px;
 }
 .card-waits {
   margin: 4px 0 0;
@@ -1656,4 +1666,52 @@ kbd {
 .mcp-add {
   display: flex;
   gap: 8px;
+}
+
+/* Desk console */
+.console-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #1d1a24;
+}
+.console-prompt {
+  font-family: var(--mono);
+  color: #8be28b;
+}
+.console-form input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #f4f0ff;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  outline: none;
+}
+.console-out {
+  margin: 6px 0 0;
+  max-height: 200px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 8px;
+  background: #1d1a24;
+  color: #e9e4f5;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.console-out a {
+  color: #8ab4ff;
+}
+.console-ok {
+  color: #8be28b;
+}
+.console-bad {
+  color: #ff8a8a;
 }

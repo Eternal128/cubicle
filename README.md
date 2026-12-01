@@ -170,6 +170,8 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | `send_message` | ✓ | ✓ | Talk to a teammate, or to you |
 | `ask_human` | ✓ | ✓ | Ask you a question and wait |
 
+Each agent's drawer also has a **console**: run a command in that worker's desk (`git status`, `npm test`, `npm run dev`) and watch the output. Dev-server addresses become links.
+
 Every input is checked with [zod](https://zod.dev). When something isn't allowed, the tool answers with a sentence the model can act on, like _"Ada is busy with task_3. Pick a free worker, or wait."_ The agent reads it and corrects itself.
 
 ---

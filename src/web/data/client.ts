@@ -2,6 +2,21 @@
 import type { Settings } from "../../shared/schemas.js";
 import type { SetupCheck } from "../../shared/types.js";
 
+/** A desk-console command, as the server reports it. */
+export interface ConsoleRun {
+  id: string;
+  command: string;
+  cwd: string;
+  done: boolean;
+  exitCode: number | null;
+}
+export interface ConsoleChunk {
+  lines: string[];
+  next: number;
+  done: boolean;
+  exitCode: number | null;
+}
+
 async function post(path: string, body?: unknown): Promise<string | null> {
   try {
     const res = await fetch(path, {
@@ -31,6 +46,22 @@ const server = {
   saveSettings: (settings: Settings) => post("/api/settings", settings),
   setup: () => getJson<SetupCheck[]>("/api/setup"),
   detectStack: () => post("/api/stack/detect"),
+  /** Starts a command in an agent's desk. Returns the run, or an error sentence. */
+  consoleStart: async (agentId: string, command: string): Promise<ConsoleRun | string> => {
+    try {
+      const res = await fetch(`/api/agents/${agentId}/console`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ command }),
+      });
+      const data = (await res.json().catch(() => ({}))) as ConsoleRun & { error?: string };
+      return res.ok ? data : (data.error ?? `Request failed (${res.status})`);
+    } catch {
+      return "Can't reach Cubicle. Is it still running?";
+    }
+  },
+  consoleRead: (id: string, since: number) => getJson<ConsoleChunk>(`/api/console/${id}?since=${since}`),
+  consoleStop: (id: string) => post(`/api/console/${id}/stop`),
   start: () => post("/api/team/start"),
   stop: () => post("/api/team/stop"),
   send: (text: string, to?: string) => post("/api/messages", { text, ...(to ? { to } : {}) }),
@@ -52,6 +83,9 @@ const browser: typeof server = {
   saveSettings: async (settings) => (await engine()).actions.saveSettings(settings),
   setup: async () => (await engine()).actions.setup(),
   detectStack: async () => (await engine()).actions.detectStack(),
+  consoleStart: async (agentId, command) => (await engine()).actions.consoleStart(agentId, command),
+  consoleRead: async (id, since) => (await engine()).actions.consoleRead(id, since),
+  consoleStop: async (id) => (await engine()).actions.consoleStop(id),
   start: async () => (await engine()).actions.start(),
   stop: async () => (await engine()).actions.stop(),
   send: async (text, to) => (await engine()).actions.send(text, to),

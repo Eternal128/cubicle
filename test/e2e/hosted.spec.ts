@@ -90,3 +90,15 @@ test("Settings shows the detected stack, allows its commands, and takes environm
   await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Tools and keys" }).click();
   await expect(page.getByLabel("Environment variables for agents")).toHaveValue("API_KEY=••••••••");
 });
+
+test("each agent has a console that runs commands in their desk", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await expect(page.locator(".pixel-person")).toHaveCount(3);
+  await page.locator("body").press("2"); // 1 is the lead, 2 is Ada
+  const drawer = page.getByRole("dialog", { name: "Ada" });
+  await drawer.getByLabel(/Command to run in/).fill("npm run dev");
+  await drawer.getByRole("button", { name: "Run" }).click();
+  await expect(drawer.locator(".console-out")).toContainText("VITE");
+  await expect(drawer.getByRole("link", { name: "http://localhost:5173/" })).toBeVisible();
+  await expect(drawer.locator(".console-ok")).toHaveText("✓ done");
+});

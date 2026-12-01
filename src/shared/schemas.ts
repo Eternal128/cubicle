@@ -21,6 +21,10 @@ export const answerBody = z.strictObject({
 });
 export type AnswerBody = z.infer<typeof answerBody>;
 
+export const consoleBody = z.strictObject({
+  command: text(2000),
+});
+
 export const markDoneBody = z.strictObject({
   taskId: z.string(),
 });

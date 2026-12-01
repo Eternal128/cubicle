@@ -7,6 +7,10 @@
 - Speech bubbles stay inside the office, keep their size while the text types out, never cover each other, and show at most three at once. The newest speaker moves; anyone already talking keeps their place.
 - On phones the office comes first and the chat opens from a button, with a count of new messages.
 
+### Desk console
+- Each agent's drawer has a console: run a command in that worker's worktree (or the repo, for the lead) and watch the output live. Dev-server addresses become links you can open. Stop ends the command and everything it started. Up to 3 at once per agent, 30 minutes each.
+- In the demo it prints pretend output for `git status`, `git log`, `npm test` and `npm run dev`.
+
 ### Project setup
 - Cubicle detects the project's stack (JavaScript/TypeScript, Python, Go, Rust, Ruby, Java, Kotlin, PHP; frameworks like React, Next.js, Django and FastAPI; the test, typecheck, lint and build commands). Every agent's brief says what it is.
 - Settings → Project shows it and allows the project's commands for workers in one click. "Detect again" re-reads it.

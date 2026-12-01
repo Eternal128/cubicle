@@ -1,6 +1,9 @@
 // The composition root: the only file that picks adapters and wires them
 // together. Demo mode = scripted runtime + in-memory workspace; real mode =
 // Claude Code + git worktrees. Everything else is the same code.
+import { existsSync } from "node:fs";
+import { Consoles } from "./console.js";
+import { type ConsoleHost, DemoConsoles } from "./core/console-text.js";
 import { DEMO_STACK } from "./core/stack.js";
 import { detectRepoStack } from "./stack-detect.js";
 import type { Settings } from "../shared/schemas.js";
@@ -144,7 +147,29 @@ export async function createApp(options: AppOptions): Promise<App> {
   };
   const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root));
 
-  const server = createHttpServer({ store, tools, orchestrator, webRoot: options.webRoot, authorizeMcp, settings, setup, detectStack });
+  // The desk console runs in a worker's worktree when it has one, otherwise the repo.
+  const consoles: ConsoleHost = demo ? new DemoConsoles((id) => store.agent(id)?.branch ?? null) : new Consoles();
+  const consoleCwd = (agentId: string) => {
+    const agent = store.agent(agentId);
+    if (agent?.role === "worker" && workspace instanceof GitWorkspace) {
+      const desk = workspace.deskPath(agent.name);
+      if (existsSync(desk)) return desk;
+    }
+    return workspace.root;
+  };
+
+  const server = createHttpServer({
+    store,
+    tools,
+    orchestrator,
+    webRoot: options.webRoot,
+    authorizeMcp,
+    settings,
+    setup,
+    detectStack,
+    consoles,
+    consoleCwd,
+  });
   await listenOnFreePort(server, options.port);
   const { port } = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;
@@ -164,6 +189,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     workspace,
     async close() {
       clearInterval(sync);
+      consoles.stopAll();
       orchestrator.stop();
       store.saveNow();
       server.closeAllConnections();
