@@ -45,6 +45,7 @@ export function People({
   width,
   selectedId,
   onSelect,
+  clock,
 }: {
   state: TeamState;
   places: Places;
@@ -52,12 +53,14 @@ export function People({
   width: number;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  clock?: number;
 }) {
   const walkers = useRef(new Map<string, Walker>());
   const stateRef = useRef(state);
   const prevState = useRef<TeamState | null>(null);
   const [drawn, setDrawn] = useState<Record<string, Drawn>>({});
-  const now = useNow(400);
+  const realNow = useNow(400);
+  const now = clock ?? realNow;
   const drawnRef = useRef(drawn);
 
   // New state: queue errands for whatever just happened.

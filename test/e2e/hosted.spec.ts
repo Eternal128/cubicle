@@ -125,3 +125,46 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
+
+test("you can replay the session, scrub back to the start, and return to live", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+
+  await page.keyboard.press("r");
+  const bar = page.getByRole("region", { name: "Replay" });
+  await expect(bar).toBeVisible();
+  await expect(page.locator("#chat-input")).toHaveCount(0); // read-only while replaying
+  await expect(page.getByRole("button", { name: /Task board/ })).toBeHidden();
+
+  // Back to the very start: the team is just starting, nothing said yet.
+  await bar.getByRole("button", { name: "Pause" }).click();
+  await bar.getByRole("slider", { name: /Position/ }).fill("0");
+  await expect(page.locator(".msg")).toHaveCount(0);
+  await expect(page.locator(".suggestion").first()).toBeHidden();
+
+  // Scrub to the end: the plan is back.
+  const max = await bar.getByRole("slider", { name: /Position/ }).getAttribute("max");
+  await bar.getByRole("slider", { name: /Position/ }).fill(max!);
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible();
+
+  await bar.getByRole("button", { name: "Back to live" }).click();
+  await expect(bar).toBeHidden();
+  await expect(page.locator("#chat-input")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Task board/ })).toBeVisible();
+});
+
+test("on a phone, every top bar button stays on screen, even with a question waiting", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: /Team chat/ }).click();
+  await page.locator(".suggestion").first().click();
+  await expect(page.getByRole("region", { name: /Needs you/ })).toBeVisible({ timeout: 30_000 });
+  const offscreen = await page.evaluate(() =>
+    [...document.querySelectorAll(".topbar button")]
+      .filter((b) => b.getBoundingClientRect().width > 0 && b.getBoundingClientRect().right > innerWidth + 0.5)
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+  );
+  expect(offscreen).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

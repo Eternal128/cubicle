@@ -17,9 +17,11 @@ interface Props {
   state: TeamState;
   selectedId: string | null;
   onSelect: (agentId: string) => void;
+  /** Replay: the moment being shown, so speech bubbles follow it instead of the real clock. */
+  clock?: number;
 }
 
-export function Office({ state, selectedId, onSelect }: Props) {
+export function Office({ state, selectedId, onSelect, clock }: Props) {
   const lead = state.agents.find((a) => a.role === "lead");
   const workers = state.agents.filter((a) => a.role === "worker");
   const layout = useMemo(() => layoutOffice(workers.length), [workers.length]);
@@ -125,7 +127,7 @@ export function Office({ state, selectedId, onSelect }: Props) {
             <VacantDesk key={`${room.x}-${room.y}`} room={room} index={workers.length + i} />
           ))}
 
-          <People state={state} places={places} width={width} selectedId={selectedId} onSelect={onSelect} />
+          <People state={state} places={places} width={width} selectedId={selectedId} onSelect={onSelect} clock={clock} />
         </g>
       </svg>
       <div className="zoom-controls" role="group" aria-label="Zoom">

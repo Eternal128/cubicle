@@ -1230,13 +1230,20 @@ code,
   .needs-you {
     white-space: nowrap;
   }
+  /* The top bar needs the room, and both say it elsewhere: questions as cards at
+     the top of the office, ready PRs on the Task board button. */
+  .topbar .ready-pill,
+  .topbar .needs-you {
+    display: none;
+  }
 }
 @media (max-width: 420px) {
   .topbar .btn {
     white-space: nowrap;
   }
-  .topbar .spend {
-    display: none;
+  .topbar .spend,
+  .topbar .badge-demo {
+    display: none; /* the demo banner says it's a demo */
   }
 }
 
@@ -1965,4 +1972,95 @@ kbd {
   border-style: solid;
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 40%, transparent);
+}
+
+/* ---- Replay: the player over the office ---- */
+.replay-bar {
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+  font-size: 13px;
+}
+@media (min-width: 1000px) {
+  .chat-open .replay-bar {
+    right: 424px;
+  }
+}
+.replay-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.replay-play svg {
+  fill: currentColor;
+  stroke: none;
+}
+.replay-scrub {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--accent);
+}
+.replay-time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.replay-speeds {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.replay-speed {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.replay-speed[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.replay-error {
+  flex: 1;
+  color: var(--ink-2);
+}
+.replay-bar > .btn {
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .replay-bar {
+    flex-wrap: wrap;
+    border-radius: var(--radius);
+    bottom: 70px; /* above the Team chat button */
+  }
+  .replay-scrub {
+    order: 10;
+    flex-basis: 100%;
+  }
+}
+/* Some of these lay out as flex or grid; hidden must still hide them. */
+.overlay-dock[hidden],
+.suggestions[hidden] {
+  display: none;
 }

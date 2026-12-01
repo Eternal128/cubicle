@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions, readyToMerge } from "./data/reducer.js";
+import { useReplay } from "./data/useReplay.js";
 import { useTeam } from "./data/useTeam.js";
 import { TaskBoard } from "./board/TaskBoard.js";
 import { Office } from "./office/Office.js";
@@ -20,13 +21,19 @@ const welcomed = () => {
 };
 import { AgentDrawer } from "./panels/AgentDrawer.js";
 import { ChatPanel } from "./panels/ChatPanel.js";
+import { ReplayBar } from "./panels/ReplayBar.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
 import { useTheme } from "./ui/theme.js";
 import { Logo, TopBar } from "./ui/TopBar.js";
 
 export function App() {
-  const { state, connection } = useTeam();
-  useSounds(state);
+  const { state: live, connection } = useTeam();
+  useSounds(live);
+  // Replay shows the team as it was; everything else stays live.
+  const replay = useReplay(live);
+  const replayRef = useRef(replay);
+  replayRef.current = replay;
+  const state = replay.state ?? live;
   const [selected, setSelected] = useState<string | null>(null);
   // Open from the start on wide screens; on a phone the office comes first.
   const [chatOpen, setChatOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 760);
@@ -48,20 +55,20 @@ export function App() {
   agentsRef.current = state?.agents.map((a) => a.id) ?? [];
 
   // The tab title counts what's waiting for you, so you notice from another tab.
-  const waiting = state ? openQuestions(state).length + readyToMerge(state).length : 0;
+  const waiting = live ? openQuestions(live).length + readyToMerge(live).length : 0;
   useEffect(() => {
     const base = state ? `${state.officeName || "Cubicle"} · ${state.repoName}` : "Cubicle";
     document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
   }, [waiting, state?.repoName, state?.officeName]);
   const [bannerOpen, setBannerOpen] = useState(true);
-  const unread = useUnread(state, chatOpen);
+  const unread = useUnread(live, chatOpen);
   const chatInput = useRef<HTMLTextAreaElement>(null);
   const [, toggleTheme] = useTheme();
   const [, toggleSound] = useMuted();
 
   // Shortcuts: "/" opens and focuses the chat, "c" shows or hides it, "b" the
   // task board, "a" the activity feed, 1-9 open an agent, "t" theme, "m" mute,
-  // "d" the debug view, "?" the list. Esc closes whatever is open.
+  // "r" replay, "d" the debug view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
@@ -70,6 +77,7 @@ export function App() {
         setSheet(null);
         setHelpOpen(false);
         setSettingsOpen(false);
+        if (replayRef.current.open) replayRef.current.stop();
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "/") {
@@ -79,6 +87,11 @@ export function App() {
       } else if (e.key === "c") setChatOpen((open) => !open);
       else if (e.key === "b") toggleSheet("board");
       else if (e.key === "a") toggleSheet("activity");
+      else if (e.key === "r") (replayRef.current.open ? replayRef.current.stop : replayRef.current.start)();
+      else if (e.key === " " && replayRef.current.state) {
+        e.preventDefault();
+        replayRef.current.togglePlay();
+      }
       else if (e.key === "d") toggleSheet("debug");
       else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
@@ -92,7 +105,7 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleTheme, toggleSound]);
 
-  if (!state) {
+  if (!state || !live) {
     return (
       <div className="loading">
         <Logo />
@@ -101,27 +114,37 @@ export function App() {
     );
   }
 
-  const select = (id: string) => setSelected((current) => (current === id ? null : id));
+  const replaying = replay.open;
+  // An agent's desk acts on the live team, so it doesn't open from a replay.
+  const select = (id: string) => (replaying ? undefined : setSelected((current) => (current === id ? null : id)));
   const questions = openQuestions(state);
   const inReview = state.tasks.filter((t) => t.status === "review").length;
 
   // The office fills the screen; everything else floats over it.
   return (
     <div className="app">
-      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} onOpenSettings={() => setSettingsOpen(true)} />
+      <TopBar
+        state={live}
+        connection={connection}
+        onOpenBoard={() => setSheet("board")}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onReplay={replaying ? replay.stop : replay.start}
+        replaying={replaying}
+      />
       <main className={`stage${chatOpen ? " chat-open" : ""}`}>
         <section className="office-wrap" aria-label="Office">
-          <Office state={state} selectedId={selected} onSelect={select} />
+          <Office state={state} selectedId={replaying ? null : selected} onSelect={select} clock={replay.state ? replay.clock : undefined} />
         </section>
 
-        <ResumedToast resumed={state.resumed ?? null} />
+        {!replaying && <ResumedToast resumed={state.resumed ?? null} />}
 
         <div className="overlay overlay-top">
-          {HOSTED_DEMO && bannerOpen && <DemoBanner onClose={() => setBannerOpen(false)} />}
-          <ActionItems items={questions} agents={state.agents} />
+          {HOSTED_DEMO && bannerOpen && !replaying && <DemoBanner onClose={() => setBannerOpen(false)} />}
+          {!replaying && <ActionItems items={questions} agents={state.agents} />}
         </div>
 
-        <div className="overlay overlay-dock">
+        {replaying && <ReplayBar replay={replay} />}
+        <div className="overlay overlay-dock" hidden={replaying}>
           <Legend />
           <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => toggleSheet("board")}>
             <span aria-hidden="true">▦</span> Task board
@@ -138,7 +161,7 @@ export function App() {
 
         {chatOpen ? (
           <div className="overlay chat-pop" id="chat-pop">
-            <ChatPanel state={state} inputRef={chatInput} onClose={() => setChatOpen(false)} />
+            <ChatPanel state={state} inputRef={chatInput} onClose={() => setChatOpen(false)} readOnly={replaying} />
           </div>
         ) : (
           <button className="chat-fab" aria-controls="chat-pop" aria-expanded="false" onClick={() => setChatOpen(true)}>

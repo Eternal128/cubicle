@@ -22,11 +22,15 @@ export function TopBar({
   connection,
   onOpenBoard,
   onOpenSettings,
+  onReplay,
+  replaying = false,
 }: {
   state: TeamState;
   connection: Connection;
   onOpenBoard?: () => void;
   onOpenSettings?: () => void;
+  onReplay?: () => void;
+  replaying?: boolean;
 }) {
   const [theme, toggleTheme] = useTheme();
   const [muted, toggleSound] = useMuted();
@@ -76,6 +80,21 @@ export function TopBar({
         <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
           {state.running ? "Stop team" : "Start team"}
         </button>
+        {onReplay && (
+          <button
+            className="icon-btn"
+            onClick={onReplay}
+            aria-pressed={replaying}
+            aria-label={replaying ? "Back to live (r)" : "Replay the session (r)"}
+            title={replaying ? "Back to live (r)" : "Replay (r)"}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12a8 8 0 1 0 2.4-5.7" />
+              <path d="M4 4v4h4" />
+              <path d="M10.5 9v6l4.5-3z" />
+            </svg>
+          </button>
+        )}
         <button className="icon-btn" onClick={toggleSound} aria-label={muted ? "Turn sound on" : "Mute sound"} title="Sound (m)" aria-pressed={!muted}>
           {muted ? (
             <svg viewBox="0 0 24 24" aria-hidden="true">
