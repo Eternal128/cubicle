@@ -67,7 +67,9 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
               ? "Lead · plans and assigns"
               : agent.role === "qa"
                 ? "QA tester · writes tests against each spec and runs the suite"
-                : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
+                : agent.role === "reviewer"
+                  ? "Code reviewer · reads each change against its spec, approves or asks for changes"
+                  : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
           </p>
         </div>
         <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">

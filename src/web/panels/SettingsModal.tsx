@@ -93,7 +93,22 @@ export function SettingsModal({
             {tab === "team" && (
               <>
                 <TeamEditor team={form.team} onChange={(team) => update({ team })} />
-                <QaEditor qa={form.qa} onChange={(qa) => update({ qa })} />
+                <CheckerEditor
+                  value={form.qa}
+                  onChange={(qa) => update({ qa })}
+                  hire="Hire a QA tester"
+                  tag="QA"
+                  who="QA tester"
+                  help="Every finished task goes to QA first: they write tests against its spec (edge cases too), and Cubicle runs your test command itself before the task reaches you. Builders can't change QA's tests."
+                />
+                <CheckerEditor
+                  value={form.reviewer}
+                  onChange={(reviewer) => update({ reviewer })}
+                  hire="Hire a code reviewer"
+                  tag="Review"
+                  who="Reviewer"
+                  help="After QA, the reviewer reads each change against its spec (correctness, readability, architecture, security, performance) and approves it or sends it back with what must change. They can read the code but not edit it, and only you merge."
+                />
               </>
             )}
             {tab === "spending" && (
@@ -543,26 +558,37 @@ function EnvEditor({ env, onChange }: { env: Record<string, string>; onChange: (
   );
 }
 
-/** Hiring the QA tester: checks every build against its spec before it reaches you. */
-function QaEditor({ qa, onChange }: { qa: Settings["qa"]; onChange: (qa: Settings["qa"]) => void }) {
+/** Hiring a checker (the QA tester or the reviewer): they see every build before it reaches you. */
+function CheckerEditor({
+  value,
+  onChange,
+  hire,
+  tag,
+  who,
+  help,
+}: {
+  value: Settings["qa"];
+  onChange: (value: Settings["qa"]) => void;
+  hire: string;
+  tag: string;
+  who: string;
+  help: string;
+}) {
   return (
     <div className="qa-editor">
       <label className="field field-check">
-        <input type="checkbox" checked={qa.enabled} onChange={(e) => onChange({ ...qa, enabled: e.target.checked })} />
-        <span>Hire a QA tester</span>
-        <small>
-          Every finished task goes to QA first: they write tests against its spec (edge cases too), and Cubicle runs your test command
-          itself before the task reaches you. Builders can't change QA's tests.
-        </small>
+        <input type="checkbox" checked={value.enabled} onChange={(e) => onChange({ ...value, enabled: e.target.checked })} />
+        <span>{hire}</span>
+        <small>{help}</small>
       </label>
-      {qa.enabled && (
+      {value.enabled && (
         <div className="team-row qa-row">
-          <input value={qa.name} maxLength={16} onChange={(e) => onChange({ ...qa, name: e.target.value })} aria-label="QA tester's name" />
-          <span className="qa-role">QA</span>
+          <input value={value.name} maxLength={16} onChange={(e) => onChange({ ...value, name: e.target.value })} aria-label={`${who}'s name`} />
+          <span className={`qa-role role-${tag.toLowerCase()}`}>{tag}</span>
           <select
-            value={qa.model ?? ""}
-            onChange={(e) => onChange({ ...qa, model: e.target.value || undefined })}
-            aria-label="QA tester's model"
+            value={value.model ?? ""}
+            onChange={(e) => onChange({ ...value, model: e.target.value || undefined })}
+            aria-label={`${who}'s model`}
           >
             {MODELS.map((model) => (
               <option key={model} value={model}>

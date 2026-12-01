@@ -122,6 +122,8 @@ export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number
               <span className="tag-role">Lead</span>
             ) : agent.role === "qa" ? (
               <span className="tag-role tag-skill skill-qa">QA</span>
+            ) : agent.role === "reviewer" ? (
+              <span className="tag-role tag-skill skill-review">Review</span>
             ) : (
               agent.skill && <span className={`tag-role tag-skill skill-${agent.skill}`}>{SKILLS[agent.skill].title}</span>
             )}
