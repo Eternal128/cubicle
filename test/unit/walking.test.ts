@@ -37,6 +37,41 @@ describe("walking routes", () => {
     }
   });
 
+  it.each([2, 6])("walks in and out of the checkers' rooms through their doors, and through no other room (%i builders)", (n) => {
+    const layout = layoutOffice(n, ["qa", "security", "accessibility", "performance", "reviewer"]);
+    const p = places(layout);
+    const rooms = layout.checkRooms;
+    const builders = layout.workers.length;
+    const named: [Spot, number | null][] = [
+      [p.tray, null],
+      [p.whiteboard, null],
+      [p.leadDesk, null],
+      ...p.workerDesks.map((s, i): [Spot, number | null] => [s, i >= builders ? i - builders : null]),
+      ...p.visit.map((s, i): [Spot, number | null] => [s, i >= builders ? i - builders : null]),
+    ];
+    const blocking = [...layout.workers.map((w) => w.room), ...layout.vacant, layout.whiteboard, layout.tray, layout.lounge];
+    for (const [from, fromRoom] of named) {
+      for (const [to, toRoom] of named) {
+        const path = route(from, to, p);
+        const total = length(path);
+        for (let d = 0; d <= total; d += 3) {
+          const pt = pointAt(path, d);
+          for (const r of blocking) {
+            const own = layout.workers.some((w, i) => w.room === r && (p.workerDesks[i] === from || p.workerDesks[i] === to || p.visit[i] === from || p.visit[i] === to));
+            if (!own) expect(within(pt, r), `crosses a builder's desk or a prop at ${pt.x},${pt.y}`).toBe(false);
+          }
+          rooms.forEach(({ room, doorX }, i) => {
+            if (!within(pt, room)) return;
+            // Inside a checker's room only when it's where the walk starts or ends...
+            expect(i === fromRoom || i === toRoom, `walks through the ${rooms[i]!.role} room at ${pt.x},${pt.y}`).toBe(true);
+            // ...and across its top wall only through the doorway.
+            if (pt.y < room.y + 6) expect(Math.abs(pt.x - doorX)).toBeLessThan(18);
+          });
+        }
+      }
+    }
+  });
+
   it("leaves the lead's room through the door", () => {
     const layout = layoutOffice(2);
     const p = places(layout);
@@ -130,6 +165,12 @@ describe("choreography", () => {
       { id: "m2", from: "lead", to: "human", text: "hello", at: 2 },
     ];
     expect(errandsBetween(before, after)).toEqual([]);
+  });
+
+  it("keeps checkers in their own rooms when they're free; only builders take the sofa", () => {
+    const state: TeamState = { ...initialState("acme", 2, true, undefined, { reviewer: { enabled: true, name: "Edsger" } }), running: true };
+    const edsger = state.agents.find((a) => a.role === "reviewer")!;
+    expect(homeFor({ ...edsger, status: "idle" }, state)).toEqual({ kind: "desk" });
   });
 
   it("puts free workers on the sofa and busy ones at their desk", () => {

@@ -8,7 +8,7 @@
 //   review feedback     → the worker goes back to the tray to collect it
 //   message A → B       → A walks over to B's desk
 //   free worker         → takes a break on the sofa until the next task
-import { CHECKERS } from "../../shared/checkers.js";
+import { CHECKERS, isChecker } from "../../shared/checkers.js";
 import type { Agent, TeamState } from "../../shared/types.js";
 import type { Places, Spot } from "./paths.js";
 
@@ -37,7 +37,8 @@ export function deskAgents(agents: Agent[]): Agent[] {
 
 /** Where an agent belongs when it has no errand: its desk, or the sofa when free. */
 export function homeFor(agent: Agent, state: TeamState): Place {
-  if (agent.role === "lead" || !state.running) return { kind: "desk" };
+  // The lead and the checkers stay in their own rooms; free builders take a break on the sofa.
+  if (agent.role === "lead" || isChecker(agent.role) || !state.running) return { kind: "desk" };
   const free = agent.taskId === null && (agent.status === "idle" || agent.status === "off");
   if (!free) return { kind: "desk" };
   const desks = deskAgents(state.agents);

@@ -3,6 +3,8 @@
 // so the layout is unit-tested on its own (no overlaps, everything on the
 // floor) and stays the same in both themes.
 
+import type { CheckerRole } from "../../shared/checkers.js";
+
 export interface Rect {
   x: number;
   y: number;
@@ -19,11 +21,23 @@ export interface Seat {
   seat: { cx: number; cy: number; r: number };
 }
 
+/** A checker's room in the checks wing: walls, a door in the top wall, and a desk. */
+export interface CheckRoom {
+  role: CheckerRole;
+  room: Rect;
+  seat: Seat;
+  /** The doorway's centre in the top wall; the walkway inside runs down from it, beside the desk. */
+  doorX: number;
+}
+
 export interface OfficeLayout {
   width: number;
   height: number;
   lead: Seat;
+  /** The builders' desks on the team floor. */
   workers: Seat[];
+  /** One room per hired checker, in check order, along the bottom of the office. */
+  checkRooms: CheckRoom[];
   /** Empty cubicles that complete the last row, so a small team doesn't leave the floor bare. */
   vacant: Rect[];
   whiteboard: Rect;
@@ -55,9 +69,15 @@ function seatIn(room: Rect, inset: number): Seat {
   return { room, desk, seat: { cx: room.x + room.w / 2, cy, r: 18 } };
 }
 
-export function layoutOffice(workerCount: number): OfficeLayout {
-  // Up to 8 builders plus a QA tester and a reviewer: a third row of desks when needed.
-  const count = Math.max(0, Math.min(12, Math.floor(workerCount)));
+/** The checks wing: a row of rooms as wide as the office, one slot per kind of checker. */
+const WING_SLOTS = 5;
+const ROOM_H = 150;
+/** The walkway inside a room, between the desk and the wall, that leads to the door. */
+const ROOM_WALK = 54;
+
+export function layoutOffice(workerCount: number, checkers: readonly CheckerRole[] = []): OfficeLayout {
+  // Up to 8 builders: a second row of desks when needed.
+  const count = Math.max(0, Math.min(8, Math.floor(workerCount)));
   const rows = Math.max(1, Math.ceil(count / COLS));
   const gridW = OFFICE_WIDTH - PAD - GRID_X;
   const cubeW = (gridW - GAP * (COLS - 1)) / COLS;
@@ -74,13 +94,29 @@ export function layoutOffice(workerCount: number): OfficeLayout {
   const gridBottom = GRID_Y + rows * CUBE_H + (rows - 1) * ROW_GAP;
   const tray = { x: PAD, y: LEAD.y + LEAD.h + WALKWAY, w: 124, h: 84 };
   const lounge = { x: tray.x + tray.w + 14, y: tray.y, w: LEAD.w - tray.w - 14, h: 84 };
-  const height = Math.max(gridBottom + WALKWAY, lounge.y + lounge.h + PAD);
+
+  // The checks wing sits below everything, past an aisle that the corridor reaches.
+  const wingTop = Math.max(gridBottom, lounge.y + lounge.h + 18) + WALKWAY;
+  const slotW = (OFFICE_WIDTH - PAD * 2 - GAP * (WING_SLOTS - 1)) / WING_SLOTS;
+  const checkRooms: CheckRoom[] = checkers.slice(0, WING_SLOTS).map((role, i) => {
+    const room = { x: PAD + i * (slotW + GAP), y: wingTop, w: slotW, h: ROOM_H };
+    const desk = { x: room.x + 12, y: room.y + 14, w: room.w - 12 - ROOM_WALK, h: DESK_H };
+    return {
+      role,
+      room,
+      seat: { room, desk, seat: { cx: desk.x + desk.w / 2, cy: desk.y + 48 + 26, r: 18 } },
+      doorX: room.x + room.w - ROOM_WALK / 2,
+    };
+  });
+  const wingBottom = checkRooms.length > 0 ? wingTop + ROOM_H + 22 : 0;
+  const height = Math.max(gridBottom + WALKWAY, lounge.y + lounge.h + PAD, wingBottom + PAD);
 
   return {
     width: OFFICE_WIDTH,
     height,
     lead: seatIn(LEAD, 18),
     workers,
+    checkRooms,
     vacant,
     whiteboard: { x: GRID_X, y: WALL + 18, w: gridW, h: 76 },
     tray,

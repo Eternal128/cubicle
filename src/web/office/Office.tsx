@@ -7,6 +7,8 @@ import type { Task, TeamState } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
 import { layoutOffice, type OfficeLayout, type Rect, WALL } from "./layout.js";
 import { deskAgents } from "./choreography.js";
+import { CheckRooms } from "./CheckRooms.js";
+import { type CheckerRole, isChecker } from "../../shared/checkers.js";
 import { places as placesFor } from "./paths.js";
 import { People } from "./People.js";
 import { Bookshelf, FloorPlant, RoundTable, Sofa, WaterCooler, Window } from "./pixel/furniture.js";
@@ -22,8 +24,11 @@ interface Props {
 
 export function Office({ state, selectedId, onSelect }: Props) {
   const lead = state.agents.find((a) => a.role === "lead");
-  const workers = deskAgents(state.agents); // builders, then QA
-  const layout = useMemo(() => layoutOffice(workers.length), [workers.length]);
+  const workers = deskAgents(state.agents); // builders, then each checker
+  const builders = workers.filter((a) => a.role === "worker").length;
+  // The rooms change only when someone is hired or let go: key the layout on who, not on the agents array.
+  const roomKey = workers.flatMap((a) => (isChecker(a.role) ? [a.role] : [])).join(",");
+  const layout = useMemo(() => layoutOffice(builders, roomKey ? (roomKey.split(",") as CheckerRole[]) : []), [builders, roomKey]);
   const places = useMemo(() => placesFor(layout), [layout]);
   const { width, height } = layout;
   const [view, setView] = useState<View>(FIT);
@@ -114,16 +119,17 @@ export function Office({ state, selectedId, onSelect }: Props) {
           <Whiteboard box={layout.whiteboard} tasks={state.tasks} />
           <ReviewTable box={layout.tray} tasks={state.tasks} />
           <Lounge box={layout.lounge} />
+          <CheckRooms rooms={layout.checkRooms} />
 
           {lead && <Workstation agent={lead} seat={layout.lead} index={0} selected={selectedId === lead.id} onSelect={onSelect} />}
           {workers.map((agent, i) => {
-            const seat = layout.workers[i];
+            const seat = i < builders ? layout.workers[i] : layout.checkRooms[i - builders]?.seat;
             return seat ? (
               <Workstation key={agent.id} agent={agent} seat={seat} index={i} selected={selectedId === agent.id} onSelect={onSelect} />
             ) : null;
           })}
           {layout.vacant.map((room, i) => (
-            <VacantDesk key={`${room.x}-${room.y}`} room={room} index={workers.length + i} />
+            <VacantDesk key={`${room.x}-${room.y}`} room={room} index={builders + i} />
           ))}
 
           <People state={state} places={places} width={width} selectedId={selectedId} onSelect={onSelect} />

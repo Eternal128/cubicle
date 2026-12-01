@@ -78,6 +78,12 @@
   --px-carpet-line: #9fa7b7;
   --px-carpet-edge: #7d8596;
   --px-office-floor: #c9c0e6;
+  /* The checks wing: a floor colour per room */
+  --px-room-qa: #d2ebe5;
+  --px-room-security: #d5d9e4;
+  --px-room-accessibility: #f1e5c9;
+  --px-room-performance: #f3d8d2;
+  --px-room-reviewer: #e6dfcd;
   --px-rug: #b3a8db;
   --px-rug-dot: #d9d1f2;
   --px-door: #b98a5e;
@@ -190,6 +196,11 @@
   --px-carpet-line: #3c4357;
   --px-carpet-edge: #2a2f3e;
   --px-office-floor: #332e4a;
+  --px-room-qa: #22393a;
+  --px-room-security: #2a2f3e;
+  --px-room-accessibility: #3a3426;
+  --px-room-performance: #3e2b2d;
+  --px-room-reviewer: #36322a;
   --px-rug: #3e3760;
   --px-rug-dot: #5a5285;
   --px-door: #6e5238;

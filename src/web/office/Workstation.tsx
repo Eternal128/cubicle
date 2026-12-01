@@ -2,6 +2,7 @@
 // touch, and an empty chair (the person, drawn in the people layer, covers it
 // when seated). The whole bay is the click target that opens the agent drawer.
 import type { KeyboardEvent, ReactNode } from "react";
+import { checker, isChecker } from "../../shared/checkers.js";
 import type { Agent } from "../../shared/types.js";
 import { STATUS_LABEL } from "./colors.js";
 import type { Rect, Seat } from "./layout.js";
@@ -74,7 +75,8 @@ export function Workstation({ agent, seat, index, selected, onSelect }: Props) {
   const { room } = seat;
   const lead = agent.role === "lead";
   const on = agent.status === "thinking" || agent.status === "working";
-  const label = `${agent.name}, ${lead ? "lead" : "worker"}. ${STATUS_LABEL[agent.status]}${agent.activity ? `: ${agent.activity}` : ""}. Open activity.`;
+  const role = lead ? "lead" : isChecker(agent.role) ? checker(agent.role).title.toLowerCase() : "builder";
+  const label = `${agent.name}, ${role}. ${STATUS_LABEL[agent.status]}${agent.activity ? `: ${agent.activity}` : ""}. Open activity.`;
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();

@@ -16,6 +16,8 @@ export interface Point {
 export interface Spot extends Point {
   /** The aisle this spot opens onto (its y). */
   aisleY: number;
+  /** Inside a checker's room: walk across to the door's x, then out through the top wall. */
+  doorX?: number;
   /** Inside the lead's room: leave through the door. */
   inLeadRoom?: boolean;
 }
@@ -44,8 +46,17 @@ export function places(layout: OfficeLayout): Places {
   const upperAisle = layout.tray.y - WALKWAY / 2;
   const aisleUnder = (s: { room: { y: number; h: number } }) => s.room.y + s.room.h + WALKWAY / 2;
 
-  const workerDesks = layout.workers.map((s) => ({ x: s.seat.cx, y: s.seat.cy, aisleY: aisleUnder(s) }));
-  const visit = layout.workers.map((s) => ({ x: s.seat.cx + 38, y: s.seat.cy + 8, aisleY: aisleUnder(s) }));
+  // Builders, then each checker in their room (the same order as deskAgents()).
+  const wingAisle = (r: { room: { y: number } }) => r.room.y - WALKWAY / 2;
+  const workerDesks = [
+    ...layout.workers.map((s) => ({ x: s.seat.cx, y: s.seat.cy, aisleY: aisleUnder(s) })),
+    ...layout.checkRooms.map((r) => ({ x: r.seat.seat.cx, y: r.seat.seat.cy, aisleY: wingAisle(r), doorX: r.doorX })),
+  ];
+  const visit = [
+    ...layout.workers.map((s) => ({ x: s.seat.cx + 38, y: s.seat.cy + 8, aisleY: aisleUnder(s) })),
+    // A visitor stands in the room's walkway, beside the desk.
+    ...layout.checkRooms.map((r) => ({ x: r.doorX, y: r.seat.seat.cy + 8, aisleY: wingAisle(r), doorX: r.doorX })),
+  ];
 
   const sofaLeft = layout.lounge.x + 4;
   const sofaW = layout.lounge.w - 58;
@@ -65,10 +76,16 @@ export function places(layout: OfficeLayout): Places {
   };
 }
 
+/** The steps from a spot out to its aisle (not including the spot itself). */
+function toAisle(spot: Spot): Point[] {
+  if (spot.doorX !== undefined) return [{ x: spot.doorX, y: spot.y }, { x: spot.doorX, y: spot.aisleY }];
+  return [{ x: spot.x, y: spot.aisleY }];
+}
+
 /** The steps from a spot out to the corridor (not including the spot itself). */
 function exit(spot: Spot, p: Places): Point[] {
   if (spot.inLeadRoom) return [{ x: spot.x, y: p.door.y }, { x: p.door.x, y: p.door.y }, { x: p.corridorX, y: p.door.y }];
-  return [{ x: spot.x, y: spot.aisleY }, { x: p.corridorX, y: spot.aisleY }];
+  return [...toAisle(spot), { x: p.corridorX, y: spot.aisleY }];
 }
 
 /** A walk from `from` to `to` as a list of points, start and end included. */
@@ -80,7 +97,7 @@ export function route(from: Spot, to: Spot, p: Places): Point[] {
     points = [from, { x: to.x, y: from.y }, to];
   } else if (!from.inLeadRoom && !to.inLeadRoom && from.aisleY === to.aisleY) {
     // Same aisle: no need for the corridor.
-    points = [from, { x: from.x, y: from.aisleY }, { x: to.x, y: to.aisleY }, to];
+    points = [from, ...toAisle(from), ...toAisle(to).reverse(), to];
   } else {
     points = [from, ...exit(from, p), ...exit(to, p).reverse(), to];
   }
