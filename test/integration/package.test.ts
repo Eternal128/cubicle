@@ -13,7 +13,9 @@ describe("the published package", () => {
   it("ships the CLI, the server, the runner and the UI, but not the hosted demo or the source", () => {
     const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" });
     // npm 10 runs prepare even with --ignore-scripts and prints the build first: read from the JSON on.
-    const json = out.slice(out.search(/^\[$/m));
+    const start = out.search(/^\[$/m);
+    expect(start, `npm pack printed no JSON:\n${out.slice(0, 500)}`).toBeGreaterThanOrEqual(0);
+    const json = out.slice(start);
     const files = (JSON.parse(json) as { files: { path: string }[] }[])[0]!.files.map((f) => f.path);
     for (const needed of ["package.json", "dist/server/cli.js", "dist/server/runtime/runner.js", "scripts/prepare.mjs"]) {
       expect(files, needed).toContain(needed);
