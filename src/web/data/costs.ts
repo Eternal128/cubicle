@@ -42,9 +42,12 @@ export function costSummary(state: TeamState, now: number): CostSummary {
     .map((t): TaskCost => ({ id: t.id, title: t.title, status: t.status, who: name(t.assigneeId), costUsd: t.costUsd ?? 0, turns: t.turns ?? 0, tookMs: took(t) }))
     .sort((a, b) => b.costUsd - a.costUsd || a.title.localeCompare(b.title));
   const agents = state.agents.map((a) => ({ id: a.id, name: a.name, lead: a.role === "lead", costUsd: a.costUsd, turns: a.turns }));
-  const totalUsd = agents.reduce((sum, a) => sum + a.costUsd, 0);
-  const done = tasks.filter((t) => t.status === "done");
+  const onTeam = new Set(state.agents.map((a) => a.id));
   const onTasks = tasks.reduce((sum, t) => sum + t.costUsd, 0);
+  // Workers removed in Settings take their spend off the team, but their tasks still cost it.
+  const byFormer = state.tasks.filter((t) => t.assigneeId && !onTeam.has(t.assigneeId)).reduce((sum, t) => sum + (t.costUsd ?? 0), 0);
+  const totalUsd = agents.reduce((sum, a) => sum + a.costUsd, 0) + byFormer;
+  const done = tasks.filter((t) => t.status === "done");
   return {
     totalUsd: cents(totalUsd),
     tasks,

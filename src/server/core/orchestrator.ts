@@ -200,6 +200,8 @@ export class Orchestrator {
       this.turns.set(agent.id, controller);
       this.store.updateAgent(agent.id, { status: "working", activity: "Picking up where they left off" });
       this.store.log(agent.id, "system", "Kept working while Cubicle was closed");
+      // Its cost still counts toward the task it was on (the best record left after a restart).
+      if (agent.taskId) this.turnTask.set(agent.id, agent.taskId);
       void this.consume(agent, run.follow(controller.signal), controller).finally(() => this.turnEnded(agent.id));
     }
     if (names.length > 0) {

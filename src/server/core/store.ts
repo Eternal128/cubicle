@@ -194,7 +194,8 @@ export class Store {
     if (patch.status && patch.status !== task.status) {
       transition(task, patch.status); // throws on an illegal move
       // How long tasks take: from first being worked on to done.
-      if (patch.status === "in_progress" && task.startedAt === undefined) task.startedAt = now;
+      // A worker can open the PR without saying "in progress" first: the clock starts on whichever comes first.
+      if (["in_progress", "checks", "review"].includes(patch.status) && task.startedAt === undefined) task.startedAt = now;
       if (patch.status === "done") task.doneAt = now;
     }
     Object.assign(task, patch, { updatedAt: now });

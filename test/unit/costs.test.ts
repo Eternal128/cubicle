@@ -52,4 +52,14 @@ describe("what the work cost", () => {
     expect(took(125 * 60_000)).toBe("2 h 5 min");
     expect(took(120 * 60_000)).toBe("2 h");
   });
+
+  it("keeps a removed worker's task spend in the total, so planning isn't understated", () => {
+    const linus = state.tasks.find((t) => t.assigneeId === "linus")!;
+    const without = { ...state, agents: state.agents.filter((a) => a.id !== "linus") }; // removed in Settings
+    const c = costSummary(without, 160_000);
+    expect(c.totalUsd).toBe(2); // 0.3 + 1.2 on the team, plus Linus's 0.5 still on his task
+    expect(c.otherUsd).toBe(0.35);
+    expect(c.tasks.find((t) => t.id === linus.id)!.who).toBe("linus");
+  });
 });
+
