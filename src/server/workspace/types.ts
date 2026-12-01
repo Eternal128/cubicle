@@ -7,6 +7,8 @@ export interface Desk {
   /** Absolute path the worker runs in. */
   path: string;
   branch: string;
+  /** Set when a different branch's desk was cleared first and it had uncommitted work: where Cubicle saved it. */
+  saved?: string;
 }
 
 export type PullRequestState = "open" | "merged" | "closed";
@@ -59,8 +61,12 @@ export interface Workspace {
 
   /** Creates (or reuses) a worker's worktree on `branch`, starting from the base branch. */
   createDesk(workerName: string, branch: string): Promise<Desk>;
-  /** Removes a worker's worktree. Keeps the branch. */
-  removeDesk(workerName: string): Promise<void>;
+  /**
+   * Removes a worker's worktree. Keeps the branch, and saves any uncommitted
+   * changes first: returns where they went, or null if there were none.
+   * Throws (and keeps the desk) if they can't be saved.
+   */
+  removeDesk(workerName: string): Promise<string | null>;
 
   /**
    * An empty folder a worker runs in when it has no task (e.g. to answer a

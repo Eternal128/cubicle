@@ -283,7 +283,7 @@ export class ToolHost {
     const taken = this.store.tasks().flatMap((t) => (t.branch && t.id !== task.id ? [t.branch] : []));
     const branch = task.branch ?? branchForTask(task.title, taken);
     try {
-      await this.workspace.createDesk(worker.name, branch);
+      this.tellSaved((await this.workspace.createDesk(worker.name, branch)).saved);
     } catch (error) {
       throw new ToolError(`Couldn't set up ${worker.name}'s desk: ${(error as Error).message}`);
     }
@@ -572,7 +572,7 @@ export class ToolHost {
       return false;
     }
     try {
-      await this.workspace.createDesk(worker.name, task.branch);
+      this.tellSaved((await this.workspace.createDesk(worker.name, task.branch)).saved);
       await how.prepare?.(worker);
     } catch (error) {
       this.store.log(worker.id, "error", `Couldn't set up the desk: ${(error as Error).message}`);
@@ -591,7 +591,15 @@ export class ToolHost {
     if (worker.taskId === task.id) this.store.updateAgent(worker.id, { taskId: null });
     if (worker.branch === task.branch) {
       this.store.updateAgent(worker.id, { branch: null });
-      await this.workspace.removeDesk(worker.name).catch(() => undefined);
+      await this.workspace
+        .removeDesk(worker.name)
+        .then((saved) => this.tellSaved(saved))
+        .catch((error: Error) => this.store.log(worker.id, "error", error.message));
     }
+  }
+
+  /** When clearing a desk saved someone's uncommitted work, you're told where it went. */
+  private tellSaved(saved: string | null | undefined) {
+    if (saved) this.store.addMessage("Cubicle", "human", saved);
   }
 }

@@ -66,6 +66,43 @@ describe("GitWorkspace", () => {
     expect(git(repo, "branch", "--list", "feat/keep-me")).toContain("feat/keep-me");
   });
 
+  it("saves uncommitted work, new files included, before clearing a desk", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/half-done");
+    writeFileSync(join(desk.path, "README.md"), "# test\nhalf an edit\n");
+    writeFileSync(join(desk.path, "new-file.ts"), "export const wip = 1;\n");
+
+    const moved = await ws.createDesk("Ada", "feat/next-thing");
+    expect(moved.saved).toContain("Ada left 2 uncommitted files on feat/half-done");
+    expect(moved.saved).toContain("git stash list");
+    expect(git(repo, "stash", "list")).toContain("Cubicle: Ada's uncommitted work on feat/half-done");
+
+    // The work comes back on its branch, both files.
+    git(repo, "switch", "-q", "feat/half-done");
+    git(repo, "stash", "pop", "-q");
+    expect(readFileSync(join(repo, "README.md"), "utf8")).toContain("half an edit");
+    expect(readFileSync(join(repo, "new-file.ts"), "utf8")).toContain("wip");
+  });
+
+  it("says nothing when a desk being cleared has no uncommitted work", async () => {
+    const ws = await GitWorkspace.open(repo);
+    await ws.createDesk("Ada", "feat/clean");
+    expect(await ws.removeDesk("Ada")).toBeNull();
+    expect((await ws.createDesk("Ada", "feat/other")).saved).toBeUndefined();
+    expect(git(repo, "stash", "list")).toBe("");
+  });
+
+  it("keeps the desk, and the work, when it can't be saved", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/stuck");
+    writeFileSync(join(desk.path, "README.md"), "# test\nunsaved\n");
+    writeFileSync(join(repo, ".git", "refs", "stash.lock"), ""); // another git command holds the stash: saving fails
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/couldn't be saved, so it was left as it is/);
+    expect(readFileSync(join(desk.path, "README.md"), "utf8")).toContain("unsaved");
+    await expect(ws.createDesk("Ada", "feat/elsewhere")).rejects.toThrow(/couldn't be saved/);
+    expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/stuck");
+  });
+
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await GitWorkspace.open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();

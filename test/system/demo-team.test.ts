@@ -219,6 +219,25 @@ describe("a demo team", () => {
     expect(store.task(task.id)!.pr).toMatchObject({ conflicts: false, ready: true });
   });
 
+  it("tells you where a worker's uncommitted work went when their desk is cleared", async () => {
+    const { store, tools, orchestrator } = app;
+    const ws = app.workspace as MemoryWorkspace;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+
+    const linus = store.tasks().find((t) => t.assigneeId === "linus")!;
+    ws.uncommitted.set("Linus", 2);
+    ws.merge(linus.prUrl!);
+    await tools.syncPullRequests();
+
+    expect(ws.desks.has("Linus")).toBe(false);
+    const told = store.snapshot().messages.filter((m) => m.from === "Cubicle" && m.to === "human");
+    expect(told.map((m) => m.text)).toEqual([`Linus left 2 uncommitted files on ${linus.branch}. Cubicle saved them before clearing the desk.`]);
+  });
+
   it("won't assign a task before the one it waits for is merged, then says it's unblocked", async () => {
     const { store, tools, orchestrator } = app;
     const ws = app.workspace as MemoryWorkspace;

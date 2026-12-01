@@ -286,6 +286,7 @@ export class Orchestrator {
     if (agent.role === "lead") return this.workspace.root;
     if (agent.branch) {
       const desk = await this.workspace.createDesk(agent.name, agent.branch);
+      if (desk.saved) this.store.addMessage("Cubicle", "human", desk.saved);
       return desk.path;
     }
     return this.workspace.lobbyPath(agent.name);

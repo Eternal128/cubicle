@@ -99,13 +99,14 @@ export class GitWorkspace implements Workspace {
 
   async createDesk(workerName: string, branch: string): Promise<Desk> {
     const path = this.deskPath(workerName);
+    let saved: string | null = null;
     if (existsSync(path)) {
       const current = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
       if (current === branch) {
         await this.catchUp(path, branch);
         return { path, branch };
       }
-      await this.removeDesk(workerName);
+      saved = await this.removeDesk(workerName);
     }
     mkdirSync(join(this.root, ".cubicle", "desks"), { recursive: true });
     const args = (await this.branchExists(branch))
@@ -113,7 +114,7 @@ export class GitWorkspace implements Workspace {
       : ["worktree", "add", "-b", branch, path, this.baseBranch];
     await exec("git", args, this.root);
     await this.catchUp(path, branch);
-    return { path, branch };
+    return saved ? { path, branch, saved } : { path, branch };
   }
 
   /**
@@ -130,10 +131,33 @@ export class GitWorkspace implements Workspace {
     }
   }
 
-  async removeDesk(workerName: string): Promise<void> {
+  async removeDesk(workerName: string): Promise<string | null> {
     const path = this.deskPath(workerName);
-    if (existsSync(path)) await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+    let saved: string | null = null;
+    if (existsSync(path)) {
+      // Never throw away work: anything the worker didn't commit is stashed
+      // first. If that fails, the desk stays, and so does the work.
+      saved = await this.saveUncommitted(path, workerName);
+      await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+    }
     await exec("git", ["worktree", "prune"], this.root).catch(() => undefined);
+    return saved;
+  }
+
+  /** Stashes a desk's uncommitted changes, new files included. Says where they went, or null if there were none. */
+  private async saveUncommitted(path: string, workerName: string): Promise<string | null> {
+    const status = await exec("git", ["status", "--porcelain", "--untracked-files=all"], path).catch(() => null);
+    if (status === null) return null; // Not a working checkout any more: nothing git can save.
+    if (status === "") return null;
+    const branch = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => "a detached HEAD");
+    const label = `Cubicle: ${workerName}'s uncommitted work on ${branch}`;
+    try {
+      await exec("git", ["stash", "push", "--include-untracked", "--message", label], path);
+    } catch (error) {
+      throw new Error(`${workerName}'s desk has uncommitted changes that couldn't be saved, so it was left as it is (${(error as Error).message}).`);
+    }
+    const files = status.split("\n").length;
+    return `${workerName} left ${files === 1 ? "1 uncommitted file" : `${files} uncommitted files`} on ${branch}. Cubicle saved them before clearing the desk: run \`git stash list\` and look for "${label}".`;
   }
 
   async lobbyPath(workerName: string): Promise<string> {
