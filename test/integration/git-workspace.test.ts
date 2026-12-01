@@ -146,6 +146,17 @@ describe("GitWorkspace", () => {
     await expect(ws.createDesk("Ada", "feat/elsewhere")).rejects.toThrow(/couldn't be saved/);
     expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/stuck");
   });
+
+  it("doesn't run the branch's git hooks when it sets up a desk (they could be agent-written)", async () => {
+    mkdirSync(join(repo, "hooks"));
+    writeFileSync(join(repo, "hooks", "post-checkout"), `#!/bin/sh\necho ran > "${join(repo, "hook-ran")}"\n`, { mode: 0o755 });
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "hooks");
+    git(repo, "config", "core.hooksPath", "hooks");
+    const ws = await GitWorkspace.open(repo);
+    await ws.createDesk("Ada", "feat/hooked");
+    expect(existsSync(join(repo, "hook-ran"))).toBe(false);
+  });
   it("lists a desk's uncommitted files, new ones included", async () => {
     const ws = await GitWorkspace.open(repo);
     const desk = await ws.createDesk("Margaret", "feat/qa");
