@@ -39,6 +39,13 @@ async function exec(cmd: string, args: string[], cwd: string): Promise<string> {
   }
 }
 
+/**
+ * For git commands Cubicle runs in (or into) a desk. A desk's branch is the
+ * agents' work, hook scripts included (a tracked core.hooksPath like .husky),
+ * and Cubicle's own git runs with your full environment: so no hooks there.
+ */
+const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
+
 export class GitWorkspace implements Workspace {
   readonly name = "git";
 
@@ -111,7 +118,7 @@ export class GitWorkspace implements Workspace {
     const args = (await this.branchExists(branch))
       ? ["worktree", "add", path, branch]
       : ["worktree", "add", "-b", branch, path, this.baseBranch];
-    await exec("git", args, this.root);
+    await exec("git", [...NO_HOOKS, ...args], this.root);
     await this.catchUp(path, branch);
     return { path, branch };
   }
@@ -123,8 +130,8 @@ export class GitWorkspace implements Workspace {
   private async catchUp(path: string, branch: string) {
     if (!this.hasRemote) return;
     try {
-      await exec("git", ["fetch", "--quiet", "origin", branch], path);
-      await exec("git", ["merge", "--ff-only", "--quiet", `origin/${branch}`], path);
+      await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", branch], path);
+      await exec("git", [...NO_HOOKS, "merge", "--ff-only", "--quiet", `origin/${branch}`], path);
     } catch {
       // Not pushed yet, or diverged: leave the desk as it is.
     }
@@ -206,9 +213,9 @@ export class GitWorkspace implements Workspace {
   async mergeBase(workerName: string): Promise<{ conflicts: string[] }> {
     const path = this.deskPath(workerName);
     const base = this.hasRemote ? `origin/${this.baseBranch}` : this.baseBranch;
-    if (this.hasRemote) await exec("git", ["fetch", "--quiet", "origin", this.baseBranch], path);
+    if (this.hasRemote) await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", this.baseBranch], path);
     try {
-      await exec("git", ["merge", "--no-edit", base], path);
+      await exec("git", [...NO_HOOKS, "merge", "--no-edit", base], path);
       return { conflicts: [] };
     } catch (error) {
       const unmerged = await exec("git", ["diff", "--name-only", "--diff-filter=U"], path).catch(() => "");

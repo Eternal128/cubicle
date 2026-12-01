@@ -236,7 +236,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     writeFileSync(join(dir, "spec.json"), JSON.stringify(spec), { mode: 0o600 });
     // Its own session: Ctrl+C in Cubicle's terminal, or closing it, doesn't reach the turn.
     // The runner passes its own environment on to Claude Code: your shell's, minus what looks secret.
-    const { env } = agentEnv(this.options.shellEnv ?? process.env, this.options.passEnv);
+    const { env } = agentEnv(this.options.shellEnv ?? process.env, this.options.passEnv, this.options.env);
     const runner = spawn(process.execPath, [...runnerCommand(), dir], { detached: true, stdio: "ignore", cwd: request.cwd, env });
     runner.unref();
     yield* this.follow(request.agent.id, dir, request.cwd, request.signal, 0);

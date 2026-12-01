@@ -66,6 +66,17 @@ describe("GitWorkspace", () => {
     expect(git(repo, "branch", "--list", "feat/keep-me")).toContain("feat/keep-me");
   });
 
+  it("doesn't run the branch's git hooks when it sets up a desk (they could be agent-written)", async () => {
+    mkdirSync(join(repo, "hooks"));
+    writeFileSync(join(repo, "hooks", "post-checkout"), `#!/bin/sh\necho ran > "${join(repo, "hook-ran")}"\n`, { mode: 0o755 });
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "hooks");
+    git(repo, "config", "core.hooksPath", "hooks");
+    const ws = await GitWorkspace.open(repo);
+    await ws.createDesk("Ada", "feat/hooked");
+    expect(existsSync(join(repo, "hook-ran"))).toBe(false);
+  });
+
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await GitWorkspace.open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();

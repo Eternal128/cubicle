@@ -167,7 +167,9 @@ export async function createApp(options: AppOptions): Promise<App> {
   const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root));
 
   // The desk console runs in a worker's worktree when it has one, otherwise the repo.
-  const consoles: ConsoleHost = demo ? new DemoConsoles((id) => store.agent(id)?.branch ?? null) : new Consoles();
+  const consoles: ConsoleHost = demo
+    ? new DemoConsoles((id) => store.agent(id)?.branch ?? null)
+    : new Consoles(() => ({ ...agentEnv(process.env, liveConfig.passEnv, liveConfig.env).env, ...liveConfig.env }));
   const consoleCwd = (agentId: string) => {
     const agent = store.agent(agentId);
     if (agent?.role === "worker" && workspace instanceof GitWorkspace) {
@@ -210,7 +212,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     orchestrator,
     workspace,
     resumed,
-    withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv).withheld,
+    withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning,
     async close(closeOptions = {}) {
       clearInterval(sync);
