@@ -26,7 +26,13 @@ export function applyEvent(state: TeamState | null, event: ServerEvent): TeamSta
     case "task":
       return { ...state, tasks: upsert(state.tasks, event.task) };
     case "message":
-      return { ...state, messages: append(state.messages, event.message, 300) };
+      // New messages append; a delivery update (Sent → Seen) replaces the old copy.
+      return {
+        ...state,
+        messages: state.messages.some((m) => m.id === event.message.id)
+          ? upsert(state.messages, event.message)
+          : append(state.messages, event.message, 300),
+      };
     case "action":
       return { ...state, actionItems: upsert(state.actionItems, event.item) };
     case "log":

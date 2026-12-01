@@ -114,6 +114,8 @@ export function App() {
           <Office state={state} selectedId={selected} onSelect={select} />
         </section>
 
+        <ResumedToast resumed={state.resumed ?? null} />
+
         <div className="overlay overlay-top">
           {HOSTED_DEMO && bannerOpen && <DemoBanner onClose={() => setBannerOpen(false)} />}
           <ActionItems items={questions} agents={state.agents} />
@@ -177,6 +179,31 @@ export function App() {
         )}
       </main>
       {selected && <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}
+
+/** After a restart: who kept working while Cubicle was closed. Shows for a while, or until closed. */
+function ResumedToast({ resumed }: { resumed: TeamState["resumed"] }) {
+  const [hidden, setHidden] = useState<number | null>(null);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 2000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!resumed || hidden === resumed.at || Date.now() - resumed.at > 20_000) return null;
+  const names = resumed.names.length <= 1 ? resumed.names[0] : `${resumed.names.slice(0, -1).join(", ")} and ${resumed.names.at(-1)}`;
+  return (
+    <div className="overlay toast" role="status">
+      <span className="toast-icon" aria-hidden="true">
+        ↻
+      </span>
+      <span>
+        <strong>{names}</strong> kept working while Cubicle was closed. Picked back up.
+      </span>
+      <button className="icon-btn" onClick={() => setHidden(resumed.at)} aria-label="Dismiss">
+        ×
+      </button>
     </div>
   );
 }

@@ -82,6 +82,12 @@ export interface Message {
   to: Party;
   text: string;
   at: number;
+  /**
+   * For messages to an agent: "live" went straight into the turn it's in the
+   * middle of, "waiting" sits in its inbox for its next turn, "seen" means it
+   * has picked it up.
+   */
+  delivery?: "live" | "waiting" | "seen";
 }
 
 /** Something an agent needs from the human before it can go on. */
@@ -110,6 +116,8 @@ export interface TeamState {
   officeName?: string | null;
   /** What the project is built with, detected from its manifest files. */
   stack?: ProjectStack | null;
+  /** Agents that kept working while Cubicle was closed, picked back up at this start. */
+  resumed?: { names: string[]; at: number } | null;
   running: boolean;
   demo: boolean;
   agents: Agent[];

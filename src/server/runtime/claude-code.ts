@@ -4,13 +4,25 @@
 // can use only the tools on its role's allow-list.
 import type { McpServer } from "../../shared/schemas.js";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
 import { StreamParser } from "./stream-parser.js";
-import type { AgentEvent, AgentRuntime, RuntimeSettings, TurnRequest } from "./types.js";
+import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
 
 /** Our MCP server's name inside Claude Code. Tools appear as mcp__cubicle__<tool>. */
 export const MCP_SERVER_NAME = "cubicle";
@@ -97,6 +109,11 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
 
   return [
     "-p",
+    // Input stays open for the whole turn, so messages can reach the agent mid-turn;
+    // Claude Code echoes each one back when it picks it up.
+    "--input-format",
+    "stream-json",
+    "--replay-user-messages",
     "--output-format",
     "stream-json",
     "--verbose",
@@ -120,10 +137,58 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
   ];
 }
 
+/** One stream-json input line: a user message. */
+export function inputLine(text: string): string {
+  return `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } })}\n`;
+}
+
+/** A turn Cubicle is following: messages for it go into its run folder. */
+interface LiveRun {
+  dir: string;
+  /** Ids of messages sent into the turn after its prompt, in order: the n-th echo after the prompt is the n-th id. */
+  delivered: string[];
+}
+
+
+const POLL_MS = 100;
+const MAX_TURN_MS = 60 * 60_000;
+const KEEP_RUNS_MS = 24 * 60 * 60_000;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The runner script: built JavaScript next to this file, or the TypeScript source in development and tests. */
+function runnerCommand(): string[] {
+  const js = fileURLToPath(new URL("./runner.js", import.meta.url));
+  if (existsSync(js)) return [js];
+  return ["--experimental-strip-types", "--no-warnings", fileURLToPath(new URL("./runner.ts", import.meta.url))];
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Each turn runs in a detached runner process (runner.ts) that owns Claude
+ * Code, writing its output to the run's folder. Cubicle follows that file. So
+ * when Cubicle closes, the turn keeps going, and when it starts again it picks
+ * the turn back up (reattach) from where it stopped reading.
+ */
 export class ClaudeCodeRuntime implements AgentRuntime {
   readonly name = "claude-code";
+  private live = new Map<string, LiveRun>();
+  private readonly runsDir: string;
+  /** Cubicle is closing and leaving the turns running: stop reading them. */
+  private detached = false;
 
-  constructor(private options: ClaudeCodeOptions = {}) {}
+  constructor(private options: ClaudeCodeOptions & { runsDir?: string } = {}) {
+    this.runsDir = options.runsDir ?? join(tmpdir(), "cubicle-runs");
+    mkdirSync(this.runsDir, { recursive: true, mode: 0o700 });
+    this.prune();
+  }
 
   configure(settings: RuntimeSettings) {
     this.options = {
@@ -135,58 +200,176 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     };
   }
 
+  detach() {
+    this.detached = true;
+  }
+
+  deliver(agentId: string, messageId: string, text: string): boolean {
+    const run = this.live.get(agentId);
+    if (!run || existsSync(join(run.dir, "closed"))) return false;
+    run.delivered.push(messageId);
+    appendFileSync(join(run.dir, "in.jsonl"), `${JSON.stringify({ id: messageId, text })}\n`);
+    return true;
+  }
+
   async *runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
-    const configDir = mkdtempSync(join(tmpdir(), "cubicle-"));
-    const configPath = join(configDir, "mcp.json");
+    const dir = join(this.runsDir, `${Date.now()}-${request.agent.id}-${globalThis.crypto.randomUUID().slice(0, 6)}`);
+    mkdirSync(dir, { mode: 0o700 });
+    // The MCP secret and any configured variables live in private files, never on a command line.
+    const configPath = join(dir, "mcp.json");
     writeFileSync(configPath, mcpConfig(request, this.options.mcpServers), { mode: 0o600 });
-
-    const child = spawn(this.options.command ?? "claude", claudeArgs(request, configPath, this.options), {
+    const spec = {
+      agentId: request.agent.id,
+      command: this.options.command ?? "claude",
+      args: claudeArgs(request, configPath, this.options),
       cwd: request.cwd,
-      stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, ...this.options.env, CLAUDE_CODE_ENTRYPOINT: "cubicle" },
-    });
+      env: this.options.env ?? {},
+      prompt: request.prompt,
+      maxMs: MAX_TURN_MS,
+    };
+    writeFileSync(join(dir, "spec.json"), JSON.stringify(spec), { mode: 0o600 });
+    // Its own session: Ctrl+C in Cubicle's terminal, or closing it, doesn't reach the turn.
+    const runner = spawn(process.execPath, [...runnerCommand(), dir], { detached: true, stdio: "ignore", cwd: request.cwd });
+    runner.unref();
+    yield* this.follow(request.agent.id, dir, request.cwd, request.signal, 0);
+  }
 
-    const onAbort = () => child.kill("SIGTERM");
-    request.signal.addEventListener("abort", onAbort, { once: true });
+  /** Turns that kept running (or finished) while Cubicle was closed, and haven't been read to the end. */
+  reattach(): ReattachedRun[] {
+    const runs: ReattachedRun[] = [];
+    for (const name of readdirSync(this.runsDir).sort()) {
+      const dir = join(this.runsDir, name);
+      if (!existsSync(join(dir, "spec.json")) || existsSync(join(dir, "consumed"))) continue;
+      const spec = JSON.parse(readFileSync(join(dir, "spec.json"), "utf8")) as { agentId: string; cwd: string };
+      const cursor = existsSync(join(dir, "cursor")) ? Number(readFileSync(join(dir, "cursor"), "utf8")) || 0 : 0;
+      runs.push({ agentId: spec.agentId, follow: (signal) => this.follow(spec.agentId, dir, spec.cwd, signal, cursor) });
+    }
+    return runs;
+  }
 
-    let stderr = "";
-    child.stderr.on("data", (chunk: Buffer) => {
-      stderr = (stderr + chunk.toString()).slice(-4000);
-    });
-    const exited = new Promise<number | null>((resolve) => {
-      child.on("close", (code) => resolve(code));
-      child.on("error", (error) => {
-        stderr += error.message;
-        resolve(-1);
-      });
-    });
+  /**
+   * Reads the run's output as it grows and turns it into events, until the
+   * runner has finished and everything is read. Lines before `resumeAt` (bytes)
+   * were already handled before a restart: they're parsed again, to rebuild
+   * the parser's state, but not repeated.
+   */
+  private async *follow(agentId: string, dir: string, cwd: string, signal: AbortSignal, resumeAt: number): AsyncGenerator<AgentEvent> {
+    const run: LiveRun = { dir, delivered: [] };
+    const inbox = join(dir, "in.jsonl");
+    if (existsSync(inbox)) {
+      for (const line of readFileSync(inbox, "utf8").split("\n")) if (line.trim()) run.delivered.push((JSON.parse(line) as { id: string }).id);
+    }
+    this.live.set(agentId, run);
+    // Stopped on purpose: it's over now, even before the runner has finished
+    // exiting, so a quick restart never picks it back up.
+    const onAbort = () => {
+      writeFileSync(join(dir, "consumed"), "");
+      this.stopRun(dir);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
 
-    // The prompt goes in on stdin: the variadic --allowedTools flag would swallow a positional prompt.
-    child.stdin.end(request.prompt);
-
-    const parser = new StreamParser(request.cwd);
-    let finished = false;
+    const parser = new StreamParser(cwd);
+    const out = join(dir, "out.jsonl");
+    let offset = 0;
+    let echoes = 0;
+    let last: Extract<AgentEvent, { type: "done" }> | null = null;
+    let failed: string | null = null;
+    const started = Date.now();
     try {
-      for await (const raw of createInterface({ input: child.stdout })) {
-        for (const event of parser.feed(raw)) {
-          if (event.type === "done") finished = true;
-          yield event;
+      for (;;) {
+        const exited = existsSync(join(dir, "exit.json"));
+        const size = existsSync(out) ? statSync(out).size : 0;
+        if (size > offset) {
+          const fd = openSync(out, "r");
+          const buf = Buffer.alloc(size - offset);
+          readSync(fd, buf, 0, buf.length, offset);
+          closeSync(fd);
+          const text = buf.toString("utf8");
+          const end = text.lastIndexOf("\n");
+          if (end !== -1) {
+            for (const line of text.slice(0, end).split("\n")) {
+              const lineStart = offset;
+              offset += Buffer.byteLength(line) + 1;
+              const replay = lineStart < resumeAt;
+              for (const event of parser.feed(line)) {
+                if (event.type === "input_echo") {
+                  const id = echoes++ === 0 ? undefined : run.delivered[echoes - 2];
+                  if (id && !replay) yield { type: "seen", messageId: id };
+                } else if (event.type === "done") {
+                  last = event; // only the last result ends the turn
+                } else if (event.type === "error") {
+                  failed = event.message;
+                } else if (!replay) {
+                  yield event;
+                }
+              }
+              if (!replay) writeFileSync(join(dir, "cursor"), String(offset));
+            }
+            continue; // read again before deciding the turn is over
+          }
         }
-      }
-      const code = await exited;
-      if (!finished) {
-        if (request.signal.aborted) {
-          yield { type: "error", message: "Stopped" };
-        } else {
-          const hint = /ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${code}`;
-          yield { type: "error", message: hint };
+        if (exited) break;
+        if (this.detached) return; // the turn carries on; the next start reads the rest
+        // A runner killed outright never writes exit.json.
+        const pid = existsSync(join(dir, "runner.pid")) ? Number(readFileSync(join(dir, "runner.pid"), "utf8")) : 0;
+        if (pid && !isAlive(pid)) break;
+        if (!pid && Date.now() - started > 15_000) {
+          failed = "The turn's runner didn't start.";
+          break;
         }
-        yield { type: "done", costUsd: 0, summary: null };
+        await wait(POLL_MS);
       }
+
+      const exit = existsSync(join(dir, "exit.json"))
+        ? (JSON.parse(readFileSync(join(dir, "exit.json"), "utf8")) as { code: number | null; undelivered: string[] })
+        : { code: null, undelivered: [] };
+      for (const id of exit.undelivered) yield { type: "undelivered", messageId: id };
+      if (last && !failed) {
+        yield last;
+      } else {
+        const stderr = existsSync(join(dir, "err.log")) ? readFileSync(join(dir, "err.log"), "utf8") : "";
+        const message = signal.aborted
+          ? "Stopped"
+          : (failed ?? (/ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${exit.code}`));
+        yield { type: "error", message };
+        yield { type: "done", costUsd: last?.costUsd ?? 0, summary: null };
+      }
+      writeFileSync(join(dir, "consumed"), "");
+      rmSync(join(dir, "mcp.json"), { force: true }); // the secret isn't needed once the turn is over
+      rmSync(join(dir, "spec.json"), { force: true }); // nor the configured variables
     } finally {
-      request.signal.removeEventListener("abort", onAbort);
-      if (child.exitCode === null) child.kill("SIGTERM");
-      rmSync(configDir, { recursive: true, force: true });
+      // If Cubicle is closing (the reader stops without aborting), the runner keeps going.
+      signal.removeEventListener("abort", onAbort);
+      if (this.live.get(agentId) === run) this.live.delete(agentId);
+    }
+  }
+
+  /** Stops a turn: the runner and Claude Code share a process group. */
+  private stopRun(dir: string) {
+    const pidFile = join(dir, "runner.pid");
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
+    if (!pid) return;
+    try {
+      process.kill(-pid, "SIGTERM");
+    } catch {
+      try {
+        process.kill(pid, "SIGTERM");
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+
+  /** Deletes finished runs older than a day. */
+  private prune() {
+    for (const name of readdirSync(this.runsDir)) {
+      const dir = join(this.runsDir, name);
+      try {
+        if (existsSync(join(dir, "consumed")) && Date.now() - statSync(dir).mtimeMs > KEEP_RUNS_MS) rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // In use or unreadable: leave it.
+      }
     }
   }
 }

@@ -17,7 +17,13 @@ export type AgentEvent =
   /** The turn finished. */
   | { type: "done"; costUsd: number; summary: string | null }
   /** The turn failed. */
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  /** The agent picked up a message delivered during this turn (see AgentRuntime.deliver). */
+  | { type: "seen"; messageId: string }
+  /** Claude Code echoed back an input message: the parser's raw signal, turned into "seen" by the runtime. */
+  | { type: "input_echo" }
+  /** A message delivered as the turn was ending, too late for it: it should start the next turn instead. */
+  | { type: "undelivered"; messageId: string };
 
 export interface TurnRequest {
   agent: Agent;
@@ -41,8 +47,26 @@ import type { McpServer } from "../../shared/schemas.js";
 export interface AgentRuntime {
   readonly name: string;
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent>;
+  /**
+   * Hands a message to an agent in the middle of a turn, so it sees it after
+   * its current step instead of next turn. Returns false when that isn't
+   * possible (no turn running, or the turn is wrapping up): the caller then
+   * queues it. When the agent picks it up, the turn yields { type: "seen" }.
+   */
+  deliver?(agentId: string, messageId: string, text: string): boolean;
   /** New settings for later turns (the team's default model, workers' extra commands). */
   configure?(settings: RuntimeSettings): void;
+  /** Cubicle is closing and leaving turns running: stop following them (without stopping them). */
+  detach?(): void;
+  /** Turns that kept running while Cubicle was closed (or finished while it was), to follow again. */
+  reattach?(): ReattachedRun[];
+}
+
+/** A turn that kept running while Cubicle was closed, ready to be followed again. */
+export interface ReattachedRun {
+  agentId: string;
+  /** Follows the rest of the turn. Aborting the signal stops it. */
+  follow(signal: AbortSignal): AsyncIterable<AgentEvent>;
 }
 
 /** Settings a runtime applies to later turns. */

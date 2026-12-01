@@ -1,7 +1,7 @@
 // The composition root: the only file that picks adapters and wires them
 // together. Demo mode = scripted runtime + in-memory workspace; real mode =
 // Claude Code + git worktrees. Everything else is the same code.
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Consoles } from "./console.js";
 import { type ConsoleHost, DemoConsoles } from "./core/console-text.js";
 import { DEMO_STACK } from "./core/stack.js";
@@ -15,7 +15,7 @@ import { runChecks } from "./doctor.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { CubicleConfig } from "../shared/schemas.js";
 import { Orchestrator } from "./core/orchestrator.js";
 import { Store } from "./core/store.js";
@@ -58,7 +58,15 @@ export interface App {
   tools: ToolHost;
   orchestrator: Orchestrator;
   workspace: Workspace;
-  close(): Promise<void>;
+  /**
+   * Shuts Cubicle down. With keepAgents, agents in the middle of a turn finish
+   * it on their own (the next start picks them up); otherwise they're stopped.
+   */
+  close(options?: { keepAgents?: boolean }): Promise<void>;
+  /** Who was picked back up at start: agents that kept working while Cubicle was closed. */
+  resumed: string[];
+  /** The current setting: should agents mid-turn keep working when Cubicle closes? */
+  keepAgentsRunning(): boolean;
 }
 
 export { initialState } from "./core/team.js";
@@ -107,6 +115,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const runtime: AgentRuntime = demo
     ? new ScriptedRuntime({ store, tools: () => tools!, workspace: workspace as MemoryWorkspace, stepMs: options.demoStepMs })
     : new ClaudeCodeRuntime({
+        runsDir: join(workspace.root, ".cubicle", "runs"),
         command: options.claudeCommand,
         model: config.model,
         workerAllowedTools: config.workerAllowedTools,
@@ -117,10 +126,16 @@ export async function createApp(options: AppOptions): Promise<App> {
   // A fresh secret per agent per run: only Cubicle's own Claude Code
   // processes can call an agent's tools.
   // Workers added later in Settings get theirs when they first need it.
-  const mcpTokens = new Map<string, string>();
+  // Saved privately (not in demo mode), so an agent still working from before a
+  // restart can still reach its tools once Cubicle is back.
+  const secretsFile = demo ? null : join(workspace.root, ".cubicle", "secrets.json");
+  const mcpTokens = new Map<string, string>(secretsFile ? loadSecrets(secretsFile) : []);
   const tokenFor = (agentId: string): string => {
     let token = mcpTokens.get(agentId);
-    if (!token && store.agent(agentId)) mcpTokens.set(agentId, (token = randomBytes(24).toString("hex")));
+    if (!token && store.agent(agentId)) {
+      mcpTokens.set(agentId, (token = randomBytes(24).toString("hex")));
+      if (secretsFile) saveSecrets(secretsFile, mcpTokens);
+    }
     return token ?? "";
   };
   const authorizeMcp = (agentId: string, header: string | undefined) => {
@@ -136,7 +151,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
   });
-  tools = new ToolHost(store, workspace, (agentId, from, text) => orchestrator.notify(agentId, from, text));
+  tools = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
 
   const settings = {
     get: () => currentSettings(store.agents(), liveConfig),
@@ -175,6 +190,9 @@ export async function createApp(options: AppOptions): Promise<App> {
   baseUrl = `http://127.0.0.1:${port}`;
 
   const syncMs = options.prSyncMs ?? (demo ? 2_000 : 60_000);
+  // Agents that kept working while Cubicle was closed: follow them again.
+  const resumed = orchestrator.reattach();
+
   const sync = setInterval(() => {
     if (store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
   }, syncMs);
@@ -187,13 +205,34 @@ export async function createApp(options: AppOptions): Promise<App> {
     tools,
     orchestrator,
     workspace,
-    async close() {
+    resumed,
+    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning,
+    async close(closeOptions = {}) {
       clearInterval(sync);
       consoles.stopAll();
-      orchestrator.stop();
+      if (closeOptions.keepAgents) {
+        // Leave them to finish their turns; the next start picks them back up.
+        orchestrator.detach();
+        for (const id of orchestrator.busyAgents()) store.updateAgent(id, { activity: "Working while Cubicle is closed" });
+      } else {
+        orchestrator.stop();
+      }
       store.saveNow();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+}
+
+function loadSecrets(file: string): [string, string][] {
+  try {
+    return Object.entries(JSON.parse(readFileSync(file, "utf8")) as Record<string, string>).filter(([, v]) => typeof v === "string");
+  } catch {
+    return [];
+  }
+}
+
+function saveSecrets(file: string, tokens: Map<string, string>) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(Object.fromEntries(tokens)), { mode: 0o600 });
 }

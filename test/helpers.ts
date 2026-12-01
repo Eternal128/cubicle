@@ -4,14 +4,14 @@ import { type App, createApp } from "../src/server/app.js";
 import { configSchema } from "../src/shared/schemas.js";
 
 /** A demo-mode app on a free port, with instant steps. */
-export async function demoApp(overrides: { workers?: number } = {}): Promise<App> {
+export async function demoApp(overrides: { workers?: number; stepMs?: number } = {}): Promise<App> {
   return createApp({
     config: configSchema.parse({ workers: overrides.workers ?? 2 }),
     repoDir: process.cwd(),
     demo: true,
     port: 0,
     webRoot: null,
-    demoStepMs: 0,
+    demoStepMs: overrides.stepMs ?? 0,
     prSyncMs: 60_000,
   });
 }

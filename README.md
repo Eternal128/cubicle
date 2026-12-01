@@ -153,6 +153,8 @@ Every agent has an **inbox**. It sleeps until something arrives: your message, a
 4. The agent changes the world **only through Cubicle's tools** (plus its file tools, inside its own folder).
 5. When the turn ends, the agent goes idle until the next message.
 
+Messages don't have to wait for the turn to end. If you (or a teammate) message an agent mid-turn, Cubicle hands it straight to Claude Code, which picks it up after the current step. Your message shows **Sent**, then **Seen by Ada** the moment Claude Code echoes it back. Message anyone from the chat's **To** menu.
+
 ### The agents' tools
 
 Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint per agent. Each role only sees its own tools.
@@ -343,7 +345,9 @@ They're saved in `.cubicle/config.json` inside your repo, which you can also edi
 
 Cubicle also **detects your stack** from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends: languages, frameworks, and your test, typecheck, lint and build commands. Every agent is told this, and Settings → Project allows those commands for workers in one click.
 
-Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`. Stop it any time with <kbd>Ctrl</kbd>+<kbd>C</kbd>: the next time you start it and click **Start team**, workers pick their tasks back up where they left off.
+Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`.
+
+**Closing Cubicle doesn't stop the work.** Press <kbd>Ctrl</kbd>+<kbd>C</kbd> (or close the terminal) while an agent is mid-turn and it finishes that turn on its own. The terminal tells you who's still working. Start Cubicle again and it picks them back up: it catches up on everything they did, and the office shows "Ada kept working while Cubicle was closed." While Cubicle is closed, agents can still code, test and commit, but they can't open PRs or message anyone. When Cubicle is back, it tells them to finish. To stop everyone instead, click **Stop team** first, or turn this off in Settings → Running.
 
 ### Troubleshooting
 

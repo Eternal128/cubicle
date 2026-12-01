@@ -2,6 +2,7 @@ import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../data/client.js";
 import { DeskConsole } from "./DeskConsole.js";
+import { Delivery, deliveryHint } from "./ChatPanel.js";
 import { initials } from "../../shared/names.js";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor, STATUS_LABEL } from "../office/colors.js";
@@ -19,6 +20,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
   const [controlNote, setControlNote] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sendNote, setSendNote] = useState<string | null>(null);
+  const [sentAt, setSentAt] = useState<number | null>(null);
 
   useEffect(() => closeRef.current?.focus(), [agentId]);
   useEffect(() => {
@@ -43,9 +45,13 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
   const sendDirect = async (e: FormEvent) => {
     e.preventDefault();
     if (!draft.trim()) return;
+    const before = Date.now() - 1000;
     const problem = await api.send(draft.trim(), agent.id);
-    setSendNote(problem ?? `Sent to ${agent.name}.`);
-    if (!problem) setDraft("");
+    setSendNote(problem);
+    if (!problem) {
+      setDraft("");
+      setSentAt(before);
+    }
   };
 
   return (
@@ -71,7 +77,8 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         <div>
           <dt>Status</dt>
           <dd>
-            <span className={`status-dot s-${agent.paused ? "off" : agent.status}`} /> {agent.paused ? "Paused" : STATUS_LABEL[agent.status]}
+            <span className={`status-dot s-${agent.paused ? "off" : agent.status}`} />{" "}
+            {agent.paused ? "Paused" : STATUS_LABEL[agent.status]}
           </dd>
         </div>
         <div>
@@ -111,7 +118,9 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
       {(agent.status === "error" || (agent.status === "idle" && agent.taskId)) && (
         <div className="nudge">
           <p className="small muted">
-            {agent.status === "error" ? `${agent.name}'s last turn failed (see below).` : `${agent.name} has a task but isn't working on it.`}
+            {agent.status === "error"
+              ? `${agent.name}'s last turn failed (see below).`
+              : `${agent.name} has a task but isn't working on it.`}
           </p>
           <button
             className="btn small"
@@ -139,7 +148,17 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
           Send
         </button>
       </form>
-      {sendNote && <p className="small muted">{sendNote}</p>}
+      {sendNote && <p className="error small">{sendNote}</p>}
+      {(() => {
+        const last = sentAt
+          ? [...state.messages].reverse().find((m) => m.from === "human" && m.to === agent.id && m.at >= sentAt)
+          : undefined;
+        return last ? (
+          <Delivery message={last} name={agent.name} />
+        ) : (
+          <p className="small muted drawer-hint">{deliveryHint(agent, state.running)}</p>
+        );
+      })()}
 
       <h3 className="log-title">Console</h3>
       <DeskConsole agent={agent} />

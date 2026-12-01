@@ -33,7 +33,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpUrl: () => "",
   mcpToken: () => "",
 });
-const host = new ToolHost(store, workspace, (agentId, from, text) => orchestrator.notify(agentId, from, text));
+const host = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
 tools = host;
 let config = configSchema.parse({ workers: 2 });
 store.setStack(DEMO_STACK);

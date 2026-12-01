@@ -211,6 +211,12 @@ export class Store {
     return this.state.stack ?? null;
   }
 
+  /** Says, once, who kept working while Cubicle was closed (the office shows a banner). */
+  setResumed(names: string[]) {
+    this.state.resumed = names.length > 0 ? { names, at: Date.now() } : null;
+    this.emit({ type: "snapshot", state: this.snapshot() });
+  }
+
   setOfficeName(name: string | null) {
     this.state.officeName = name;
     this.emit({ type: "snapshot", state: this.snapshot() });
@@ -223,6 +229,18 @@ export class Store {
     this.state.messages.push(message);
     if (this.state.messages.length > MAX_MESSAGES) this.state.messages.splice(0, this.state.messages.length - MAX_MESSAGES);
     this.emit({ type: "message", message });
+    return message;
+  }
+
+  message(id: string): Message | undefined {
+    return this.state.messages.find((m) => m.id === id);
+  }
+
+  updateMessage(id: string, patch: Pick<Message, "delivery">): Message {
+    const message = this.message(id);
+    if (!message) throw new Error(`Unknown message ${id}`);
+    Object.assign(message, patch);
+    this.emit({ type: "message", message: { ...message } });
     return message;
   }
 

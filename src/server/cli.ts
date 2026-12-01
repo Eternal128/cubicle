@@ -109,6 +109,7 @@ async function main() {
   console.log(`  Repo:   ${app.workspace.repoName}${demo ? "" : `  (${app.workspace.root})`}`);
   console.log(`  Team:   ${team}`);
   console.log(`  Office: ${app.url}`);
+  if (app.resumed.length > 0) console.log(`\n  Picked back up: ${listNames(app.resumed)} kept working while Cubicle was closed.`);
   if (unfinished > 0) console.log(`\n  ${unfinished} unfinished task(s) from last time. Click "Start team" to pick them back up.`);
   console.log("\n  Press Ctrl+C to stop.\n");
   if (!values["no-open"]) openBrowser(app.url);
@@ -121,8 +122,17 @@ async function main() {
   const shutdown = async () => {
     if (closing) process.exit(1);
     closing = true;
-    console.log("\n  Stopping the team…");
-    await app.close();
+    const keep = app.keepAgentsRunning();
+    const busy = app.orchestrator.busyAgents().map((id) => app.store.agent(id)?.name ?? id);
+    if (keep && busy.length > 0) {
+      console.log(
+        `\n  ${listNames(busy)} ${busy.length === 1 ? "is" : "are"} still working and will finish on their own.` +
+          `\n  Start Cubicle again to see what they did. (To stop them instead, click Stop team before closing.)`,
+      );
+    } else {
+      console.log("\n  Stopping the team…");
+    }
+    await app.close({ keepAgents: keep });
     process.exit(0);
   };
   process.on("SIGINT", () => void shutdown());
@@ -133,3 +143,8 @@ main().catch((error: unknown) => {
   console.error(`\n  ${(error as Error).message}\n`);
   process.exit(1);
 });
+
+/** "Ada", "Ada and Linus", "Ada, Linus and Grace". */
+function listNames(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}

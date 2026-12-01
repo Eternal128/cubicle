@@ -23,7 +23,7 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
 }
 
 /** Delivers a message to an agent's inbox and wakes it up. */
-export type Notify = (agentId: string, from: string, text: string) => void;
+export type Notify = (agentId: string, from: string, text: string, messageId?: string) => void;
 
 export class ToolHost {
   constructor(
@@ -98,8 +98,8 @@ export class ToolHost {
     const to = this.findAgentByName(input.to);
     if (!to) throw new ToolError(`No one called "${input.to}". Team: ${this.store.agents().map((a) => a.name).join(", ")}, or "human".`);
     if (to.id === from.id) throw new ToolError("That's you.");
-    this.store.addMessage(from.id, to.id, input.text);
-    this.notify(to.id, from.name, input.text);
+    const message = this.store.addMessage(from.id, to.id, input.text);
+    this.notify(to.id, from.name, input.text, message.id);
     return `Sent to ${to.name}.`;
   }
 
@@ -277,8 +277,8 @@ export class ToolHost {
 
   humanMessage(text: string, toId?: string): void {
     const to = toId ? this.agent(toId) : this.store.lead();
-    this.store.addMessage("human", to.id, text);
-    this.notify(to.id, "human", text);
+    const message = this.store.addMessage("human", to.id, text);
+    this.notify(to.id, "human", text, message.id);
   }
 
   /** The human asks a stuck or idle agent to carry on. */
@@ -287,8 +287,8 @@ export class ToolHost {
     const text = agent.taskId
       ? "Please carry on with your task from where you left off. If something is blocking you, say what with ask_human."
       : "Anything you need from me? If not, carry on.";
-    this.store.addMessage("human", agent.id, text);
-    this.notify(agent.id, "human", text);
+    const message = this.store.addMessage("human", agent.id, text);
+    this.notify(agent.id, "human", text, message.id);
   }
 
   answer(itemId: string, answer: string): void {
