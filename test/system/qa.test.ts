@@ -109,6 +109,14 @@ describe("QA", () => {
     expect(app.store.agent("margaret")!.taskId).toBeNull();
   });
 
+  it("tells you where the builder's uncommitted work went when QA takes the branch", async () => {
+    ws.dirty.set("Ada", ["src/theme.ts"]);
+    const task = await builtBy("Ada", "Add theme switch");
+    expect(ws.desks.has("Ada")).toBe(false);
+    const told = app.store.snapshot().messages.filter((m) => m.from === "Cubicle" && m.to === "human").map((m) => m.text);
+    expect(told).toContain(`Ada left 1 uncommitted files on ${task.branch}. Cubicle saved them before clearing the desk.`);
+  });
+
   it("only lets QA change test files", async () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.commit(task.branch!, "Fix it myself", ["src/theme.ts", "src/theme.edge.test.ts"]);
