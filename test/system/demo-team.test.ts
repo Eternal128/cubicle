@@ -318,10 +318,12 @@ describe("a demo team", () => {
       expect(task.costUsd, task.title).toBeGreaterThan(0);
       expect(task.startedAt, task.title).toBeLessThanOrEqual(task.doneAt!);
     }
-    // Every worker dollar lands on a task; only the lead's planning is left over.
-    const workers = store.workers().reduce((sum, w) => sum + w.costUsd, 0);
+    // Every builder's and checker's dollar lands on a task (QA and the audits are part of what a task costs);
+    // only the lead's planning is left over.
+    const team = store.agents().filter((a) => a.role !== "lead").reduce((sum, a) => sum + a.costUsd, 0);
     const onTasks = store.tasks().reduce((sum, t) => sum + (t.costUsd ?? 0), 0);
-    expect(onTasks).toBeCloseTo(workers, 4);
+    expect(onTasks).toBeCloseTo(team, 4);
+    expect(onTasks).toBeGreaterThan(store.workers().reduce((sum, w) => sum + w.costUsd, 0)); // the checks' share is in there
   });
   it("doesn't drop work handed to a busy agent, paced like the hosted demo (a reviewer comments, PRs merge on their own)", async () => {
     const paced = await createApp({
