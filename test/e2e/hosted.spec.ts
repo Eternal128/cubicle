@@ -28,7 +28,7 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
   expect(apiCalls).toEqual([]);
 });
 
-test("the hosted demo plans what you actually ask for, with speech bubbles and a mute button", async ({ page }) => {
+test("the hosted demo plans what you actually ask for, with a caption of who is talking and a mute button", async ({ page }) => {
   await page.goto("/?speed=fast");
   await page.locator("#chat-input").fill("i want to make a website to have ecommerce");
   await page.getByRole("button", { name: "Send" }).click();
@@ -37,7 +37,11 @@ test("the hosted demo plans what you actually ask for, with speech bubbles and a
   await page.keyboard.press("b"); // the task board, by keyboard
   await expect(page.locator(".card-title").filter({ hasText: "Build the product listing page" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".dialog").first()).toBeVisible();
+  // What's said shows as one caption line, never as bubbles over people's heads; the speaker's tag is marked.
+  await expect(page.locator(".caption")).toBeVisible();
+  await expect(page.locator(".caption")).toHaveCount(1);
+  await expect(page.locator(".tag-talking")).toHaveCount(1);
+  await expect(page.locator(".dialog")).toHaveCount(0);
 
   const mute = page.getByRole("button", { name: "Mute sound" });
   await mute.click();

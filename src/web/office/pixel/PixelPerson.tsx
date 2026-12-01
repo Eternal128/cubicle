@@ -109,16 +109,23 @@ function Alert({ x, y, kind }: { x: number; y: number; kind: "?" | "!" }) {
 }
 
 /** The dark name tag above a person: status dot, name, and what they're doing. */
-export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number; y: number; showActivity: boolean }) {
+export function NameTag({ agent, x, y, showActivity, talking = false }: { agent: Agent; x: number; y: number; showActivity: boolean; talking?: boolean }) {
   const activity = showActivity ? (agent.activity ?? null) : null;
   const height = activity || agent.paused ? 40 : 24;
   return (
     <foreignObject x={x - 95} y={y - TOP - height - 4} width={190} height={height} className="tag-fo">
       <div className="tag-wrap">
-        <div className={`tag tag-${agent.status}`}>
+        <div className={`tag tag-${agent.status}${talking ? " tag-talking" : ""}`}>
           <span className="tag-name">
             <span className={`status-dot s-${agent.status}`} />
             {agent.name}
+            {talking && (
+              <span className="talking" aria-hidden="true" title="Talking: see the caption">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
             {agent.role === "lead" ? (
               <span className="tag-role">Lead</span>
             ) : isChecker(agent.role) ? (
