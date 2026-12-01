@@ -163,14 +163,13 @@ export function People({
   const loungers = order.filter((a) => drawn[a.id]!.lounge).sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x);
   const shared = loungers.length >= 2 ? new Set(loungers.map((a) => a.id)) : new Set<string>();
   const sofaAt = shared.size > 0 ? { x: (drawn[loungers[0]!.id]!.x + drawn[loungers.at(-1)!.id]!.x) / 2, y: Math.min(...loungers.map((a) => drawn[a.id]!.y)) } : null;
-  const lift = new Map<string, number>();
   const lines = currentLines(state, now);
   // Above the name tag: the head top is 26 units up, the tag about 28 more.
   const bubbles = layoutBubbles(
     order.flatMap((agent) => {
       const line = lines.get(agent.id);
       const d = drawn[agent.id]!;
-      return line ? [{ id: agent.id, x: d.x, bottom: d.y - (lift.get(agent.id) ?? 0) - 58, text: line.text, at: line.at }] : [];
+      return line ? [{ id: agent.id, x: d.x, bottom: d.y - 58, text: line.text, at: line.at }] : [];
     }),
     width,
   );
@@ -197,7 +196,7 @@ export function People({
             <NameTag
               agent={agent}
               x={d.x}
-              y={d.y - (lift.get(agent.id) ?? 0)}
+              y={d.y}
               showActivity={d.pose === "seated" && agent.status !== "off" && !lines.has(agent.id)}
             />
           </g>

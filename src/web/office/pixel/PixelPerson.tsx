@@ -125,11 +125,11 @@ export function LoungeTag({ agents, x, y, onSelect }: { agents: Agent[]; x: numb
       <div className="tag-wrap">
         <div className="tag tag-lounge">
           {shown.map((a, i) => (
-            <span key={a.id} className="tag-name lounge-name" onClick={() => onSelect(a.id)}>
+            <button key={a.id} type="button" className="tag-name lounge-name" onClick={() => onSelect(a.id)} aria-label={`Open ${a.name}'s desk`}>
               {i > 0 && <span className="lounge-sep" aria-hidden="true">·</span>}
               <span className={`status-dot s-${a.status}`} />
               {a.name}
-            </span>
+            </button>
           ))}
           {rest.length > 0 && (
             <span className="tag-name lounge-more" title={rest.map((a) => a.name).join(", ")}>
