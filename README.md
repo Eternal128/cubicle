@@ -105,7 +105,7 @@ npm install        # also builds the app
 npm run demo
 ```
 
-Your browser opens the office. Click the suggested request in the chat, then watch Dr. Deadline plan the work, Ada and Linus build it, and Linus stop to ask you a question.
+Your browser opens the office. Click the suggested request in the chat, then watch Dr. Deadline plan the work, Ada and Linus build it, and Linus stop to ask you a question. Afterwards, press <kbd>r</kbd> (or the replay button in the top bar) to watch the whole session again, at up to 64× speed.
 
 ---
 
@@ -422,7 +422,6 @@ Every one of these ran with real Claude Code agents against a real, private GitH
 
 ## What's next
 
-- [ ] **Session replay**: scrub a timeline and watch a finished session play back in the office, from `events.jsonl`.
 - [ ] **Hosted demo**: the scripted team running entirely in the browser, with a link right here.
 - [ ] **Docker sandboxes**: an optional runtime that runs each agent in its own container.
 - [ ] **Reviewer agent**: an optional third role that reviews each PR before it reaches you.

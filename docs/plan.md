@@ -234,6 +234,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 010 | **Messages reach agents mid-turn** | Claude Code's input stays open; it echoes each message when it picks it up, so the UI shows Seen. Keeps the structured events a raw terminal would lose. |
 | 011 | **Turns outlive Cubicle** | A detached runner owns each turn and writes to `.cubicle/runs/`; Cubicle reads on from its cursor after a restart. No tmux. |
 | 012 | **Checked handoffs** | Spec and build reports with fixed shapes; Cubicle verifies files, rules, criteria, risk and tests itself. One task path; checks per risk tier. |
+| 015 | **Session replay** | `events.jsonl` (or memory, in demos) served at `/api/history`; the browser rebuilds each moment with the live reducer, on a timeline with quiet stretches squeezed to 5 s. Read-only. |
 
 ---
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Session replay (bet)
+- Press <kbd>r</kbd> or the replay button in the top bar to watch the session again in the office: people walk, type and talk as they did, the board fills and the chat grows. Play, pause (<kbd>Space</kbd>), 1× to 64×, and a scrubber. Quiet stretches play as 5 seconds, so a night's work plays in minutes.
+- Built from `.cubicle/events.jsonl` (served at `/api/history`) or, in the demos, from memory. Read-only: back to live is one click.
+- On phones, the top bar keeps every button on screen: the "question" and "ready to merge" pills (said elsewhere) and the Demo badge make way.
+
 ### Specs and checked handoffs
 - Every task gets a spec from the lead: a goal, acceptance criteria (what "done" means, one testable line each), edge cases and a risk tier. Cubicle checks it before the task can be assigned: high risk needs reasons, listed files must exist, and quoted rules must really be in `AGENTS.md` or `CLAUDE.md`.
 - **The risk floor:** anything that looks risky (sign-in, payments, data and schema, infrastructure, security, a public API) is raised to high risk, from the task's words and again from the files its PR touches, with the reason shown.
