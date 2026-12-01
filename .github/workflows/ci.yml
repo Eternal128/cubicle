@@ -28,8 +28,9 @@ jobs:
       - run: npm ci
       - run: git config --global user.email "ci@example.com" && git config --global user.name "CI"
       - run: npm run typecheck
-      - run: npm test
+      # Build first: the package test checks what `npm pack` would ship from dist/.
       - run: npm run build
+      - run: npm test
 
   e2e:
     name: Browser test (demo)
