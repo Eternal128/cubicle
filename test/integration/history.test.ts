@@ -46,6 +46,15 @@ describe("history in memory (the demo)", () => {
     expect(events.map((e) => (e.type === "message" ? e.message.text : e.type))).toEqual(["b", "c", "d"]);
     expect(events.map((e) => e.at)).toEqual([101, 102, 103]);
   });
+
+  it("keeps each event as it was, even when the store updates the object later", () => {
+    const store = Store.load(initialState("shop", 1, true), null);
+    const history = recordHistory(store);
+    const sent = store.addMessage("human", "lead", "Hi");
+    store.updateMessage(sent.id, { delivery: "seen" });
+    const first = history().find((e) => e.type === "message")!;
+    expect(first.type === "message" && first.message.delivery).toBeFalsy();
+  });
 });
 
 describe("GET /api/history", () => {

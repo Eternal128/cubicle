@@ -39,6 +39,8 @@ export function useReplay(live: TeamState | null): ReplayControl {
   const liveRef = useRef(live);
   liveRef.current = live;
   const cursor = useMemo(() => (line ? new ReplayCursor(line) : null), [line]);
+  // Bumped by stop(): a history that arrives after you've closed replay is dropped.
+  const request = useRef(0);
 
   useEffect(() => {
     if (!playing || !line) return;
@@ -55,10 +57,12 @@ export function useReplay(live: TeamState | null): ReplayControl {
   const start = async () => {
     const now = liveRef.current;
     if (!now || loading) return;
+    const mine = ++request.current;
     setOpen(true);
     setLoading(true);
     setError(null);
     const events = await api.history();
+    if (mine !== request.current) return; // closed (or restarted) while loading
     setLoading(false);
     if (!events) return setError("Couldn't load the history. Is Cubicle still running?");
     if (events.length === 0) return setError("Nothing to replay yet. Give the team some work, then come back.");
@@ -71,7 +75,7 @@ export function useReplay(live: TeamState | null): ReplayControl {
     open,
     loading,
     error,
-    state: cursor ? cursor.at(ms) : null,
+    state: open && cursor ? cursor.at(ms) : null,
     clock: line ? clockAt(line, ms) : 0,
     ms,
     length: line?.length ?? 0,
@@ -79,6 +83,8 @@ export function useReplay(live: TeamState | null): ReplayControl {
     speed,
     start: () => void start(),
     stop: () => {
+      request.current++;
+      setLoading(false);
       setOpen(false);
       setLine(null);
       setPlaying(false);

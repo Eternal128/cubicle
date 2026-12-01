@@ -5,7 +5,7 @@ import { SPEEDS, type ReplayControl } from "../data/useReplay.js";
 /** "05:30:12": replays move second by second. */
 const clockText = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
-export function ReplayBar({ replay }: { replay: ReplayControl }) {
+export function ReplayBar({ replay, waiting = 0 }: { replay: ReplayControl; waiting?: number }) {
   const { loading, error, playing, ms, length, speed } = replay;
   return (
     <div className="overlay replay-bar" role="region" aria-label="Replay">
@@ -47,6 +47,11 @@ export function ReplayBar({ replay }: { replay: ReplayControl }) {
             ))}
           </span>
         </>
+      )}
+      {waiting > 0 && (
+        <span className="replay-live" role="status">
+          {waiting} waiting for you now
+        </span>
       )}
       <button className="btn small primary" onClick={replay.stop}>
         Back to live

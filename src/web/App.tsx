@@ -95,7 +95,7 @@ export function App() {
       else if (e.key === "d") toggleSheet("debug");
       else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
-      else if (/^[1-9]$/.test(e.key)) {
+      else if (/^[1-9]$/.test(e.key) && !replayRef.current.open) {
         const id = agentsRef.current[Number(e.key) - 1];
         if (id) setSelected((current) => (current === id ? null : id));
       } else if (e.key === "t") toggleTheme();
@@ -143,7 +143,7 @@ export function App() {
           {!replaying && <ActionItems items={questions} agents={state.agents} />}
         </div>
 
-        {replaying && <ReplayBar replay={replay} />}
+        {replaying && <ReplayBar replay={replay} waiting={openQuestions(live).length + readyToMerge(live).length} />}
         <div className="overlay overlay-dock" hidden={replaying}>
           <Legend />
           <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => toggleSheet("board")}>
@@ -176,7 +176,7 @@ export function App() {
 
         {boardOpen && (
           <div className="overlay board-sheet" id="board-sheet">
-            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={select} onClose={() => setSheet(null)} />
+            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={select} onClose={() => setSheet(null)} readOnly={replaying} />
           </div>
         )}
         {sheet === "activity" && (
@@ -201,7 +201,8 @@ export function App() {
           />
         )}
       </main>
-      {selected && <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />}
+      {/* An agent's desk acts on the live team: not from a replay. */}
+      {selected && !replaying && <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/core/team.js";
 import type { HistoryEvent, Task } from "../../src/shared/types.js";
-import { clockAt, duration, MAX_GAP_MS, ReplayCursor, startingState, timeline } from "../../src/web/data/replay.js";
+import { CHECKPOINT_EVERY, clockAt, duration, MAX_GAP_MS, ReplayCursor, startingState, timeline } from "../../src/web/data/replay.js";
 
 const T0 = 1_700_000_000_000;
 const task = (status: Task["status"]): Task => ({ id: "t1", title: "Add search", description: "", status, assigneeId: "ada", branch: "feat/search", prUrl: null, note: null, createdAt: T0, updatedAt: T0 });
@@ -66,4 +66,18 @@ describe("replay", () => {
     expect(duration(65_000)).toBe("1:05");
     expect(duration(3_729_000)).toBe("1:02:09");
   });
+
+  it("seeks back from a saved state and lands on exactly the same team", () => {
+    const many: HistoryEvent[] = Array.from({ length: CHECKPOINT_EVERY * 3 + 7 }, (_, i) => ({
+      at: T0 + i * 1000,
+      type: "message",
+      message: { id: `m${i}`, from: "human", to: "lead", text: `Message ${i}`, at: T0 + i * 1000 },
+    }));
+    const t = timeline(startingState(live), many);
+    const fresh = (ms: number) => new ReplayCursor(t).at(ms);
+    const cursor = new ReplayCursor(t);
+    cursor.at(t.length); // to the end
+    for (const ms of [t.marks[600]!, t.marks[251]!, t.marks[3]!, 0]) expect(cursor.at(ms)).toEqual(fresh(ms));
+  });
 });
+

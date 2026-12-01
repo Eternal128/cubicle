@@ -72,21 +72,31 @@ function lastAt(t: Timeline, ms: number): number {
 export class ReplayCursor {
   private state: TeamState;
   private next = 0;
+  /** The state every CHECKPOINT_EVERY events, so seeking back doesn't replay from the start. */
+  private readonly checkpoints = new Map<number, TeamState>();
 
   constructor(private readonly t: Timeline) {
     this.state = t.base;
+    this.checkpoints.set(0, t.base);
   }
 
   at(ms: number): TeamState {
     const upTo = lastAt(this.t, ms) + 1;
     if (upTo < this.next) {
-      this.state = this.t.base;
-      this.next = 0;
+      const from = Math.floor(upTo / CHECKPOINT_EVERY) * CHECKPOINT_EVERY;
+      this.state = this.checkpoints.get(from) ?? this.t.base;
+      this.next = this.checkpoints.has(from) ? from : 0;
     }
-    while (this.next < upTo) this.state = applyEvent(this.state, this.t.events[this.next++]!) ?? this.state;
+    while (this.next < upTo) {
+      this.state = applyEvent(this.state, this.t.events[this.next++]!) ?? this.state;
+      if (this.next % CHECKPOINT_EVERY === 0) this.checkpoints.set(this.next, this.state);
+    }
     return this.state;
   }
 }
+
+/** Events between saved states. States are immutable (the reducer copies), so keeping them is safe. */
+export const CHECKPOINT_EVERY = 250;
 
 /** "4:05" or "1:02:09". */
 export function duration(ms: number): string {

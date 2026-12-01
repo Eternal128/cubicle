@@ -134,6 +134,9 @@ test("you can replay the session, scrub back to the start, and return to live", 
   await page.keyboard.press("r");
   const bar = page.getByRole("region", { name: "Replay" });
   await expect(bar).toBeVisible();
+  // Nothing that acts on the live team opens from a replay.
+  await page.keyboard.press("2");
+  await expect(page.locator(".drawer")).toHaveCount(0);
   await expect(page.locator("#chat-input")).toHaveCount(0); // read-only while replaying
   await expect(page.getByRole("button", { name: /Task board/ })).toBeHidden();
 

@@ -2064,3 +2064,9 @@ kbd {
 .suggestions[hidden] {
   display: none;
 }
+.replay-live {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--waiting);
+}
