@@ -66,6 +66,8 @@ describe("settings and the config file", () => {
     const config = configFor({ team: [{ name: "Ada", skill: "frontend", model: " " }], turnBudgetUsd: 2, agentBudgetUsd: 10, workerAllowedTools: ["Bash(make test:*)"], officeName: " HQ " }, base);
     expect(config).toMatchObject({ baseBranch: "develop", workers: 1, team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 2, officeName: "HQ" });
     expect(config.team![0]).not.toHaveProperty("model");
+    const passing = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, passEnv: ["NPM_TOKEN"] });
+    expect(passing.passEnv).toEqual(["NPM_TOKEN"]);
   });
 
   it("refuses two workers with the same name", () => {

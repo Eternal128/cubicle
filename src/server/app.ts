@@ -25,6 +25,7 @@ import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
 import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
+import { agentEnv } from "./runtime/agent-env.js";
 import type { AgentRuntime } from "./runtime/types.js";
 import { GitWorkspace } from "./workspace/git.js";
 import { MemoryWorkspace } from "./workspace/memory.js";
@@ -67,6 +68,8 @@ export interface App {
   resumed: string[];
   /** The current setting: should agents mid-turn keep working when Cubicle closes? */
   keepAgentsRunning(): boolean;
+  /** Secret-looking variables in your shell that agents don't get. */
+  withheldEnv: string[];
 }
 
 export { initialState } from "./core/team.js";
@@ -121,6 +124,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         workerAllowedTools: config.workerAllowedTools,
         mcpServers: config.mcpServers,
         env: config.env,
+        passEnv: config.passEnv,
       });
 
   // A fresh secret per agent per run: only Cubicle's own Claude Code
@@ -206,6 +210,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     orchestrator,
     workspace,
     resumed,
+    withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv).withheld,
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning,
     async close(closeOptions = {}) {
       clearInterval(sync);

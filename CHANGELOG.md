@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Agents don't get your shell's secrets
+- Agent processes start from your shell's environment minus anything that looks secret: tokens, keys, passwords, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`, and AWS keys when you use Bedrock) are kept.
+- Cubicle says at start which variables it held back. To give agents one, add its name to `passEnv` in `.cubicle/config.json`, or set it in Settings → Environment.
+
 ### Specs and checked handoffs
 - Every task gets a spec from the lead: a goal, acceptance criteria (what "done" means, one testable line each), edge cases and a risk tier. Cubicle checks it before the task can be assigned: high risk needs reasons, listed files must exist, and quoted rules must really be in `AGENTS.md` or `CLAUDE.md`.
 - **The risk floor:** anything that looks risky (sign-in, payments, data and schema, infrastructure, security, a public API) is raised to high risk, from the task's words and again from the files its PR touches, with the reason shown.
