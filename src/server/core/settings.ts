@@ -117,6 +117,8 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
   const settings = unmask(form, previous);
   const result = configSchema.safeParse({
     ...(previous.baseBranch ? { baseBranch: previous.baseBranch } : {}),
+    // Not in the Settings window: kept as it is in the file.
+    ...(previous.passEnv.length > 0 ? { passEnv: previous.passEnv } : {}),
     workers: settings.team.length,
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),
     ...(settings.model?.trim() ? { model: settings.model.trim() } : {}),
