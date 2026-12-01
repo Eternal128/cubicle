@@ -78,16 +78,17 @@ describe("handing over a build", () => {
     await expect(app.tools.openPullRequest("ada", handoff)).resolves.toMatch(/Opened PR/);
     const after = app.store.task(task.id)!;
     expect(after).toMatchObject({
-      status: "review", // nobody's hired for checks yet: straight to you
+      status: "checks", // QA (hired in the demo) has it; security and review wait their turn
       spec: { risk: "high", riskReasons: ["auth"] },
       build: { tested: { commands: ["npm test"] } },
       checks: [
-        { gate: "qa", status: "skipped" },
-        { gate: "security", status: "skipped" },
-        { gate: "review", status: "skipped" },
+        { gate: "qa", status: "running" },
+        { gate: "security", status: "pending" },
+        { gate: "accessibility", status: "pending" }, // a dark mode toggle is UI work
+        { gate: "review", status: "pending" },
       ],
     });
-    expect(after.note).toMatch(/Raised to high risk: src\/auth\/session.ts/);
+    expect(after.spec!.raisedBecause).toMatch(/Raised to high risk: src\/auth\/session.ts/);
     const pr = [...ws.pullRequests.values()][0]!;
     expect(pr.body).toContain("- [x] It does the thing — Header.tsx");
     expect(pr.body).toContain("## How it was tested\n- `npm test`");
