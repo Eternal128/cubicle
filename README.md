@@ -96,14 +96,13 @@ Cubicle is a local app you run inside any git repository. It starts a small team
 
 To run it on your own machine instead: the demo runs a pretend team on a pretend online store. **No API key, no Claude account, no cost.** It goes through the same engine and checks as the real thing; only the "brain" is scripted.
 
-You need [Node.js](https://nodejs.org) 22.12 or newer and Git.
+You need [Node.js](https://nodejs.org) 22.12 or newer and Git. Then, in any folder:
 
 ```bash
-git clone https://github.com/Eternal128/cubicle.git
-cd cubicle
-npm install        # also builds the app
-npm run demo
+npx @eternal128/cubicle --demo
 ```
+
+Or from a clone of this repo: `npm install` (it also builds the app), then `npm run demo`.
 
 Your browser opens the office. Click the suggested request in the chat, then watch Dr. Deadline plan the work, Ada and Linus build it, and Linus stop to ask you a question.
 
@@ -293,13 +292,13 @@ You need:
 | [Claude Code](https://claude.com/claude-code), signed in | The agents' brains |
 | [GitHub CLI](https://cli.github.com) (`gh`), signed in | Opening pull requests. If your repo has no GitHub remote, finished work waits on a local branch for you to review instead. |
 
-**1. Install the `cubicle` command.** Either from a release (no build step; replace `1.0.0` with the [latest release](https://github.com/Eternal128/cubicle/releases)):
+**1. Install the `cubicle` command:**
 
 ```bash
-npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/eternal128-cubicle-1.0.0.tgz
+npm install -g @eternal128/cubicle
 ```
 
-or from a clone:
+(Or skip installing and run `npx @eternal128/cubicle` in your project each time.) Each [release](https://github.com/Eternal128/cubicle/releases) also has the package attached, if you'd rather install that file. To build it yourself from a clone:
 
 ```bash
 git clone https://github.com/Eternal128/cubicle.git
