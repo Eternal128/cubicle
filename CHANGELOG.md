@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Install
+- Installing a release can't break on the `prepare` script any more: it does nothing outside a source checkout (newer npm versions flag it, and it used to run a build that can't work in an installed package).
+- The package no longer ships the hosted demo's build, which the `cubicle` command never uses.
+
 ### Security
 - `.cubicle/` is now private to you (0700), and `config.json` is saved 0600: since Settings can store agents' environment variables and MCP header tokens there, other users on a shared machine could read them. Existing folders are tightened at start, with a one-line notice.
 
