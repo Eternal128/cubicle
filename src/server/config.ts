@@ -1,8 +1,9 @@
 // Reads .cubicle/config.json. Every field is optional; zod fills in defaults
 // and turns a typo into a readable error instead of a silent misconfiguration.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configSchema, type CubicleConfig } from "../shared/schemas.js";
+import { makePrivate } from "./private.js";
 
 export function configPath(root: string): string {
   return join(root, ".cubicle", "config.json");
@@ -29,8 +30,10 @@ export function loadConfig(root: string | null, overrides: Partial<CubicleConfig
 /** Saves settings changed in the UI. Written atomically, so a crash never leaves half a file. */
 export function saveConfig(root: string, config: CubicleConfig) {
   const file = configPath(root);
-  mkdirSync(join(root, ".cubicle"), { recursive: true });
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(config, null, 2)}\n`);
+  makePrivate(join(root, ".cubicle"));
+  // It can hold secrets (agents' environment variables, MCP header tokens): readable only by you.
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  if (process.platform !== "win32") chmodSync(`${file}.tmp`, 0o600); // in case a stale .tmp was already there
   renameSync(`${file}.tmp`, file);
 }
 
