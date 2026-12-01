@@ -4,6 +4,7 @@
 // like the real thing in the ways Cubicle relies on: it echoes each input
 // message when it picks it up, picks up messages that arrive mid-turn at the
 // next step, and answers everything it has seen in one result.
+import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -16,6 +17,8 @@ let busy = false;
 let ended = false;
 let cost = 0;
 
+// Tests of what an agent can see: write out the environment it was given.
+if (process.env.FAKE_ENV_OUT) writeFileSync(process.env.FAKE_ENV_OUT, JSON.stringify(process.env));
 out({ type: "system", subtype: "init", session_id: "fake-session" });
 
 async function work() {
