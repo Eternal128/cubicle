@@ -6,7 +6,8 @@ import type { Agent, Task } from "../../shared/types.js";
 import type { AgentRuntime } from "../runtime/types.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { Store } from "./store.js";
-import { makeWorker } from "./team.js";
+import { makeChecker, makeWorker } from "./team.js";
+import { CHECKERS, checker, type CheckerRole, noun } from "../../shared/checkers.js";
 import { isActive } from "./tasks.js";
 
 export interface TeamChange {
@@ -39,11 +40,40 @@ export function planTeamChange(current: Agent[], tasks: Task[], seats: Settings[
   return { workers, added: workers.filter((w) => !byId.has(w.id)), removed };
 }
 
+/**
+ * Hiring, renaming or letting go of a checker (QA, an auditor, the
+ * reviewer). Kept: its session, spend and task. Refused while it's in the
+ * middle of checking something.
+ */
+export function planCheckerChange(
+  role: CheckerRole,
+  current: Agent | undefined,
+  tasks: Task[],
+  wantedConfig: { enabled: boolean; name: string; model?: string } | undefined,
+): { agent: Agent | null; added: boolean; removed: Agent | null } {
+  const wanted = wantedConfig?.enabled ? wantedConfig : null;
+  if (current && (!wanted || wanted.name.toLowerCase() !== current.id)) {
+    const task = current.taskId ? tasks.find((t) => t.id === current.taskId) : undefined;
+    if (task && task.status === "checks") {
+      const doing = role === "qa" ? "testing" : role === "reviewer" ? "reviewing" : "auditing";
+      throw new Error(`${current.name} is ${doing} "${task.title}". Let them finish before changing the ${noun(checker(role))}.`);
+    }
+  }
+  if (!wanted) return { agent: null, added: false, removed: current ?? null };
+  if (current && wanted.name.toLowerCase() === current.id) return { agent: { ...current, model: wanted.model ?? null }, added: false, removed: null };
+  return { agent: makeChecker(role, wanted), added: true, removed: current ?? null };
+}
+
+/** A checker's Settings row: the hired agent, else the saved name. */
+function checkerSetting(agent: Agent | undefined, saved: string): { enabled: boolean; name: string; model?: string } {
+  return agent ? { enabled: true, name: agent.name, ...(agent.model ? { model: agent.model } : {}) } : { enabled: false, name: saved };
+}
+
 /** The Settings form's starting values, from the live team and the config. */
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
-    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning">>,
+    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | CheckerRole | "testCommand">>,
 ): Settings {
   return {
     team: agents
@@ -58,6 +88,10 @@ export function currentSettings(
     mcpServers: Object.fromEntries(Object.entries(config.mcpServers ?? {}).map(([name, s]) => [name, maskServer(s)])),
     env: mask(config.env ?? {}),
     keepAgentsRunning: config.keepAgentsRunning ?? true,
+    ...(Object.fromEntries(
+      CHECKERS.map((c) => [c.role, checkerSetting(agents.find((a) => a.role === c.role), config[c.role]?.name ?? c.name)]),
+    ) as Pick<Settings, CheckerRole>),
+    ...(config.testCommand ? { testCommand: config.testCommand } : {}),
   };
 }
 
@@ -95,9 +129,15 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     mcpServers: settings.mcpServers,
     env: settings.env,
     keepAgentsRunning: settings.keepAgentsRunning ?? true,
+    ...Object.fromEntries(CHECKERS.flatMap((c) => (settings[c.role] ? [[c.role, checkerConfig(settings[c.role])]] : []))),
+    ...(settings.testCommand?.trim() ? { testCommand: settings.testCommand.trim() } : {}),
   });
   if (!result.success) throw new Error(result.error.issues.map((i) => i.message).join(" "));
   return result.data;
+}
+
+function checkerConfig(c: { enabled: boolean; name: string; model?: string }) {
+  return { enabled: c.enabled, name: c.name, ...(c.model?.trim() ? { model: c.model.trim() } : {}) };
 }
 
 /**
@@ -113,9 +153,14 @@ export function applySettings(
 ): CubicleConfig {
   const config = configFor(settings, previous); // validates names first
   const change = planTeamChange(deps.store.agents(), deps.store.tasks(), settings.team); // throws if someone busy would leave
+  // Every checker's change is planned before anything is applied, so one refusal changes nothing.
+  const checkers = CHECKERS.map((c) => planCheckerChange(c.role, deps.store.checker(c.role), deps.store.tasks(), config[c.role]));
   for (const worker of change.removed) deps.orchestrator.forget(worker.id);
+  for (const c of checkers) if (c.removed) deps.orchestrator.forget(c.removed.id);
+  const fresh = (a: Agent) => ({ ...a, status: deps.store.running ? ("idle" as const) : ("off" as const) });
   deps.store.replaceWorkers(
-    change.workers.map((w) => (change.added.includes(w) ? { ...w, status: deps.store.running ? "idle" : "off" } : w)),
+    change.workers.map((w) => (change.added.includes(w) ? fresh(w) : w)),
+    checkers.flatMap((c) => (c.agent ? [c.added ? fresh(c.agent) : c.agent] : [])),
   );
   deps.orchestrator.setBudgets(config.turnBudgetUsd, config.agentBudgetUsd);
   deps.runtime.configure?.({ model: config.model, workerAllowedTools: config.workerAllowedTools, mcpServers: config.mcpServers, env: config.env });

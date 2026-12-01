@@ -1,3 +1,4 @@
+import { checker, isChecker } from "../../shared/checkers.js";
 import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../data/client.js";
@@ -65,7 +66,9 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
           <p className="muted small">
             {agent.role === "lead"
               ? "Lead · plans and assigns"
-              : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
+              : isChecker(agent.role)
+                ? `${checker(agent.role).title} · ${checker(agent.role).does}`
+                : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
           </p>
         </div>
         <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">
@@ -107,7 +110,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         {controlNote && <p className="small muted">{controlNote}</p>}
       </div>
 
-      {agent.role === "worker" && (
+      {agent.role !== "lead" && (
         <div className="drawer-task">
           <p className="muted small">Current task</p>
           <p className="strong">{task?.title ?? "None. Free for the next one."}</p>

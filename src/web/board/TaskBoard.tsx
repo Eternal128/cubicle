@@ -1,5 +1,6 @@
 import { useState } from "react";
-import type { Agent, Task } from "../../shared/types.js";
+import { GATE_ORDER } from "../../shared/checkers.js";
+import type { Agent, CheckGate, CodeReview, Task } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
@@ -203,6 +204,11 @@ function SpecSummary({ task }: { task: Task }) {
             <strong>Edge cases:</strong> {spec.edgeCases.join("; ")}
           </p>
         )}
+        {task.qa && <QaLine qa={task.qa} />}
+        {GATE_ORDER.map((gate) => {
+          const review = gate === "qa" ? undefined : task.reviews?.[gate];
+          return review ? <ReviewLine key={gate} label={CHECK_LABEL[gate]} review={review} /> : null;
+        })}
         {task.build && (
           <p className="spec-tested">
             <strong>Tested:</strong>{" "}
@@ -223,7 +229,13 @@ const CHECK_MARK: Record<NonNullable<Task["checks"]>[number]["status"], string> 
   passed: "✓",
   failed: "✗",
 };
-const CHECK_LABEL = { qa: "QA", security: "Security", review: "Review" } as const;
+const CHECK_LABEL: Record<CheckGate, string> = {
+  qa: "QA",
+  security: "Security",
+  accessibility: "Accessibility",
+  performance: "Performance",
+  review: "Review",
+};
 
 /** The checks after building: QA, security (high risk) and review, each with its state. */
 function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
@@ -249,4 +261,94 @@ function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
 /** Columns with cards get the room; empty ones shrink to a slim rail, so seven fit without squashing cards. */
 export function columnSizes(tasks: Pick<Task, "status">[]): string {
   return TASK_COLUMNS.map((col) => (tasks.some((t) => t.status === col.status) ? "minmax(200px, 1fr)" : "minmax(96px, 108px)")).join(" ");
+}
+
+/** QA's last word on the task, and whether Cubicle checked it itself. */
+function QaLine({ qa }: { qa: NonNullable<Task["qa"]> }) {
+  return (
+    <div className={`qa-line ${qa.passed ? "qa-pass" : "qa-fail"}`}>
+      <strong>QA:</strong> <span className="qa-verdict">{qa.passed ? "✓ passed" : "✗ found problems"}</span>
+      {qa.verified ? (
+        <span className="muted">
+          {" "}
+          · Cubicle ran <code>{qa.command}</code> (exit {qa.exitCode})
+        </span>
+      ) : (
+        <span className="muted"> · not verified: no test command known</span>
+      )}
+      {qa.testsAdded.length > 0 && (
+        <span className="muted">
+          {" "}
+          · {qa.testsAdded.length} test file{qa.testsAdded.length === 1 ? "" : "s"} added
+        </span>
+      )}
+      {!qa.passed && qa.failures.length > 0 && (
+        <ul className="qa-failures">
+          {qa.failures.map((f) => (
+            <li key={f.test}>
+              <strong>{f.test}</strong>: {f.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A reviewer's or auditor's last word: the verdict, what must change, and what's only a suggestion. */
+function ReviewLine({ label, review }: { label: string; review: CodeReview }) {
+  const blocking = review.findings.filter((f) => f.severity === "critical" || f.severity === "required");
+  const suggestions = review.findings.length - blocking.length;
+  const shown = review.approved ? review.findings : blocking;
+  return (
+    <div className={`qa-line ${review.approved ? "qa-pass" : "qa-fail"}`}>
+      <strong>{label}:</strong> <span className="qa-verdict">{review.approved ? "✓ approved" : "✗ changes requested"}</span>
+      {review.approved && review.changesAsked > 0 && (
+        <span className="muted">
+          {" "}
+          · after {review.changesAsked} round{review.changesAsked === 1 ? "" : "s"} of changes
+        </span>
+      )}
+      {review.approved && suggestions > 0 && (
+        <span className="muted">
+          {" "}
+          · {suggestions} suggestion{suggestions === 1 ? "" : "s"}
+        </span>
+      )}
+      <span className="review-summary">{review.summary}</span>
+      {shown.length > 0 && (
+        <ul className="review-findings">
+          {shown.map((f, i) => (
+            <li key={`${f.file}:${f.line ?? 0}:${i}`}>
+              <span className={`sev sev-${f.severity}`}>{f.severity}</span>{" "}
+              <code>
+                <BreakablePath path={f.file} />
+                {f.line ? `:${f.line}` : ""}
+              </code>{" "}
+              {f.issue}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A file path that wraps after its slashes, not in the middle of a name. */
+function BreakablePath({ path }: { path: string }) {
+  const parts = path.split("/");
+  return (
+    <>
+      {parts.map((part, i) => (
+        <span key={i}>
+          {part}
+          {i < parts.length - 1 && (
+            <>
+              /<wbr />
+            </>
+          )}
+        </span>
+      ))}
+    </>
+  );
 }
