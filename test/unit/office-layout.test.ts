@@ -2,6 +2,8 @@
 // the corridors and of each other, every doorway onto a corridor.
 import { describe, expect, it } from "vitest";
 import { inside, layoutOffice, overlaps, type Rect } from "../../src/web/office/layout.js";
+import { plateWidth } from "../../src/web/office/Rooms.js";
+import { CHECKERS } from "../../src/shared/checkers.js";
 
 const ALL = ["qa", "security", "accessibility", "performance", "reviewer"] as const;
 
@@ -72,5 +74,34 @@ describe("the floor plan", () => {
       ["performance", false],
       ["reviewer", true],
     ]);
+  });
+
+  it("keeps furniture inside its room, and nothing solid overlapping", () => {
+    const layout = layoutOffice(8, ALL);
+    for (const prop of layout.props) {
+      const room = layout.rooms.find((r) => r.kind === prop.room)!;
+      expect(inside(prop.rect, room.rect), `${prop.kind} in ${prop.room}`).toBe(true);
+    }
+    const solid = [...layout.props.filter((p) => !p.flat).map((p) => p.rect), ...layout.checkRooms.map((c) => c.seat.desk), layout.lead.desk, layout.whiteboard, layout.tray];
+    for (let i = 0; i < solid.length; i++) for (let j = i + 1; j < solid.length; j++) expect(overlaps(solid[i]!, solid[j]!), `${i} and ${j}`).toBe(false);
+  });
+
+  it("keeps every name plate inside its room and clear of a doorway in its top wall", () => {
+    for (const room of layoutOffice(4, ALL).rooms) {
+      const w = plateWidth(room);
+      expect(14 + w).toBeLessThanOrEqual(room.rect.w - 10);
+      const top = room.doors.find((d) => d.side === "top");
+      if (top) expect(room.rect.x + 14 + w).toBeLessThanOrEqual(top.from - 10);
+    }
+  });
+
+  it("fits every checker room's name and line on its plate without cutting them", () => {
+    const layout = layoutOffice(4, ALL);
+    for (const c of CHECKERS) {
+      const room = layout.rooms.find((r) => r.kind === c.role)!;
+      const inner = plateWidth(room) - 26;
+      expect(c.room.length * 9.6, `${c.room}`).toBeLessThanOrEqual(inner);
+      expect(Math.max(c.plate.length, "Not hired yet".length) * 6.7, `${c.plate}`).toBeLessThanOrEqual(inner);
+    }
   });
 });

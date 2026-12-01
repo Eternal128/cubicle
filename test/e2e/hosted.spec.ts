@@ -83,8 +83,9 @@ test("the team can be changed in Settings, and the office follows", async ({ pag
   await expect(page.locator(".pixel-person")).toHaveCount(8);
   await expect(page.locator(".tag-skill").filter({ hasText: "Review" })).toHaveCount(0);
   // The room stays on the floor plan, lights off and marked not hired; the other checkers keep working in theirs.
-  await expect(page.locator("svg.office text").filter({ hasText: "Code reviewer · not hired" })).toBeVisible();
-  await expect(page.locator("svg.office text").filter({ hasText: "Security auditor · Radia" })).toBeVisible();
+  await expect(page.locator("svg.office .plate-dim text").filter({ hasText: "Review room" })).toBeVisible();
+  await expect(page.locator("svg.office .plate-dim text").filter({ hasText: "Not hired yet" })).toHaveCount(1);
+  await expect(page.locator("svg.office .plate:not(.plate-dim) text").filter({ hasText: "Security office" })).toBeVisible();
 });
 
 test("Settings shows the detected stack, allows its commands, and takes environment variables", async ({ page }) => {

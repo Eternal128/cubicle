@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/app.js";
 import type { TeamState } from "../../src/shared/types.js";
 import { errandsBetween, homeFor, resolve } from "../../src/web/office/choreography.js";
-import { layoutOffice, type Rect, type Room } from "../../src/web/office/layout.js";
+import { layoutOffice, overlaps, type Rect, type Room } from "../../src/web/office/layout.js";
 import { length, places, pointAt, route, simplify, type Spot } from "../../src/web/office/paths.js";
 
 const within = (pt: { x: number; y: number }, r: Rect) => pt.x > r.x && pt.x < r.x + r.w && pt.y > r.y && pt.y < r.y + r.h;
@@ -20,40 +20,73 @@ function inDoorway(pt: { x: number; y: number }, room: Room): boolean {
 }
 
 describe("walking routes", () => {
-  it.each([0, 2, 5, 8])("goes in and out of rooms only through doorways, through no other room, and across no desk (%i builders)", (n) => {
+  it.each([0, 2, 5, 8])("goes in and out of rooms only through doorways, through no other room, and never over furniture (%i builders)", (n) => {
     const layout = layoutOffice(n, ALL);
     const p = places(layout);
     const spots: Spot[] = [p.leadDesk, p.leadVisit, p.tray, p.whiteboard, ...p.sofa, ...p.workerDesks, ...p.visit];
-    const desks: Rect[] = [layout.lead.desk, ...layout.workers.map((s) => s.desk), ...layout.vacant.map((r) => ({ x: r.x + 12, y: r.y + 12, w: r.w - 24, h: 60 })), ...layout.checkRooms.map((c) => c.seat.desk)];
+    // Everything solid: every desk (empty or not), the whiteboard, the hand-in table, and every piece of furniture but rugs.
+    const solid: Rect[] = [
+      layout.lead.desk,
+      ...layout.workers.map((s) => s.desk),
+      ...layout.vacant.map((r) => ({ x: r.x + 12, y: r.y + 12, w: r.w - 24, h: 60 })),
+      ...layout.checkRooms.map((c) => c.seat.desk),
+      layout.whiteboard,
+      layout.tray,
+      ...layout.props.filter((x) => !x.flat).map((x) => x.rect),
+    ];
+    // Every chair, and whoever sits in it: a walk's centre line never goes through one.
+    const seatAt = (cx: number, cy: number): Rect => ({ x: cx - 21, y: cy - 10, w: 42, h: 55 });
+    const chairs: Rect[] = [
+      layout.lead,
+      ...layout.workers,
+      ...layout.checkRooms.map((c) => c.seat),
+    ].map((s) => seatAt(s.seat.cx, s.seat.cy));
+    chairs.push(...layout.vacant.map((r) => seatAt(r.x + r.w / 2, r.y + 12 + 74)));
     const building: Rect = { x: 24, y: layout.corridors.top, w: layout.width - 48, h: layout.corridors.bottom - layout.corridors.top };
+    // A walker's sprite around the point it stands on (an avatar is about 36 wide; head 26 above, feet 22 below).
+    const sprite = (pt: { x: number; y: number }): Rect => ({ x: pt.x - 16, y: pt.y - 24, w: 32, h: 46 });
     for (const from of spots) {
       for (const to of spots) {
         const path = route(from, to, p);
         const total = length(path);
+        // The first step (getting up) and the last (sitting down, or stepping up beside a desk) may touch the furniture they're at.
+        // (At most 80 units: the longest real one is the 76 from the sofa to its walkway.)
+        const getUp = Math.min(80, length(path.slice(0, 2)));
+        const sitDown = Math.min(80, length(path.slice(-2)));
         let prev = pointAt(path, 0);
-        for (let d = 4; d <= total + 4; d += 4) { // every 4 units: walls are 6 thick
-          const pt = pointAt(path, Math.min(d, total));
+        for (let d = 4; d <= total + 4; d += 4) {
+          const at = Math.min(d, total);
+          const pt = pointAt(path, at);
           const where = `${from.room} (${from.x},${from.y}) → ${to.room} (${to.x},${to.y}) at ${pt.x},${pt.y}`;
           expect(within(pt, building), `outside the building: ${where}`).toBe(true);
           for (const room of layout.rooms) {
             const own = room.kind === from.room || room.kind === to.room;
             if (!own) expect(within(pt, room.rect), `through the ${room.kind} room: ${where}`).toBe(false);
-            // Crossing a room's wall: only through a doorway.
             if (within(pt, room.rect) !== within(prev, room.rect)) expect(inDoorway(pt, room) || inDoorway(prev, room), `through the ${room.kind} wall: ${where}`).toBe(true);
           }
-          for (const desk of desks) expect(within(pt, desk), `across a desk: ${where}`).toBe(false);
+          // Everywhere else, the whole sprite clears everything solid.
+          if (at > getUp && at < total - sitDown) {
+            for (const r of solid) expect(overlaps(sprite(pt), r), `over furniture at ${JSON.stringify(r)}: ${where}`).toBe(false);
+            for (const c of chairs) expect(within(pt, c), `through a chair at ${JSON.stringify(c)}: ${where}`).toBe(false);
+          }
           prev = pt;
         }
       }
     }
-  }, 60_000);
+  }, 120_000);
 
   it("meets on the room's walkway when both spots are in the same room", () => {
     const p = places(layoutOffice(8, ALL));
     const { c1x, c2x, h1y } = p.corridors;
     const onCorridor = (pt: { x: number; y: number }) => pt.x === c1x || pt.x === c2x || pt.y === h1y;
-    expect(route(p.workerDesks[0]!, p.workerDesks[3]!, p).some(onCorridor)).toBe(false); // along the row's aisle
+    const layout = layoutOffice(8, ALL);
+    const aisle = layout.workers[0]!.room.y + layout.workers[0]!.room.h + 12;
+    const along = route(p.workerDesks[0]!, p.workerDesks[3]!, p);
+    expect(along.some(onCorridor)).toBe(false);
+    expect(along.length).toBeGreaterThan(2);
+    expect(along.slice(1, -1).every((pt) => pt.y === aisle)).toBe(true); // along the row's aisle, not past the seats
     expect(route(p.workerDesks[0]!, p.workerDesks[4]!, p).some(onCorridor)).toBe(false); // down the edge walkway to the next row
+    expect(route(p.workerDesks[6]!, p.tray, p).some(onCorridor)).toBe(false); // to the hand-in table without leaving the floor
     expect(route(p.leadDesk, p.leadVisit, p).some(onCorridor)).toBe(false);
   });
 

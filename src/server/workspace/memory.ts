@@ -135,13 +135,9 @@ export class MemoryWorkspace implements Workspace {
     const existing = [...this.pullRequests].find(([, pr]) => pr.branch === branch && pr.state === "open");
     if (existing) {
       const [url, pr] = existing;
-      // The author pushed again: if a fix was pending, it can merge now.
+      // The author pushed again. Checks pass; a pending review waits for the author to answer it (see replyToPullRequest),
+      // since a push for something else (a check's changes) doesn't answer the reviewer.
       pr.health = { ...pr.health, checks: "passing", failing: [], conflicts: false };
-      if (pr.awaitingFix) {
-        pr.awaitingFix = false;
-        pr.health.review = "approved";
-        this.scheduleMerge(url);
-      }
       return { url, number: Number(url.split("/").pop()) };
     }
 
@@ -242,5 +238,12 @@ export class MemoryWorkspace implements Workspace {
 
   async replyToPullRequest(url: string, body: string): Promise<void> {
     this.addFeedback(url, { author: "you", bot: false, kind: "comment", body });
+    // The author answered the reviewer's comment (after pushing the fix): the reviewer approves, and it can merge.
+    const pr = this.pullRequests.get(url);
+    if (pr?.awaitingFix && pr.feedback.some((f) => f.author === "reviewer")) {
+      pr.awaitingFix = false;
+      pr.health.review = "approved";
+      this.scheduleMerge(url);
+    }
   }
 }

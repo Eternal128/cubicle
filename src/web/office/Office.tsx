@@ -12,7 +12,7 @@ import { EmptyCheckRoom, Furnishings, Rooms, YourDesk } from "./Rooms.js";
 import { type CheckerRole, isChecker } from "../../shared/checkers.js";
 import { places as placesFor } from "./paths.js";
 import { People } from "./People.js";
-import { Bookshelf, FloorPlant, RoundTable, Sofa, WaterCooler, Window } from "./pixel/furniture.js";
+import { Window } from "./pixel/furniture.js";
 import { P, PixelGroup, Px } from "./pixel/Px.js";
 import { VacantDesk, Workstation } from "./Workstation.js";
 import { FIT, isFit, panBy, type View, zoomAt } from "./view.js";
@@ -114,7 +114,7 @@ export function Office({ state, selectedId, onSelect }: Props) {
         <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
           {/* The hallway floor runs past the office's edges, so a full-screen office sits on one continuous floor. */}
           <rect className="hallway" x={-width * 3} y={-height * 6} width={width * 7} height={height * 13} fill="url(#px-tiles)" />
-          <Rooms layout={layout} leadName={lead?.name ?? "Lead"} agents={state.agents} />
+          <Rooms layout={layout} leadName={lead?.name ?? "Lead"} />
           <OuterWalls layout={layout} />
           <TopWall layout={layout} />
           <Furnishings layout={layout} />
@@ -274,30 +274,27 @@ function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
   );
 }
 
-/** Finished work handed in for its checks: papers on a table, collected by each checker in turn. */
+/** Finished work handed in for its checks: an in-tray on a low cabinet, collected by each checker in turn. */
 function HandInTable({ box, tasks }: { box: Rect; tasks: Task[] }) {
   const inChecks = tasks.filter((t) => t.status === "checks").length;
-  const w = 22;
+  const w = Math.floor(box.w / P);
   return (
     <g aria-hidden="true">
-      <PixelGroup x={box.x} y={box.y + 6}>
-        <Px x={0} y={0} w={w} h={14} c="var(--px-wood)" />
+      <PixelGroup x={box.x} y={box.y}>
+        <Px x={0} y={0} w={w} h={8} c="var(--px-wood)" />
         <Px x={0} y={0} w={w} h={1} c="var(--px-wood-light)" />
-        <Px x={0} y={14} w={w} h={3} c="var(--px-wood-dark)" />
-        <Px x={2} y={17} w={2} h={4} c="var(--px-wood-dark)" />
-        <Px x={w - 4} y={17} w={2} h={4} c="var(--px-wood-dark)" />
-        <Px x={3} y={2} w={14} h={11} c="var(--px-tray)" />
-        {Array.from({ length: Math.min(inChecks, 6) }, (_, i) => (
+        <Px x={0} y={8} w={w} h={2} c="var(--px-wood-dark)" />
+        <Px x={3} y={1} w={w - 6} h={6} c="var(--px-tray)" />
+        {Array.from({ length: Math.min(inChecks, 4) }, (_, i) => (
           <g key={i}>
-            <Px x={4} y={10 - i * 2} w={12} h={2} c="var(--px-paper)" />
-            <Px x={4} y={11 - i * 2} w={12} h={1} c="var(--px-desk-edge)" />
+            <Px x={4} y={5 - i} w={w - 8} h={1} c="var(--px-paper)" />
           </g>
         ))}
       </PixelGroup>
-      <text className="review-count" x={box.x + 25 * P} y={box.y + 6 + 9 * P}>
+      <text className="review-count" x={box.x + box.w + 10} y={box.y + 22}>
         {inChecks}
       </text>
-      <text className="floor-label count-label" x={box.x + 25 * P} y={box.y + 6 + 14 * P}>
+      <text className="floor-label count-label" x={box.x + box.w + 32} y={box.y + 22}>
         in checks
       </text>
     </g>

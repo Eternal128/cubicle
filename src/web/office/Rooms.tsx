@@ -3,9 +3,9 @@
 // left; the engineering floor in the middle; a room per checker (hired or
 // not); and your desk, where finished work and questions wait for you.
 import type { ReactNode } from "react";
-import { checker, type CheckerRole } from "../../shared/checkers.js";
-import type { Agent, Task } from "../../shared/types.js";
-import type { CheckRoom, Door, OfficeLayout, Rect, Room } from "./layout.js";
+import { checker } from "../../shared/checkers.js";
+import type { Task } from "../../shared/types.js";
+import type { CheckRoom, Door, OfficeLayout, Prop, Rect, Room } from "./layout.js";
 import { Bookshelf, FloorPlant, RoundTable, Sofa, WaterCooler } from "./pixel/furniture.js";
 import { P, PixelGroup, Px } from "./pixel/Px.js";
 import { DeskSet } from "./Workstation.js";
@@ -101,13 +101,6 @@ function Books() {
   );
 }
 
-const PROPS: Record<CheckerRole, () => ReactNode> = {
-  qa: LabBench,
-  security: Safe,
-  accessibility: EyeChart,
-  performance: ServerRack,
-  reviewer: Books,
-};
 
 /** A room's floor and walls, with a gap for each door. The server room's walls are solid; the rest are glass. */
 function Shell({ room, top }: { room: Room; top: number }) {
@@ -145,48 +138,58 @@ function Shell({ room, top }: { room: Room; top: number }) {
   );
 }
 
-/** A room's name plate, top-left inside it: what it is, and who works there. */
-function Plate({ rect, name, role, dim = false }: { rect: Rect; name: string; role: string; dim?: boolean }) {
-  const w = Math.max(name.length * 9.6, role.length * 6.7) + 26;
+const NAME_CHAR = 9.6; // the pixel font at 16px, on average
+const ROLE_CHAR = 6.7; // the UI font at 12px
+
+/** Cuts text to fit a width, with an ellipsis. */
+function fit(text: string, width: number, perChar: number): string {
+  const max = Math.floor(width / perChar);
+  return text.length <= max ? text : `${text.slice(0, Math.max(1, max - 1))}…`;
+}
+
+/** A room's name plate, top-left inside it: what it is, and who works there. Never wider than `maxW`. */
+function Plate({ rect, name, role, maxW, dim = false }: { rect: Rect; name: string; role: string; maxW: number; dim?: boolean }) {
+  const inner = maxW - 26;
+  const shownName = fit(name, inner, NAME_CHAR);
+  const shownRole = fit(role, inner, ROLE_CHAR);
+  const w = Math.min(maxW, Math.max(shownName.length * NAME_CHAR, shownRole.length * ROLE_CHAR) + 26);
   return (
     <g className={`plate${dim ? " plate-dim" : ""}`}>
       <rect x={rect.x + 14} y={rect.y + 14} width={w} height={44} rx={6} />
       <text className="plate-name" x={rect.x + 26} y={rect.y + 33}>
-        {name}
+        {shownName}
       </text>
       <text className="plate-role" x={rect.x + 26} y={rect.y + 50}>
-        {role}
+        {shownRole}
       </text>
     </g>
   );
 }
 
+/** How wide a room's plate may be: inside the room, and clear of a doorway in its top wall. */
+export function plateWidth(room: Room): number {
+  const topDoor = room.doors.find((d) => d.side === "top");
+  return (topDoor ? topDoor.from - room.rect.x : room.rect.w) - 14 - 10;
+}
+
 /** Floors, walls and plates for every room on the plan. */
-export function Rooms({ layout, leadName, agents }: { layout: OfficeLayout; leadName: string; agents: Agent[] }) {
+export function Rooms({ layout, leadName }: { layout: OfficeLayout; leadName: string }) {
   const roomOf = (kind: Room["kind"]) => layout.rooms.find((r) => r.kind === kind)!;
+  const plate = (kind: Room["kind"], name: string, role: string, dim = false) => (
+    <Plate key={kind} rect={roomOf(kind).rect} name={name} role={role} maxW={plateWidth(roomOf(kind))} dim={dim} />
+  );
   const top = Math.min(...layout.rooms.map((r) => r.rect.y));
   return (
     <g aria-hidden="true">
       {layout.rooms.map((room) => (
         <Shell key={room.kind} room={room} top={top} />
       ))}
-      <Plate rect={roomOf("lead").rect} name={`${leadName}'s office`} role="Lead · plans the work" />
-      <Plate rect={roomOf("eng").rect} name="Engineering floor" role="Builders' desks" />
-      <Plate rect={roomOf("lounge").rect} name="Lounge" role="Free builders wait here" />
-      <Plate rect={roomOf("you").rect} name="Your desk" role="Ready for you, and your questions" />
-      {layout.checkRooms.map((c) => {
-        const info = checker(c.role);
-        const who = agents.find((a) => a.role === c.role);
-        return (
-          <Plate
-            key={c.role}
-            rect={c.room}
-            name={info.room}
-            role={c.hired && who ? `${info.title} · ${who.name}` : `${info.title} · not hired`}
-            dim={!c.hired}
-          />
-        );
-      })}
+      {plate("lead", `${leadName}'s office`, "Lead · plans the work")}
+      {plate("eng", "Engineering floor", "Builders' desks")}
+      {plate("lounge", "Lounge", "Free builders wait here")}
+      {plate("you", "Your desk", "Ready for you, and your questions")}
+      {/* Who works there is on their name tag; the plate says what the room is for. */}
+      {layout.checkRooms.map((c) => plate(c.role, checker(c.role).room, c.hired ? checker(c.role).plate : "Not hired yet", !c.hired))}
     </g>
   );
 }
@@ -219,69 +222,35 @@ function Rug({ x, y, w, h }: { x: number; y: number; w: number; h: number }) {
   );
 }
 
-/** The things in each room that aren't anyone's desk. */
+const DRAW: Record<Prop["kind"], (p: Prop) => ReactNode> = {
+  rug: (p) => <Rug x={0} y={0} w={Math.floor(p.rect.w / P)} h={Math.floor(p.rect.h / P)} />,
+  table: () => <RoundTable x={0} y={0} />,
+  bookshelf: () => <Bookshelf x={0} y={0} />,
+  plant: () => <FloorPlant x={0} y={0} />,
+  sofa: (p) => <Sofa w={Math.floor(p.rect.w / P)} />,
+  cooler: () => <WaterCooler x={0} y={0} />,
+  pingpong: () => <PingPong />,
+  bench: () => <LabBench />,
+  safe: () => <Safe />,
+  eyechart: () => <EyeChart />,
+  rack: () => <ServerRack />,
+  books: () => <Books />,
+};
+
+/** Everything in the rooms that isn't anyone's desk, where the layout puts it (and walks go around it). */
 export function Furnishings({ layout }: { layout: OfficeLayout }) {
-  const roomOf = (kind: Room["kind"]) => layout.rooms.find((r) => r.kind === kind)!.rect;
-  const art = (v: number) => Math.floor(v / P);
-  const lead = roomOf("lead");
-  const lounge = roomOf("lounge");
-  const eng = roomOf("eng");
-  const sofaW = art(layout.lounge.w);
+  const unlit = new Set(layout.checkRooms.filter((c) => !c.hired).map((c) => c.role as string));
+  // Rugs first, so whatever stands on them is drawn over them.
+  const props = [...layout.props].sort((a, b) => Number(!a.flat) - Number(!b.flat));
   return (
     <g aria-hidden="true">
-      {/* The lead's office: a rug with a small table for planning, books and a plant. */}
-      <PixelGroup x={lead.x} y={lead.y}>
-        <Rug x={art(lead.w) / 2 - 22} y={art(lead.h) - 34} w={44} h={24} />
-        <RoundTable x={art(lead.w) / 2 - 6} y={art(lead.h) - 27} />
-        <Bookshelf x={4} y={art(lead.h) - 20} />
-        <FloorPlant x={art(lead.w) - 14} y={art(lead.h) - 21} />
-      </PixelGroup>
-      {/* The lounge: a sofa and coffee table on a rug, the water cooler, a ping-pong table, books and plants. */}
-      <PixelGroup x={lounge.x} y={lounge.y}>
-        <Rug x={art(layout.lounge.x - lounge.x) - 4} y={art(layout.lounge.y - lounge.y) - 4} w={sofaW + 8} h={40} />
-        <WaterCooler x={art(lounge.w) - 14} y={art(layout.lounge.y - lounge.y)} />
-        <g transform={`translate(${art(lounge.w) / 2 - 20} ${art(lounge.h) - 64})`}>
-          <PingPong />
-        </g>
-        <Bookshelf x={4} y={art(lounge.h) - 20} />
-        <FloorPlant x={art(lounge.w) - 14} y={art(lounge.h) - 21} />
-      </PixelGroup>
-      <PixelGroup x={layout.lounge.x} y={layout.lounge.y}>
-        <Sofa w={sofaW} />
-        <RoundTable x={Math.floor(sofaW / 2) - 6} y={20} />
-      </PixelGroup>
-      {/* A plant in the engineering floor's top-right corner, and one by the hand-in table. */}
-      <PixelGroup x={eng.x} y={eng.y}>
-        <FloorPlant x={art(eng.w) - 14} y={4} />
-        <FloorPlant x={4} y={art(eng.h) - 22} />
-      </PixelGroup>
-      {layout.checkRooms.map((c) => {
-        const Prop = PROPS[c.role];
-        const below = c.room.y > layout.corridors.h1y;
-        // Rooms below the floor keep their props bottom-left; rooms on the right, bottom-right (away from the walkway to their door).
-        const x = below ? 4 : art(c.room.w) - 4 - (c.role === "performance" ? 34 : 26);
-        return (
-          <PixelGroup key={c.role} x={c.room.x} y={c.room.y}>
-            <g className={c.hired ? undefined : "unlit"} transform={`translate(${x} ${art(c.room.h) - 34})`}>
-              {c.role === "performance" ? (
-                // A row of racks: it's the server room.
-                <>
-                  <g transform="scale(2)">
-                    <ServerRack />
-                  </g>
-                  <g transform="translate(-24 0) scale(2)">
-                    <ServerRack />
-                  </g>
-                </>
-              ) : (
-                <g transform="scale(2)">
-                  <Prop />
-                </g>
-              )}
-            </g>
-          </PixelGroup>
-        );
-      })}
+      {props.map((p, i) => (
+        <PixelGroup key={i} x={p.rect.x} y={p.rect.y}>
+          <g className={unlit.has(p.room) ? "unlit" : undefined} transform={p.scale === 1 ? undefined : `scale(${p.scale})`}>
+            {DRAW[p.kind](p)}
+          </g>
+        </PixelGroup>
+      ))}
     </g>
   );
 }

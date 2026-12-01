@@ -7,7 +7,7 @@
 // to a doorway, ending on a corridor. A walk is: out of the first room, along
 // the corridors, and in to the second. Two spots in the same room meet on the
 // room's walkway without leaving it.
-import { type Corridors, laneFor, type OfficeLayout, walkwayBelow } from "./layout.js";
+import { AISLE_BELOW, type Corridors, laneFor, type OfficeLayout, sofaWalkway, walkwayBelow } from "./layout.js";
 
 export interface Point {
   x: number;
@@ -19,6 +19,8 @@ export interface Point {
 export interface Spot extends Point {
   /** The room it's in: spots in the same room walk there directly. */
   room: string;
+  /** Standing on a walkway (not at a desk or on the sofa): another walker can meet it there directly. */
+  onWalkway?: boolean;
   /** The way out: points from the spot to a corridor, the last one on a corridor's centre line. */
   out: Point[];
 }
@@ -46,11 +48,19 @@ export function places(layout: OfficeLayout): Places {
   const inLead = (x: number, y: number): Spot => ({ x, y, room: "lead", out: [{ x, y: leadWalk }, { x: c1x, y: leadWalk }] });
 
   // The engineering floor: along a row's aisle to the nearest walkway at the floor's edge, then down and out.
-  const onFloor = (x: number, y: number, aisleY: number): Spot => {
+  // The edge walkways pass the bottom aisle, where the hand-in table is, so a walk there needn't leave the floor.
+  const bottomAisle = layout.tray.y - 24;
+  const onFloor = (x: number, y: number, aisleY: number, onWalkway = false): Spot => {
     const lane = laneFor(x);
-    return { x, y, room: "eng", out: [{ x, y: aisleY }, { x: lane, y: aisleY, v: true }, { x: lane, y: h1y, v: true }] };
+    return {
+      x,
+      y,
+      room: "eng",
+      ...(onWalkway ? { onWalkway } : {}),
+      out: [{ x, y: aisleY }, { x: lane, y: aisleY, v: true }, { x: lane, y: bottomAisle, v: true }, { x: lane, y: h1y, v: true }],
+    };
   };
-  const aisleUnder = (s: { room: { y: number; h: number } }) => s.room.y + s.room.h + 20;
+  const aisleUnder = (s: { room: { y: number; h: number } }) => s.room.y + s.room.h + AISLE_BELOW;
   const builders = layout.workers.map((s) => onFloor(s.seat.cx, s.seat.cy, aisleUnder(s)));
   const builderVisits = layout.workers.map((s) => onFloor(s.seat.cx + 38, s.seat.cy + 8, aisleUnder(s)));
 
@@ -58,34 +68,38 @@ export function places(layout: OfficeLayout): Places {
   const hired = layout.checkRooms.filter((c) => c.hired);
   const desks = hired.map((c): Spot => {
     const { cx, cy } = c.seat.seat;
-    if (c.room.y > h1y) return { x: cx, y: cy, room: c.role, out: [{ x: c.visit.x, y: cy, v: true }, { x: c.visit.x, y: h1y, v: true }] };
+    // Below the floor: along the walkway below the chair to the door's column, then up and out.
+    if (c.room.y > h1y) {
+      const walk = walkwayBelow(c.seat);
+      return { x: cx, y: cy, room: c.role, out: [{ x: cx, y: walk }, { x: c.visit.x, y: walk, v: true }, { x: c.visit.x, y: h1y, v: true }] };
+    }
     const walk = walkwayBelow(c.seat);
     return { x: cx, y: cy, room: c.role, out: [{ x: cx, y: walk }, { x: c2x, y: walk }] };
   });
   const visits = hired.map((c): Spot => {
-    if (c.room.y > h1y) return { x: c.visit.x, y: c.visit.y, v: true, room: c.role, out: [{ x: c.visit.x, y: h1y, v: true }] };
+    if (c.room.y > h1y) return { x: c.visit.x, y: c.visit.y, v: true, onWalkway: true, room: c.role, out: [{ x: c.visit.x, y: h1y, v: true }] };
     const walk = walkwayBelow(c.seat);
     return { x: c.visit.x, y: c.visit.y, room: c.role, out: [{ x: c.visit.x, y: walk }, { x: c2x, y: walk }] };
   });
 
   // The lounge: three seats on the sofa, out along the walkway in front of it.
-  const sofaWalk = layout.lounge.y + layout.lounge.h + 40;
+  const sofaWalk = sofaWalkway(layout.lounge);
   const sofa = [0.2, 0.8, 0.5].map((f): Spot => {
     const x = layout.lounge.x + layout.lounge.w * f;
     return { x, y: layout.lounge.y + 24, room: "lounge", out: [{ x, y: sofaWalk }, { x: c1x, y: sofaWalk }] };
   });
 
   const wb = layout.whiteboard;
-  const wbAisle = wb.y + wb.h + 22;
+  const wbAisle = wb.y + wb.h + 24;
   return {
     corridors: layout.corridors,
     leadDesk: inLead(lead.cx, lead.cy),
     leadVisit: inLead(lead.cx + 40, lead.cy + 10),
     workerDesks: [...builders, ...desks],
     visit: [...builderVisits, ...visits],
-    // Beside the hand-in table, on the walkway below the last row of desks.
-    tray: onFloor(layout.tray.x - 24, layout.tray.y + 36, layout.tray.y + 36),
-    whiteboard: onFloor(wb.x + 60, wbAisle, wbAisle),
+    // Above the hand-in table, on the bottom aisle; in front of the whiteboard, on its aisle.
+    tray: onFloor(layout.tray.x + layout.tray.w / 2, bottomAisle, bottomAisle, true),
+    whiteboard: onFloor(wb.x + 60, wbAisle, wbAisle, true),
     sofa,
   };
 }
@@ -105,12 +119,14 @@ export function route(from: Spot, to: Spot, p: Places): Point[] {
   if (from.x === to.x && from.y === to.y) return [{ x: from.x, y: from.y }];
   if (from.room === to.room) {
     // Meet on the room's walkway: the first steps out of each spot that line up, along a walkway that runs
-    // across (same y) or up and down (same x, both on a vertical walkway), never straight through desks.
+    // across (same y) or up and down (same x, both on a vertical walkway). A spot at a desk or on the sofa
+    // can't be a meeting point itself (the seats in a row line up, with people in them); one on a walkway can.
     const mine = [from, ...from.out];
     const theirs = [to, ...to.out];
     let best: { i: number; j: number } | null = null;
     for (const [i, a] of mine.entries()) {
       for (const [j, b] of theirs.entries()) {
+        if ((i === 0 && !from.onWalkway) || (j === 0 && !to.onWalkway)) continue;
         const meet = a.y === b.y || (a.x === b.x && a.v === true && b.v === true);
         if (meet && (best === null || i + j < best.i + best.j)) best = { i, j };
       }
