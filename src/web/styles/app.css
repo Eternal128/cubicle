@@ -1715,3 +1715,60 @@ kbd {
 .console-bad {
   color: #ff8a8a;
 }
+
+/* Live messages: the To menu, and Sent / Waiting / Seen */
+.composer-to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12px;
+  min-width: 0;
+}
+.composer-to label {
+  font-weight: 650;
+  color: var(--ink-2);
+}
+.composer-to select {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.composer-hint {
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.composer-to + .composer {
+  margin-top: 6px;
+}
+.delivery {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.delivery-mark {
+  font-size: 10px;
+  letter-spacing: -2px;
+  font-weight: 800;
+}
+.d-seen {
+  color: var(--working);
+}
+.d-live {
+  color: var(--accent);
+}
+.drawer-hint {
+  margin: 4px 0 0;
+}

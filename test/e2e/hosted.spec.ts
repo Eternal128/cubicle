@@ -102,3 +102,19 @@ test("each agent has a console that runs commands in their desk", async ({ page 
   await expect(drawer.getByRole("link", { name: "http://localhost:5173/" })).toBeVisible();
   await expect(drawer.locator(".console-ok")).toHaveText("✓ done");
 });
+
+test("you can message any agent, and see when a busy one has read it", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+
+  await page.getByLabel("To", { exact: true }).selectOption({ label: "Ada" });
+  await expect(page.locator(".composer-hint")).toContainText("Ada");
+  await page.getByPlaceholder("Message Ada…").fill("Use our brand purple for the toggle.");
+  await page.getByRole("button", { name: "Send" }).click();
+  const mine = page.locator(".msg.mine").filter({ hasText: "brand purple" });
+  await expect(mine).toContainText("You → Ada");
+  await expect(mine.locator(".delivery")).toHaveText(/Seen by Ada/, { timeout: 15_000 });
+  // Only your own messages carry a delivery label.
+  await expect(page.locator(".msg:not(.mine) .delivery")).toHaveCount(0);
+});

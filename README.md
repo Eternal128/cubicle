@@ -153,6 +153,8 @@ Every agent has an **inbox**. It sleeps until something arrives: your message, a
 4. The agent changes the world **only through Cubicle's tools** (plus its file tools, inside its own folder).
 5. When the turn ends, the agent goes idle until the next message.
 
+Messages don't have to wait for the turn to end. If you (or a teammate) message an agent mid-turn, Cubicle hands it straight to Claude Code, which picks it up after the current step. Your message shows **Sent**, then **Seen by Ada** the moment Claude Code echoes it back. Message anyone from the chat's **To** menu.
+
 ### The agents' tools
 
 Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint per agent. Each role only sees its own tools.

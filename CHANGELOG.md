@@ -7,6 +7,11 @@
 - Speech bubbles stay inside the office, keep their size while the text types out, never cover each other, and show at most three at once. The newest speaker moves; anyone already talking keeps their place.
 - On phones the office comes first and the chat opens from a button, with a count of new messages.
 
+### Live messages
+- Message any agent from the chat's **To** menu, not just the lead. A hint under it says what happens: a busy agent sees it after their current step, a free one starts a turn, a paused one gets it when resumed.
+- Messages reach a busy agent in the middle of its turn instead of waiting for the next one. Claude Code runs with its input open (`--input-format stream-json`) and echoes each message back when it picks it up (`--replay-user-messages`), so your message shows **Sent**, then **Seen by Ada**. A turn only ends once every message sent into it has been seen.
+- Teammates' messages and Cubicle's notices use the same path, so a lead's correction reaches a worker straight away.
+
 ### Desk console
 - Each agent's drawer has a console: run a command in that worker's worktree (or the repo, for the lead) and watch the output live. Dev-server addresses become links you can open. Stop ends the command and everything it started. Up to 3 at once per agent, 30 minutes each.
 - In the demo it prints pretend output for `git status`, `git log`, `npm test` and `npm run dev`.

@@ -19,7 +19,11 @@ const contentBlock = z.looseObject({
 const line = z.discriminatedUnion("type", [
   z.looseObject({ type: z.literal("system"), subtype: z.string().optional(), session_id: z.string().optional() }),
   z.looseObject({ type: z.literal("assistant"), message: z.looseObject({ content: z.array(contentBlock) }) }),
-  z.looseObject({ type: z.literal("user"), message: z.looseObject({ content: z.union([z.string(), z.array(contentBlock)]) }) }),
+  z.looseObject({
+    type: z.literal("user"),
+    isReplay: z.boolean().optional(),
+    message: z.looseObject({ content: z.union([z.string(), z.array(contentBlock)]) }),
+  }),
   z.looseObject({
     type: z.literal("result"),
     subtype: z.string().optional(),
@@ -70,6 +74,8 @@ export class StreamParser {
       }
 
       case "user": {
+        // With --replay-user-messages, Claude Code echoes each input message when it picks it up.
+        if (msg.isReplay) return [{ type: "input_echo" }];
         if (typeof msg.message.content === "string") return [];
         const events: AgentEvent[] = [];
         for (const block of msg.message.content) {

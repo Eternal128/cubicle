@@ -97,6 +97,11 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
 
   return [
     "-p",
+    // Input stays open for the whole turn, so messages can reach the agent mid-turn;
+    // Claude Code echoes each one back when it picks it up.
+    "--input-format",
+    "stream-json",
+    "--replay-user-messages",
     "--output-format",
     "stream-json",
     "--verbose",
@@ -120,8 +125,31 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
   ];
 }
 
+/** One stream-json input line: a user message. */
+export function inputLine(text: string): string {
+  return `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } })}\n`;
+}
+
+/** A running turn's input: messages delivered mid-turn wait here until Claude Code echoes them. */
+interface LiveTurn {
+  write: (line: string) => void;
+  /** Ids of delivered messages not yet picked up, oldest first. */
+  unseen: string[];
+  /** True once the input is closed: the turn is finishing and takes no more messages. */
+  closed: boolean;
+}
+
 export class ClaudeCodeRuntime implements AgentRuntime {
   readonly name = "claude-code";
+  private live = new Map<string, LiveTurn>();
+
+  deliver(agentId: string, messageId: string, text: string): boolean {
+    const turn = this.live.get(agentId);
+    if (!turn || turn.closed) return false;
+    turn.unseen.push(messageId);
+    turn.write(inputLine(text));
+    return true;
+  }
 
   constructor(private options: ClaudeCodeOptions = {}) {}
 
@@ -161,17 +189,46 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       });
     });
 
-    // The prompt goes in on stdin: the variadic --allowedTools flag would swallow a positional prompt.
-    child.stdin.end(request.prompt);
+    // The prompt goes in on stdin as the first stream-json message; stdin stays
+    // open so more messages can arrive mid-turn (see deliver()).
+    const turn: LiveTurn = { write: (line) => child.stdin.write(line), unseen: [], closed: false };
+    const close = () => {
+      if (turn.closed) return;
+      turn.closed = true;
+      child.stdin.end();
+    };
+    child.stdin.on("error", () => (turn.closed = true)); // the process already exited
+    this.live.set(request.agent.id, turn);
+    turn.write(inputLine(request.prompt));
 
     const parser = new StreamParser(request.cwd);
     let finished = false;
+    let echoes = 0;
+    // A turn's result while delivered messages are still unseen isn't the end:
+    // Claude Code goes on to handle them. Only the last result ends the turn.
+    let held: Extract<AgentEvent, { type: "done" }> | null = null;
     try {
       for await (const raw of createInterface({ input: child.stdout })) {
         for (const event of parser.feed(raw)) {
-          if (event.type === "done") finished = true;
+          if (event.type === "input_echo") {
+            if (echoes++ === 0) continue; // the turn's own prompt
+            const id = turn.unseen.shift();
+            if (id) yield { type: "seen", messageId: id };
+            continue;
+          }
+          if (event.type === "done") {
+            held = event;
+            if (turn.unseen.length > 0) continue; // more to come
+            close();
+            finished = true;
+            held = null;
+          }
           yield event;
         }
+      }
+      if (held) {
+        finished = true;
+        yield held;
       }
       const code = await exited;
       if (!finished) {
@@ -184,6 +241,8 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         yield { type: "done", costUsd: 0, summary: null };
       }
     } finally {
+      close();
+      if (this.live.get(request.agent.id) === turn) this.live.delete(request.agent.id);
       request.signal.removeEventListener("abort", onAbort);
       if (child.exitCode === null) child.kill("SIGTERM");
       rmSync(configDir, { recursive: true, force: true });

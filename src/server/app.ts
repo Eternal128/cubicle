@@ -136,7 +136,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
   });
-  tools = new ToolHost(store, workspace, (agentId, from, text) => orchestrator.notify(agentId, from, text));
+  tools = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
 
   const settings = {
     get: () => currentSettings(store.agents(), liveConfig),

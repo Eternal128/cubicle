@@ -231,6 +231,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 007 | **Never merge, never push to main** | You are the review gate. Cubicle checks branches and commit messages before every push. |
 | 008 | **Pixel-art office in SVG, no game engine** | Crisp, themeable (day and night), clickable and tiny; layout, walking routes and sprites are all unit-tested. |
 | 009 | **Review feedback goes back to the author** | The agent who wrote the code fixes it, replies and updates the same PR; its own replies are marked so they never loop. |
+| 010 | **Messages reach agents mid-turn** | Claude Code's input stays open; it echoes each message when it picks it up, so the UI shows Seen. Keeps the structured events a raw terminal would lose. |
 
 ---
 

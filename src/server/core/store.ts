@@ -226,6 +226,18 @@ export class Store {
     return message;
   }
 
+  message(id: string): Message | undefined {
+    return this.state.messages.find((m) => m.id === id);
+  }
+
+  updateMessage(id: string, patch: Pick<Message, "delivery">): Message {
+    const message = this.message(id);
+    if (!message) throw new Error(`Unknown message ${id}`);
+    Object.assign(message, patch);
+    this.emit({ type: "message", message: { ...message } });
+    return message;
+  }
+
   // ---- action items ----
 
   addActionItem(agentId: string, question: string): ActionItem {

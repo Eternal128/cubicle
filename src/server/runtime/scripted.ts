@@ -43,11 +43,44 @@ export class ScriptedRuntime implements AgentRuntime {
   readonly name = "scripted";
   /** The script for every task the lead has created, by title. */
   private scripts = new Map<string, DemoTask>();
+  /** Messages delivered mid-turn, by agent, waiting for the next step to pick them up. */
+  private mail = new Map<string, { id: string; from: string }[]>();
+  /** The agent whose turn each running script belongs to, so say() and call() can check its mail. */
+  private current = new WeakMap<AbortSignal, string>();
 
   constructor(private readonly options: ScriptedOptions) {}
 
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
-    return request.agent.role === "lead" ? this.leadTurn(request) : this.workerTurn(request);
+    return this.tracked(request, request.agent.role === "lead" ? this.leadTurn(request) : this.workerTurn(request));
+  }
+
+  /** Like a real agent: a message that arrives mid-turn is picked up after the current step. */
+  deliver(agentId: string, messageId: string, text: string): boolean {
+    const box = this.mail.get(agentId);
+    if (!box) return false;
+    box.push({ id: messageId, from: /^Message from (.+?) while you were working/.exec(text)?.[1] ?? "someone" });
+    return true;
+  }
+
+  private async *tracked(request: TurnRequest, turn: AsyncGenerator<AgentEvent>): AsyncGenerator<AgentEvent> {
+    this.mail.set(request.agent.id, []);
+    this.current.set(request.signal, request.agent.id);
+    try {
+      yield* turn;
+      yield* this.checkMail(request.signal); // anything that arrived during the last step
+    } finally {
+      this.mail.delete(request.agent.id);
+    }
+  }
+
+  private async *checkMail(signal: AbortSignal): AsyncGenerator<AgentEvent> {
+    const agentId = this.current.get(signal);
+    const box = agentId ? this.mail.get(agentId) : undefined;
+    while (box && box.length > 0) {
+      const { id, from } = box.shift()!;
+      yield { type: "seen", messageId: id };
+      yield { type: "text", text: from === "human" ? "Got your message. Noted, carrying on!" : `Thanks, ${from}. Noted.` };
+    }
   }
 
   private async pause(signal: AbortSignal, steps = 1) {
@@ -71,6 +104,7 @@ export class ScriptedRuntime implements AgentRuntime {
   ): AsyncGenerator<AgentEvent, boolean> {
     yield { type: "tool", name, summary: summarizeTool(name, input) };
     await this.pause(signal);
+    yield* this.checkMail(signal);
     if (!run) return true;
     try {
       await run();
@@ -87,6 +121,7 @@ export class ScriptedRuntime implements AgentRuntime {
   private async *say(signal: AbortSignal, text: string): AsyncGenerator<AgentEvent> {
     yield { type: "text", text };
     await this.pause(signal);
+    yield* this.checkMail(signal);
   }
 
   private session(agent: Agent): AgentEvent {

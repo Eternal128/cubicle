@@ -34,11 +34,26 @@ export class Orchestrator {
     private options: OrchestratorOptions,
   ) {}
 
-  /** Puts a message in an agent's inbox and runs a turn if it can. */
-  notify(agentId: string, from: string, text: string) {
+  /**
+   * Gets a message to an agent. If it's in the middle of a turn, the message
+   * goes straight in and it sees it after its current step. Otherwise it waits
+   * in the inbox and starts (or joins) the next turn. `messageId` is the chat
+   * message, when there is one, so the UI can show Sent, Waiting and Seen.
+   */
+  notify(agentId: string, from: string, text: string, messageId?: string) {
+    const agent = this.store.agent(agentId);
+    if (agent && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
+      const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
+      if (this.runtime.deliver(agentId, id, liveMessage(from, text))) {
+        if (messageId) this.store.updateMessage(messageId, { delivery: "live" });
+        this.store.log(agentId, "system", `Message from ${from} delivered mid-turn`);
+        return;
+      }
+    }
     const inbox = this.inboxes.get(agentId) ?? [];
-    inbox.push({ from, text });
+    inbox.push({ from, text, messageId });
     this.inboxes.set(agentId, inbox);
+    if (messageId) this.store.updateMessage(messageId, { delivery: "waiting" });
     this.schedule(agentId);
   }
 
@@ -226,6 +241,7 @@ export class Orchestrator {
   private async runTurn(agent: Agent, inbox: InboxItem[], controller: AbortController) {
     const { store } = this;
     store.updateAgent(agent.id, { status: "thinking", activity: "Reading the inbox" });
+    for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
     store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}`);
 
     let failed = false;
@@ -295,6 +311,11 @@ export class Orchestrator {
       case "tool_error":
         store.log(agentId, "error", `${event.name}: ${event.message}`);
         return false;
+      case "seen":
+        if (store.message(event.messageId)) store.updateMessage(event.messageId, { delivery: "seen" });
+        return false;
+      case "input_echo":
+        return false;
       case "done": {
         const agent = store.agent(agentId);
         if (agent) store.updateAgent(agentId, { costUsd: round(agent.costUsd + event.costUsd) });
@@ -306,6 +327,11 @@ export class Orchestrator {
         return true;
     }
   }
+}
+
+/** How a message reads when it arrives in the middle of a turn. */
+export function liveMessage(from: string, text: string): string {
+  return `Message from ${from} while you were working:\n${text.trim()}\n\nTake it into account: if it changes what you're doing, adjust; otherwise carry on.`;
 }
 
 function bubble(text: string): string {

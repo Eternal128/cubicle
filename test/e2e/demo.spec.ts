@@ -62,7 +62,7 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await drawer.getByRole("button", { name: "Resume" }).click();
   await drawer.getByPlaceholder("Message Ada…").fill("Nice work on dark mode!");
   await drawer.getByRole("button", { name: "Send" }).click();
-  await expect(drawer.getByText("Sent to Ada.")).toBeVisible();
+  await expect(drawer.locator(".delivery")).toHaveText(/Seen by Ada/, { timeout: 15_000 });
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
 

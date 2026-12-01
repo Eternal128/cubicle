@@ -82,6 +82,12 @@ export interface Message {
   to: Party;
   text: string;
   at: number;
+  /**
+   * For messages to an agent: "live" went straight into the turn it's in the
+   * middle of, "waiting" sits in its inbox for its next turn, "seen" means it
+   * has picked it up.
+   */
+  delivery?: "live" | "waiting" | "seen";
 }
 
 /** Something an agent needs from the human before it can go on. */

@@ -75,4 +75,11 @@ describe("summarizeTool", () => {
     expect(shortPath("/repo/.cubicle/desks/ada/CONTRIBUTING.md", "/repo/.cubicle/desks/ada")).toBe("CONTRIBUTING.md");
     expect(summarizeTool("Edit", { file_path: "/w/src/deep/nested/file.ts" }, "/w/")).toBe("Editing src/deep/nested/file.ts");
   });
+
+  it("turns Claude Code's echo of an input message into input_echo", () => {
+    const parser = new StreamParser();
+    expect(parser.feed(JSON.stringify({ type: "user", isReplay: true, message: { role: "user", content: [{ type: "text", text: "hi" }] } }))).toEqual([
+      { type: "input_echo" },
+    ]);
+  });
 });
