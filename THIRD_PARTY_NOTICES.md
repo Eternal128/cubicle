@@ -2,7 +2,7 @@
 
 ## addyosmani/agent-skills
 
-The code reviewer's instructions (`reviewerBrief` in `src/server/core/prompts.ts`) adapt the review areas, severity labels and rules from the `code-reviewer` persona in [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills).
+The instructions for the code reviewer and the security, accessibility and performance auditors (`AUDITS` and `auditorBrief` in `src/server/core/prompts.ts`) adapt the review areas, severity guidance and rules from the `code-reviewer`, `security-auditor`, `accessibility-auditor` and `web-performance-auditor` personas in [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills).
 
 ```
 MIT License

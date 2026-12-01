@@ -7,7 +7,7 @@ import type { AgentRuntime } from "../runtime/types.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { Store } from "./store.js";
 import { makeChecker, makeWorker } from "./team.js";
-import { CHECKERS, checker, type CheckerRole } from "../../shared/checkers.js";
+import { CHECKERS, checker, type CheckerRole, noun } from "../../shared/checkers.js";
 import { isActive } from "./tasks.js";
 
 export interface TeamChange {
@@ -56,7 +56,7 @@ export function planCheckerChange(
     const task = current.taskId ? tasks.find((t) => t.id === current.taskId) : undefined;
     if (task && task.status === "checks") {
       const doing = role === "qa" ? "testing" : "reviewing";
-      throw new Error(`${current.name} is ${doing} "${task.title}". Let them finish before changing the ${checker(role).title.toLowerCase()}.`);
+      throw new Error(`${current.name} is ${doing} "${task.title}". Let them finish before changing the ${noun(checker(role))}.`);
     }
   }
   if (!wanted) return { agent: null, added: false, removed: current ?? null };

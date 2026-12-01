@@ -9,7 +9,7 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
 
   // The office opens with the whole team, off for the day.
   await expect(page.getByText("Demo", { exact: true })).toBeVisible();
-  await expect(page.locator(".pixel-person")).toHaveCount(5); // the lead, Ada, Linus, Margaret (QA) and Edsger (Review)
+  await expect(page.locator(".pixel-person")).toHaveCount(8); // the lead, Ada, Linus, and five checkers in their rooms
   await expect(page.getByRole("button", { name: "Start team" })).toBeVisible();
 
   // Ask the lead for something, using the suggested request.
@@ -43,7 +43,9 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await card.locator(".spec summary").click();
   await expect(card.locator(".spec-criteria li")).toHaveCount(3);
   await expect(card.locator(".spec-criteria li.met").first()).toContainText("A switch in the header toggles light and dark");
-  await expect(card.locator(".checks-row .c-passed")).toHaveText(["✓ QA", "✓ Review"]);
+  await expect(card.locator(".checks-row .c-passed")).toHaveText(["✓ QA", "✓ Accessibility", "✓ Review"]);
+  // The accessibility auditor sent it back once: the switch had no name for screen readers.
+  await expect(card.locator(".qa-line").filter({ hasText: "Accessibility:" })).toContainText("✓ approved · after 1 round of changes");
   await expect(card.locator(".qa-line").filter({ hasText: "QA:" })).toContainText("✓ passed");
   await expect(card.locator(".qa-line").filter({ hasText: "Review:" })).toContainText("✓ approved · 1 suggestion");
   // QA caught the weekend bug in the shipping estimate before it reached you.

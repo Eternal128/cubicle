@@ -102,7 +102,7 @@ export function SettingsModal({
                     key={c.role}
                     value={form[c.role]}
                     onChange={(value) => update({ [c.role]: value } as Partial<Settings>)}
-                    hire={`Hire a ${c.title.toLowerCase()}`}
+                    hire={`Hire ${c.a}`}
                     tag={c.tag}
                     who={c.title}
                     help={c.when}

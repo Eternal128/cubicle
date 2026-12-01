@@ -18,6 +18,8 @@ export interface Checker {
   /** The short tag on their name in the office. */
   tag: string;
   title: string;
+  /** The role in a sentence, article and all: "a QA tester", "an accessibility auditor". */
+  a: string;
   /** Their room in the office. */
   room: string;
   /** What they do, in one line (the agent drawer). */
@@ -33,6 +35,7 @@ export const CHECKERS: readonly Checker[] = [
     name: "Margaret",
     tag: "QA",
     title: "QA tester",
+    a: "a QA tester",
     room: "QA lab",
     does: "writes tests against each spec and runs the suite",
     when: "Every finished task goes to QA first: they write tests against its spec (edge cases too), and Cubicle runs your test command itself before the task reaches you. Builders can't change QA's tests.",
@@ -43,6 +46,7 @@ export const CHECKERS: readonly Checker[] = [
     name: "Radia",
     tag: "Security",
     title: "Security auditor",
+    a: "a security auditor",
     room: "Security office",
     does: "looks for holes an attacker could use in high-risk changes",
     when: "High-risk tasks (sign-in, payments, data, secrets, infrastructure, public APIs) go to security after QA. They start from where untrusted data comes in and look for holes someone could really use.",
@@ -53,6 +57,7 @@ export const CHECKERS: readonly Checker[] = [
     name: "Vint",
     tag: "A11y",
     title: "Accessibility auditor",
+    a: "an accessibility auditor",
     room: "Accessibility lab",
     does: "checks UI changes against WCAG: keyboard, screen readers, contrast",
     when: "Tasks that change the UI go to accessibility: keyboard use, screen readers, contrast and forms, each finding tied to a WCAG criterion.",
@@ -63,6 +68,7 @@ export const CHECKERS: readonly Checker[] = [
     name: "Donald",
     tag: "Perf",
     title: "Performance auditor",
+    a: "a performance auditor",
     room: "Performance lab",
     does: "checks changes that could slow things down, without inventing numbers",
     when: "Tasks that could slow things down (loading, rendering, queries, bundles, caching) go to performance. They read the code for what's likely slow and never claim a number they didn't measure.",
@@ -73,6 +79,7 @@ export const CHECKERS: readonly Checker[] = [
     name: "Edsger",
     tag: "Review",
     title: "Code reviewer",
+    a: "a code reviewer",
     room: "Review room",
     does: "reads each change against its spec, approves or asks for changes",
     when: "Every task gets a code review last: correctness, readability, architecture, security and performance, against its spec. The reviewer approves it or sends it back with what must change.",
@@ -91,6 +98,11 @@ export function isAuditor(role: string): role is AuditorRole {
 
 export function checker(role: CheckerRole): Checker {
   return CHECKERS.find((c) => c.role === role)!;
+}
+
+/** The role in the middle of a sentence: "QA tester", "accessibility auditor". */
+export function noun(c: Checker): string {
+  return c.a.replace(/^an? /, "");
 }
 
 export function checkerForGate(gate: CheckGate): Checker {

@@ -69,6 +69,9 @@ function seatIn(room: Rect, inset: number): Seat {
   return { room, desk, seat: { cx: room.x + room.w / 2, cy, r: 18 } };
 }
 
+/** Room left at the bottom for the caption and dock that float over the office. */
+export const HUD_SPACE = 80;
+
 /** The checks wing: a row of rooms as wide as the office, one slot per kind of checker. */
 const WING_SLOTS = 5;
 const ROOM_H = 150;
@@ -109,7 +112,8 @@ export function layoutOffice(workerCount: number, checkers: readonly CheckerRole
     };
   });
   const wingBottom = checkRooms.length > 0 ? wingTop + ROOM_H + 22 : 0;
-  const height = Math.max(gridBottom + WALKWAY, lounge.y + lounge.h + PAD, wingBottom + PAD);
+  // Empty floor at the bottom, under the caption and the dock that float there, so no room hides behind them.
+  const height = Math.max(gridBottom + WALKWAY, lounge.y + lounge.h + PAD, wingBottom + PAD) + HUD_SPACE;
 
   return {
     width: OFFICE_WIDTH,

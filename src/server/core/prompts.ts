@@ -3,7 +3,7 @@
 // whole team's behaviour can be read, and tested, at a glance.
 import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { BLOCKING, findingLine, GATE_LABEL, specText } from "./spec.js";
-import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
+import { type AuditGate, type AuditorRole, checker, isAuditor, noun } from "../../shared/checkers.js";
 import { type ProjectStack, stackSummary } from "./stack.js";
 import type { Agent, Task } from "../../shared/types.js";
 
@@ -191,7 +191,7 @@ const AUDITS: Record<AuditGate, { as: string; first: string; areas: string[]; se
 export function auditorBrief(agent: Agent & { role: AuditorRole }, ctx: BriefContext): string {
   const c = checker(agent.role);
   const a = AUDITS[c.gate as AuditGate];
-  return `You are ${agent.name}, the ${c.title.toLowerCase()} on a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. Your lead is ${ctx.leadName}. A human runs Cubicle and merges every pull request.
+  return `You are ${agent.name}, the ${noun(c)} on a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. Your lead is ${ctx.leadName}. A human runs Cubicle and merges every pull request.
 ${projectLine(ctx)}
 When a task reaches you, Cubicle gives it to you with its spec and its diff, on its branch in your own worktree: ${ctx.cwd}
 ${a.as}

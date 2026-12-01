@@ -12,7 +12,7 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
 
   await page.goto("/?speed=fast");
   await expect(page.getByRole("complementary", { name: "About this demo" })).toContainText("runs right here in your browser");
-  await expect(page.locator(".pixel-person")).toHaveCount(5); // the lead, Ada, Linus, Margaret (QA) and Edsger (Review)
+  await expect(page.locator(".pixel-person")).toHaveCount(8); // the lead, Ada, Linus, and five checkers in their rooms
   await expect(page.getByText("Live", { exact: true })).toBeVisible();
 
   await page.locator(".suggestion").first().click();
@@ -52,7 +52,7 @@ test("the hosted demo plans what you actually ask for, with a caption of who is 
 
 test("the team can be changed in Settings, and the office follows", async ({ page }) => {
   await page.goto("/?speed=fast");
-  await expect(page.locator(".pixel-person")).toHaveCount(5); // the lead, Ada, Linus, Margaret (QA) and Edsger (Review)
+  await expect(page.locator(".pixel-person")).toHaveCount(8); // the lead, Ada, Linus, and five checkers in their rooms
   await page.getByRole("button", { name: "Settings (,)" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Add a worker" }).click();
@@ -68,19 +68,23 @@ test("the team can be changed in Settings, and the office follows", async ({ pag
   await settings.getByRole("tab", { name: "Setup" }).click();
   await expect(settings.getByText("Ready for real agents.")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".pixel-person")).toHaveCount(6);
+  await expect(page.locator(".pixel-person")).toHaveCount(9);
   await expect(page.locator(".tag-skill").filter({ hasText: "Testing" })).toBeVisible();
 
   // The reviewer is hired in the demo, and can be let go while nobody is reviewing.
   await page.getByRole("button", { name: "Settings (,)" }).click();
   await expect(settings.getByLabel("Hire a code reviewer")).toBeChecked();
-  await expect(settings.getByLabel("Reviewer's name")).toHaveValue("Edsger");
+  await expect(settings.getByLabel("Code reviewer's name")).toHaveValue("Edsger");
+  await expect(page.locator("svg.office text").filter({ hasText: "Review room" })).toBeVisible();
   await settings.getByLabel("Hire a code reviewer").uncheck();
   await settings.getByRole("button", { name: "Save" }).click();
   await expect(settings.getByText(/Saved \(for this visit\)/)).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".pixel-person")).toHaveCount(5);
+  await expect(page.locator(".pixel-person")).toHaveCount(8);
   await expect(page.locator(".tag-skill").filter({ hasText: "Review" })).toHaveCount(0);
+  // The room goes with them; the other checkers keep theirs.
+  await expect(page.locator("svg.office text").filter({ hasText: "Review room" })).toHaveCount(0);
+  await expect(page.locator("svg.office text").filter({ hasText: "Security office" })).toBeVisible();
 });
 
 test("Settings shows the detected stack, allows its commands, and takes environment variables", async ({ page }) => {
@@ -108,7 +112,7 @@ test("Settings shows the detected stack, allows its commands, and takes environm
 
 test("each agent has a console that runs commands in their desk", async ({ page }) => {
   await page.goto("/?speed=fast");
-  await expect(page.locator(".pixel-person")).toHaveCount(5); // the lead, Ada, Linus, Margaret (QA) and Edsger (Review)
+  await expect(page.locator(".pixel-person")).toHaveCount(8); // the lead, Ada, Linus, and five checkers in their rooms
   await page.locator("body").press("2"); // 1 is the lead, 2 is Ada
   const drawer = page.getByRole("dialog", { name: "Ada" });
   await drawer.getByLabel(/Command to run in/).fill("npm run dev");

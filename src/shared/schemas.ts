@@ -2,7 +2,7 @@
 // and tool inputs from agents. Server code parses with these; the UI uses the
 // inferred types so both sides agree.
 import { z } from "zod";
-import { CHECKERS, type CheckerRole } from "./checkers.js";
+import { CHECKERS, type CheckerRole, noun } from "./checkers.js";
 import { MAX_WORKERS, WORKER_NAMES } from "./names.js";
 import { SKILL_KEYS, type Skill } from "./skills.js";
 
@@ -241,7 +241,7 @@ export const configSchema = z
       if (!hired?.enabled) continue;
       const name = (hired.name ?? c.name).toLowerCase();
       if (taken.has(name))
-        ctx.addIssue({ code: "custom", path: [c.role, "name"], message: `Someone on the team is already called "${name}". Give the ${c.title.toLowerCase()} another name.` });
+        ctx.addIssue({ code: "custom", path: [c.role, "name"], message: `Someone on the team is already called "${name}". Give the ${noun(c)} another name.` });
       taken.add(name);
     }
     const dupe = names.find((n, i) => names.indexOf(n) !== i);

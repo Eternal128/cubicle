@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Auditors, and a room for every checker (bet)
+- Three new hires in Settings, each read-only like the code reviewer and adapted from an agent-skills persona: a **security auditor** (Radia) for high-risk tasks, an **accessibility auditor** (Vint) for UI work, and a **performance auditor** (Donald) for anything that could get slower.
+- Cubicle routes each task to the auditors it needs, from its words and the files it touches, in a fixed order: QA, security, accessibility, performance, then the code review. Every verdict is checked the same way as the reviewer's.
+- A builder who frees up picks up changes another check asked for at once, not at the next sync.
+- **The checks wing:** every hired checker gets a room along the bottom of the office (QA lab, security office, accessibility lab, performance lab, review room), with a door, its own floor and a prop. Checkers wait in their rooms; the sofa is for builders.
+- **No more speech bubbles.** The newest line anyone says shows as one caption at the bottom of the office, and the speaker's name tag is outlined. Click the caption to open their activity.
+- The demo hires every checker: Vint sends the dark mode toggle back once (the switch had no name for screen readers), and Radia and Donald approve the shipping estimate.
+
 ### Code reviewer (bet)
 - Hire a code reviewer in Settings (on by default in the demo: Edsger). After QA, every finished task goes to the reviewer before it reaches you. They get the spec, the builder's evidence, QA's result and the branch's diff, and check five areas: correctness, readability, architecture, security and performance.
 - Each finding has a severity: critical, required, optional or nit. Cubicle checks the verdict matches: no approval over a critical or required finding, no request for changes without one, and every blocking finding says how to fix it.

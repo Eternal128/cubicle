@@ -75,5 +75,13 @@ describe("each auditor", () => {
     expect(configSchema.safeParse({ security: { enabled: true, name: "Sam" }, performance: { enabled: true, name: "Sam" } }).success).toBe(false);
     expect(configSchema.parse({ security: { enabled: true } }).security).toEqual({ enabled: true, name: "Radia" });
     expect(CHECKERS.map((c) => c.name)).toEqual(["Margaret", "Radia", "Vint", "Donald", "Edsger"]);
+    // Settings and messages read properly: "an accessibility auditor", and QA stays upper case.
+    expect(CHECKERS.map((c) => `Hire ${c.a}`)).toEqual([
+      "Hire a QA tester",
+      "Hire a security auditor",
+      "Hire an accessibility auditor",
+      "Hire a performance auditor",
+      "Hire a code reviewer",
+    ]);
   });
 });
