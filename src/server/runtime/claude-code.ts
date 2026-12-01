@@ -84,7 +84,8 @@ export interface ClaudeCodeOptions {
 
 /** The extra servers this role gets. */
 export function serversFor(role: Role, servers: Record<string, McpServer> = {}): [string, McpServer][] {
-  const as = role === "lead" ? "lead" : "worker"; // QA gets the workers' servers
+  // QA gets the workers' servers; the reviewer only reads, so it gets the lead's.
+  const as = role === "lead" || role === "reviewer" ? "lead" : "worker";
   return Object.entries(servers).filter(([, s]) => s.for.includes(as));
 }
 
@@ -107,8 +108,10 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
   // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
-  const allowed = role === "lead" ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
-  const denied = role === "lead" ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
+  // The lead and the reviewer read: no edits, no shell (and no extra worker tool rules).
+  const readOnly = role === "lead" || role === "reviewer";
+  const allowed = readOnly ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
+  const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
 
   return [
     "-p",
@@ -125,8 +128,10 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
+    // The reviewer works in a builder's branch: that branch's .claude/settings.json (hooks, permissions) mustn't apply to it.
+    ...(role === "reviewer" ? ["--setting-sources", "user"] : []),
     "--permission-mode",
-    role === "lead" ? "default" : "acceptEdits",
+    readOnly ? "default" : "acceptEdits",
     "--allowedTools",
     ...allowed,
     "--disallowedTools",

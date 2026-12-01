@@ -29,9 +29,9 @@ export function samePlace(a: Place, b: Place): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** Everyone with a desk on the team floor, in seat order: the builders, then QA. */
+/** Everyone with a desk on the team floor, in seat order: the builders, then QA, then the reviewer. */
 export function deskAgents(agents: Agent[]): Agent[] {
-  return [...agents.filter((a) => a.role === "worker"), ...agents.filter((a) => a.role === "qa")];
+  return [...agents.filter((a) => a.role === "worker"), ...agents.filter((a) => a.role === "qa"), ...agents.filter((a) => a.role === "reviewer")];
 }
 
 /** Where an agent belongs when it has no errand: its desk, or the sofa when free. */
@@ -69,6 +69,11 @@ export function errandsBetween(prev: TeamState | null, next: TeamState): Errand[
     const qaBefore = before?.checks?.find((c) => c.gate === "qa")?.status;
     const qa = next.agents.find((a) => a.role === "qa");
     if (qa && qaNow === "running" && qaBefore !== "running") errands.push({ agentId: qa.id, to: { kind: "tray" }, dwellMs: 1000 });
+    // So does the reviewer, when it's their turn.
+    const reviewNow = task.checks?.find((c) => c.gate === "review")?.status;
+    const reviewBefore = before?.checks?.find((c) => c.gate === "review")?.status;
+    const reviewer = next.agents.find((a) => a.role === "reviewer");
+    if (reviewer && reviewNow === "running" && reviewBefore !== "running") errands.push({ agentId: reviewer.id, to: { kind: "tray" }, dwellMs: 1000 });
   }
 
   const seen = new Set(prev.messages.map((m) => m.id));

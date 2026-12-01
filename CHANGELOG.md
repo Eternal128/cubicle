@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Code reviewer (bet)
+- Hire a code reviewer in Settings (on by default in the demo: Edsger). After QA, every finished task goes to the reviewer before it reaches you. They get the spec, the builder's evidence, QA's result and the branch's diff, and check five areas: correctness, readability, architecture, security and performance.
+- Each finding has a severity: critical, required, optional or nit. Cubicle checks the verdict matches: no approval over a critical or required finding, no request for changes without one, and every blocking finding says how to fix it.
+- The reviewer only reads: no edits or shell, and Cubicle refuses a review if the branch changed while it was being reviewed.
+- Changes requested go back to the builder with what must change, apart from what's only a suggestion; the fix goes through QA and review again, and the reviewer checks what it asked for. Reviews stay inside Cubicle: nothing is posted on GitHub, and only you merge.
+- Cards show the verdict, the summary, the findings, and how many rounds of changes it took. Edsger has a desk and a Review tag in the office.
+- The reviewer's method is adapted from the code-reviewer persona in [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, see `THIRD_PARTY_NOTICES.md`).
+
 ### QA tester (bet)
 - Hire a QA tester in Settings (on by default in the demo: Margaret). Every finished task goes to QA before it reaches you: QA gets the branch in its own worktree, writes tests against the spec and its edge cases, and reports pass or fail with `report_tests`.
 - Cubicle checks QA's word itself: QA's commits may only touch test files, and Cubicle runs your test command (Settings, or the detected one) in QA's copy and goes by its exit code. If there's no test command, the card says the result wasn't verified.

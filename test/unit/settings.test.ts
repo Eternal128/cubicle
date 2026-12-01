@@ -60,6 +60,7 @@ describe("settings and the config file", () => {
       env: {},
       keepAgentsRunning: true,
       qa: { enabled: false, name: "Margaret" },
+      reviewer: { enabled: false, name: "Edsger" },
     });
   });
 

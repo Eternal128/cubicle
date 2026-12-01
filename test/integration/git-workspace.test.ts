@@ -151,6 +151,24 @@ describe("GitWorkspace: what QA needs", () => {
   });
 });
 
+describe("GitWorkspace: what the reviewer reads", () => {
+  it("gives the branch's whole change against the base branch, and says when it was cut", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/review-me");
+    writeFileSync(join(desk.path, "theme.js"), "export const theme = 'dark';\n");
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add theme");
+    git(repo, "commit", "-q", "--allow-empty", "-m", "Main moves on"); // not part of the branch's change
+
+    const { patch, cut } = await ws.branchDiff("feat/review-me", 40_000);
+    expect(cut).toBe(false);
+    expect(patch).toMatch(/theme\.js \| 1 \+/);
+    expect(patch).toContain("diff --git a/theme.js b/theme.js");
+    expect(patch).toContain("+export const theme = 'dark';");
+    expect(await ws.branchDiff("feat/review-me", 40)).toEqual({ patch: patch.slice(0, 40), cut: true });
+  });
+});
+
 describe("githubRepoPath", () => {
   it.each([
     ["https://github.com/Eternal128/cubicle.git", "Eternal128/cubicle"],

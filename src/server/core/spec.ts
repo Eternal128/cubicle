@@ -1,7 +1,7 @@
 // Specs and handoffs: the rules Cubicle checks itself, so a task only moves
 // forward on facts, never on an agent saying "looks good". Pure, so every rule
 // is unit-tested and the browser demo runs the same checks.
-import type { BuildReport, CheckGate, CheckStep, RiskReason, TaskSpec } from "../../shared/types.js";
+import type { BuildReport, CheckGate, CheckStep, ReviewFinding, ReviewSeverity, RiskReason, TaskSpec } from "../../shared/types.js";
 import type { FileChange } from "../workspace/types.js";
 
 export const RISK_REASONS: RiskReason[] = ["auth", "payments", "data", "infra", "security", "public_api"];
@@ -190,3 +190,30 @@ export function ownedAfter(before: Record<string, string> | undefined, changes: 
   return Object.fromEntries([...kept, ...added]);
 }
 
+/** Findings that block a task: it can't be approved while one is open. */
+export const BLOCKING: readonly ReviewSeverity[] = ["critical", "required"];
+
+/**
+ * A review's verdict has to match its findings: no approval over a critical or
+ * required finding, no request for changes without one, and every blocking
+ * finding says what to do. Returns what's wrong, or null.
+ */
+export function checkReview(review: { verdict: "approve" | "request_changes"; findings: ReviewFinding[] }): string | null {
+  const blocking = review.findings.filter((f) => BLOCKING.includes(f.severity));
+  if (review.verdict === "approve" && blocking.length > 0) {
+    return `You can't approve with ${blocking.length === 1 ? "a" : blocking.length} ${blocking.map((f) => f.severity).join(" and ")} finding${blocking.length === 1 ? "" : "s"} open. Request changes, or lower the severity if it really doesn't block the merge.`;
+  }
+  if (review.verdict === "request_changes" && blocking.length === 0) {
+    return "Requesting changes needs at least one critical or required finding: the change the builder must make. If everything left is optional or a nit, approve.";
+  }
+  const unsafe = review.findings.find((f) => !safeRepoPath(f.file) || /^\.(git|cubicle)(\/|$)/.test(f.file));
+  if (unsafe) return `"${unsafe.file}" isn't a path in the repo. Use the repo-relative path, like src/app.ts.`;
+  const noFix = blocking.find((f) => (f.fix?.trim().length ?? 0) < 3);
+  if (noFix) return `Say how to fix the ${noFix.severity} finding in ${noFix.file}: "${noFix.issue}". The builder needs to know what to change.`;
+  return null;
+}
+
+/** One finding as a line: "required · correctness · src/a.ts:12: … Fix: …". */
+export function findingLine(f: ReviewFinding): string {
+  return `${f.severity} · ${f.axis} · ${f.file}${f.line ? `:${f.line}` : ""}: ${f.issue}${f.fix ? ` Fix: ${f.fix}` : ""}`;
+}

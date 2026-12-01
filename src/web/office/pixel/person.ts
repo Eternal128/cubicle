@@ -278,6 +278,8 @@ const LOOKS: Record<string, Look> = {
   Guido: { style: "curly", hair: "#2b2320", hairShade: "#1a1412", skin: SKIN.c, shirt: "#e05a5a", shirtShade: "#bd4444", trousers: "#373b4c" },
   // QA (when hired): a lab coat white with a teal collar.
   Margaret: { style: "long", hair: "#c9c2b8", hairShade: "#a59e94", skin: SKIN.b, shirt: "#eef1f4", shirtShade: "#3aa3a0", trousers: "#2c3144" },
+  // The reviewer (when hired): grey hair, a navy cardigan.
+  Edsger: { style: "short", hair: "#9a9a9a", hairShade: "#767676", skin: SKIN.a, shirt: "#3f4f7d", shirtShade: "#2f3c62", trousers: "#2a2e3c" },
   Ken: { style: "curly", hair: "#151215", hairShade: "#000000", skin: SKIN.d, shirt: "#b5653a", shirtShade: "#934f2b", trousers: "#353845" },
 };
 

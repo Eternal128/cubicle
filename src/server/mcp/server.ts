@@ -18,6 +18,7 @@ import {
   sendMessageInput,
   replyToReviewInput,
   reportTestsInput,
+  submitReviewInput,
   updateTaskInput,
 } from "../../shared/schemas.js";
 import type { Agent } from "../../shared/types.js";
@@ -39,6 +40,7 @@ export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
   lead: ["list_tasks", "create_task", "edit_task", "assign_task", "send_message", "ask_human"],
   worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human"],
   qa: ["list_tasks", "get_my_task", "report_tests", "send_message", "ask_human"],
+  reviewer: ["list_tasks", "get_my_task", "submit_review", "send_message", "ask_human"],
 };
 
 export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
@@ -134,6 +136,18 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
         inputSchema: reportTestsInput,
       },
       (input) => respond(() => tools.reportTests(id, input)),
+    );
+  }
+
+  if (has("submit_review")) {
+    server.registerTool(
+      "submit_review",
+      {
+        description:
+          "Hand back the task you reviewed: approve, or request_changes with what must change. Every finding has a severity (critical, required, optional, nit), one of the five areas, and a file. Cubicle checks the verdict matches the findings.",
+        inputSchema: submitReviewInput,
+      },
+      (input) => respond(() => tools.submitReview(id, input)),
     );
   }
 

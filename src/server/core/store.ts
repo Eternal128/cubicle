@@ -152,6 +152,11 @@ export class Store {
     return this.state.agents.find((a) => a.role === "qa");
   }
 
+  /** The code reviewer, if one is hired. */
+  reviewer(): Agent | undefined {
+    return this.state.agents.find((a) => a.role === "reviewer");
+  }
+
   updateAgent(id: string, patch: Partial<Omit<Agent, "id" | "role" | "name">>): Agent {
     const agent = this.agent(id);
     if (!agent) throw new Error(`Unknown agent ${id}`);
@@ -206,8 +211,8 @@ export class Store {
   }
 
   /** Replaces the workers (Settings changed the team). The lead stays. */
-  replaceWorkers(workers: Agent[], qa: Agent | null | undefined = this.qa()) {
-    this.state.agents = [this.lead(), ...workers.map((w) => ({ ...w })), ...(qa ? [{ ...qa }] : [])];
+  replaceWorkers(workers: Agent[], qa: Agent | null | undefined = this.qa(), reviewer: Agent | null | undefined = this.reviewer()) {
+    this.state.agents = [this.lead(), ...workers.map((w) => ({ ...w })), ...(qa ? [{ ...qa }] : []), ...(reviewer ? [{ ...reviewer }] : [])];
     this.emit({ type: "snapshot", state: this.snapshot() });
   }
 

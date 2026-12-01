@@ -120,6 +120,12 @@ export interface Workspace {
   diffFiles(from: string, to: string, paths: string[]): Promise<string>;
 
   /**
+   * The whole change a branch makes against the base branch, as a patch, cut
+   * at `maxChars`: what the reviewer reads. Returns whether it was cut.
+   */
+  branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
+
+  /**
    * Runs a command in a worker's desk and reports how it went: Cubicle's own
    * check of QA's work. The output is cut to its last lines.
    */

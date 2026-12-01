@@ -9,7 +9,7 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
 
   // The office opens with the whole team, off for the day.
   await expect(page.getByText("Demo", { exact: true })).toBeVisible();
-  await expect(page.locator(".pixel-person")).toHaveCount(4); // the lead, Ada, Linus and Margaret (QA)
+  await expect(page.locator(".pixel-person")).toHaveCount(5); // the lead, Ada, Linus, Margaret (QA) and Edsger (Review)
   await expect(page.getByRole("button", { name: "Start team" })).toBeVisible();
 
   // Ask the lead for something, using the suggested request.
@@ -43,13 +43,19 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await card.locator(".spec summary").click();
   await expect(card.locator(".spec-criteria li")).toHaveCount(3);
   await expect(card.locator(".spec-criteria li.met").first()).toContainText("A switch in the header toggles light and dark");
-  await expect(card.locator(".checks-row .c-passed")).toContainText("QA");
-  await expect(card.locator(".qa-line")).toContainText("✓ passed");
+  await expect(card.locator(".checks-row .c-passed")).toHaveText(["✓ QA", "✓ Review"]);
+  await expect(card.locator(".qa-line").filter({ hasText: "QA:" })).toContainText("✓ passed");
+  await expect(card.locator(".qa-line").filter({ hasText: "Review:" })).toContainText("✓ approved · 1 suggestion");
   // QA caught the weekend bug in the shipping estimate before it reached you.
   const shipping = page.locator(".col-done .card").filter({ hasText: "shipping estimate" });
   await shipping.locator(".spec summary").click();
-  await expect(shipping.locator(".qa-line")).toContainText("Cubicle ran");
+  await expect(shipping.locator(".qa-line").filter({ hasText: "QA:" })).toContainText("Cubicle ran");
   await expect(page.locator(".tag-skill").filter({ hasText: "QA" })).toBeVisible();
+  await expect(page.locator(".tag-skill").filter({ hasText: "Review" })).toBeVisible();
+  // The reviewer asked for one change to the cart tests before approving them.
+  const cart = page.locator(".col-done .card").filter({ hasText: "cart total" });
+  await cart.locator(".spec summary").click();
+  await expect(cart.locator(".qa-line").filter({ hasText: "Review:" })).toContainText("✓ approved · after 1 round of changes");
   await expect(page.locator(".msg").filter({ hasText: "Opened PR" }).first()).toBeVisible();
   await expect(page.locator(".spend")).not.toHaveText("$0.00");
   await page.keyboard.press("Escape");

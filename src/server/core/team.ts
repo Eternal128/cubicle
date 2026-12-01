@@ -49,12 +49,18 @@ export function makeQa(qa: { name: string; model?: string }): Agent {
   return makeAgent(qa.name.toLowerCase(), qa.name, "qa", null, qa.model ?? null);
 }
 
+/** The code reviewer, when hired. */
+export function makeReviewer(reviewer: { name: string; model?: string }): Agent {
+  return makeAgent(reviewer.name.toLowerCase(), reviewer.name, "reviewer", null, reviewer.model ?? null);
+}
+
 export function initialState(
   repoName: string,
   workers: number,
   demo: boolean,
   team?: TeamMember[],
   qa?: { enabled: boolean; name: string; model?: string },
+  reviewer?: { enabled: boolean; name: string; model?: string },
 ): TeamState {
   return {
     repoName,
@@ -64,6 +70,7 @@ export function initialState(
       makeAgent("lead", LEAD_NAME, "lead"),
       ...workerSeats(workers, team).map(makeWorker),
       ...(qa?.enabled ? [makeQa(qa)] : []),
+      ...(reviewer?.enabled ? [makeReviewer(reviewer)] : []),
     ],
     tasks: [],
     messages: [],

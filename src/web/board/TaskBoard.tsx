@@ -204,6 +204,7 @@ function SpecSummary({ task }: { task: Task }) {
           </p>
         )}
         {task.qa && <QaLine qa={task.qa} />}
+        {task.codeReview && <ReviewLine review={task.codeReview} />}
         {task.build && (
           <p className="spec-tested">
             <strong>Tested:</strong>{" "}
@@ -281,5 +282,63 @@ function QaLine({ qa }: { qa: NonNullable<Task["qa"]> }) {
         </ul>
       )}
     </div>
+  );
+}
+
+/** The reviewer's last word: the verdict, what must change, and what's only a suggestion. */
+function ReviewLine({ review }: { review: NonNullable<Task["codeReview"]> }) {
+  const blocking = review.findings.filter((f) => f.severity === "critical" || f.severity === "required");
+  const suggestions = review.findings.length - blocking.length;
+  const shown = review.approved ? review.findings : blocking;
+  return (
+    <div className={`qa-line ${review.approved ? "qa-pass" : "qa-fail"}`}>
+      <strong>Review:</strong> <span className="qa-verdict">{review.approved ? "✓ approved" : "✗ changes requested"}</span>
+      {review.approved && review.changesAsked > 0 && (
+        <span className="muted">
+          {" "}
+          · after {review.changesAsked} round{review.changesAsked === 1 ? "" : "s"} of changes
+        </span>
+      )}
+      {review.approved && suggestions > 0 && (
+        <span className="muted">
+          {" "}
+          · {suggestions} suggestion{suggestions === 1 ? "" : "s"}
+        </span>
+      )}
+      <span className="review-summary">{review.summary}</span>
+      {shown.length > 0 && (
+        <ul className="review-findings">
+          {shown.map((f, i) => (
+            <li key={`${f.file}:${f.line ?? 0}:${i}`}>
+              <span className={`sev sev-${f.severity}`}>{f.severity}</span>{" "}
+              <code>
+                <BreakablePath path={f.file} />
+                {f.line ? `:${f.line}` : ""}
+              </code>{" "}
+              {f.issue}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A file path that wraps after its slashes, not in the middle of a name. */
+function BreakablePath({ path }: { path: string }) {
+  const parts = path.split("/");
+  return (
+    <>
+      {parts.map((part, i) => (
+        <span key={i}>
+          {part}
+          {i < parts.length - 1 && (
+            <>
+              /<wbr />
+            </>
+          )}
+        </span>
+      ))}
+    </>
   );
 }
