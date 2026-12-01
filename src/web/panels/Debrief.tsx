@@ -35,7 +35,7 @@ export function DebriefCard({
           <div>
             <h2 id="debrief-title">{automatic ? "While you were away" : "Since you last caught up"}</h2>
             <p className="muted small debrief-when">
-              {awayFor(d.now - d.since)} · since {clock(d.since)}
+              {awayFor(d.now - d.since)} · since {since(d)}
             </p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close (Esc)">
@@ -51,7 +51,7 @@ export function DebriefCard({
         </dl>
 
         {d.quiet ? (
-          <p className="debrief-quiet">Nothing new since {clock(d.since)}. {running ? "The team is on and waiting for work." : "The team is stopped."}</p>
+          <p className="debrief-quiet">Nothing new since {since(d)}. {running ? "The team is on and waiting for work." : "The team is stopped."}</p>
         ) : (
           <>
             {d.fromLead && lead && (
@@ -161,3 +161,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function list(names: string[]): string {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
+
+/** "14:05", or "Mon 30 Nov, 14:05" when it was a day or more ago. */
+function since(d: Debrief): string {
+  if (d.now - d.since < 24 * 60 * 60_000) return clock(d.since);
+  return `${new Date(d.since).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}, ${clock(d.since)}`;
+}
+

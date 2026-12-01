@@ -28,11 +28,12 @@ function team(): TeamState {
 function away(): { before: TeamState; after: TeamState } {
   const before = team();
   before.agents = before.agents.map((a) => (a.id === "ada" ? { ...a, costUsd: 1, turns: 4 } : a));
-  before.tasks = [task("t1", "review", LEFT - 5000), task("t2", "in_progress", LEFT - 5000), task("t3", "done", LEFT - 9000)];
+  before.tasks = [task("t1", "review", LEFT - 5000), task("t2", "in_progress", LEFT - 5000), task("t3", "done", LEFT - 9000), task("t4", "review", LEFT - 1000)];
   const after: TeamState = {
     ...before,
-    agents: before.agents.map((a) => (a.id === "ada" ? { ...a, costUsd: 1.42, turns: 7 } : a.id === "lead" ? { ...a, costUsd: 0.1, turns: 2 } : a)),
-    tasks: [task("t1", "done", LEFT + 60_000), task("t2", "review", LEFT + 120_000), task("t3", "done", LEFT - 9000), task("t4", "review", LEFT - 1000)],
+    agents: before.agents.map((a) => (a.id === "ada" ? { ...a, costUsd: 1.42, turns: 7, status: "error" as const } : a.id === "lead" ? { ...a, costUsd: 0.1, turns: 2 } : a)),
+    // t4 was already ready; a PR sync touched it while you were away, which isn't news.
+    tasks: [task("t1", "done", LEFT + 60_000), task("t2", "review", LEFT + 120_000), task("t3", "done", LEFT - 9000), task("t4", "review", LEFT + 90_000)],
     actionItems: [
       { id: "q1", agentId: "linus", question: "Business days or calendar days?", answer: null, at: LEFT + 30_000 },
       { id: "q2", agentId: "linus", question: "Old, answered", answer: "yes", at: LEFT - 100 },
@@ -69,6 +70,20 @@ describe("the debrief", () => {
     expect(Number(d.spentUsd.toFixed(2))).toBe(0.52);
     expect(d.quiet).toBe(false);
     expect(worthShowing(d)).toBe(true);
+  });
+
+  it("doesn't count routine command errors as problems, only someone stuck", () => {
+    const { before, after } = away();
+    const calm = { ...after, agents: after.agents.map((a) => ({ ...a, status: "idle" as const })) };
+    expect(debrief(calm, visitOf(before, LEFT), BACK).problems).toEqual([]); // l2 is still in the log
+  });
+
+  it("stays shut when the only change is a PR sync touching a task that was already ready", () => {
+    const { before } = away();
+    const touched = { ...before, tasks: before.tasks.map((t) => (t.status === "review" ? { ...t, updatedAt: BACK - 1000 } : t)) };
+    const d = debrief(touched, visitOf(before, LEFT), BACK);
+    expect(d.newlyReady).toBe(0);
+    expect(worthShowing(d)).toBe(false);
   });
 
   it("stays shut after a short absence, or when nothing happened", () => {

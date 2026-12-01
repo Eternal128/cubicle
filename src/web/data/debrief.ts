@@ -8,6 +8,9 @@ export interface Visit {
   at: number;
   cost: Record<string, number>;
   turns: Record<string, number>;
+  /** Tasks ready for you, and done, at the time: "new" means not in these. */
+  ready?: string[];
+  done?: string[];
 }
 
 export interface AgentDebrief {
@@ -48,6 +51,8 @@ export function visitOf(state: TeamState, now: number): Visit {
     at: now,
     cost: Object.fromEntries(state.agents.map((a) => [a.id, a.costUsd])),
     turns: Object.fromEntries(state.agents.map((a) => [a.id, a.turns])),
+    ready: state.tasks.filter((t) => t.status === "review").map((t) => t.id),
+    done: state.tasks.filter((t) => t.status === "done").map((t) => t.id),
   };
 }
 
@@ -56,11 +61,15 @@ const since = (now: number, then: number | undefined) => Math.max(0, now - (then
 
 export function debrief(state: TeamState, visit: Visit, now: number): Debrief {
   const after = (at: number) => at > visit.at;
-  const merged = state.tasks.filter((t) => t.status === "done" && after(t.updatedAt));
+  // By which tasks were ready or done then, not by update times: PR syncs touch tasks all the time.
+  const wasDone = new Set(visit.done ?? []);
+  const wasReady = new Set(visit.ready ?? []);
+  const merged = state.tasks.filter((t) => t.status === "done" && (visit.done ? !wasDone.has(t.id) : after(t.updatedAt)));
   const ready = state.tasks.filter((t) => t.status === "review");
   const questions = state.actionItems.filter((i) => i.answer === null && !i.dismissed);
   const name = (id: string) => state.agents.find((a) => a.id === id)?.name ?? id;
-  const problems = [...new Set(state.log.filter((l) => l.kind === "error" && after(l.at)).map((l) => name(l.agentId)))];
+  // Stuck now, not every failed command along the way (those are routine).
+  const problems = state.agents.filter((a) => a.status === "error").map((a) => a.name);
   const agents = state.agents
     .map((a): AgentDebrief => {
       const said = state.log.filter((l) => l.agentId === a.id && l.kind === "result" && after(l.at)).at(-1);
@@ -69,7 +78,7 @@ export function debrief(state: TeamState, visit: Visit, now: number): Debrief {
     .filter((a) => a.turns > 0 || a.spentUsd > 0);
   const lead = state.agents.find((a) => a.role === "lead");
   const fromLead = state.messages.filter((m) => m.from === lead?.id && m.to === "human" && after(m.at)).at(-1) ?? null;
-  const newlyReady = ready.filter((t) => after(t.updatedAt)).length;
+  const newlyReady = ready.filter((t) => (visit.ready ? !wasReady.has(t.id) : after(t.updatedAt))).length;
   const spentUsd = agents.reduce((sum, a) => sum + a.spentUsd, 0);
   const quiet = merged.length === 0 && newlyReady === 0 && agents.length === 0 && problems.length === 0 && !questions.some((q) => after(q.at));
   return { since: visit.at, now, merged, ready, newlyReady, questions, problems, spentUsd, agents, fromLead, quiet };

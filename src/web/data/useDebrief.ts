@@ -14,7 +14,14 @@ function load(repo: string): Visit | null {
   try {
     const raw = localStorage.getItem(key(repo));
     const visit = raw ? (JSON.parse(raw) as Partial<Visit>) : null;
-    return visit && typeof visit.at === "number" ? { at: visit.at, cost: visit.cost ?? {}, turns: visit.turns ?? {} } : null;
+    if (!visit || typeof visit.at !== "number") return null;
+    return {
+      at: visit.at,
+      cost: visit.cost ?? {},
+      turns: visit.turns ?? {},
+      ...(Array.isArray(visit.ready) ? { ready: visit.ready } : {}),
+      ...(Array.isArray(visit.done) ? { done: visit.done } : {}),
+    };
   } catch {
     return null;
   }
@@ -51,13 +58,18 @@ export function useDebrief(state: TeamState | null): DebriefControl {
     const now = Date.now();
     const last = remember ? load(state.repoName) : null;
     if (last && worthShowing(debrief(state, last, now))) setFrom({ visit: last, open: true, automatic: true });
-    else setFrom({ visit: visitOf(state, now), open: false, automatic: false });
+    // Not worth opening now, but "w" still counts from when you last looked.
+    else setFrom({ visit: last ?? visitOf(state, now), open: false, automatic: false });
   }, [state, from, remember]);
 
   // While you're looking, keep the "last looked" note fresh.
   const savedAt = useRef(0);
+  // While a debrief that opened by itself is unread, the last visit stays as it was:
+  // a reload or crash brings the same debrief back.
+  const unread = useRef(false);
+  unread.current = !!from?.open && from.automatic;
   useEffect(() => {
-    if (!state || !from || !remember || document.visibilityState !== "visible") return;
+    if (!state || !from || !remember || unread.current || document.visibilityState !== "visible") return;
     const now = Date.now();
     if (now - savedAt.current < SAVE_EVERY_MS) return;
     savedAt.current = now;
@@ -73,7 +85,7 @@ export function useDebrief(state: TeamState | null): DebriefControl {
       const now = Date.now();
       if (document.visibilityState === "hidden") {
         hidden = visitOf(s, now);
-        if (!s.demo) save(s.repoName, hidden);
+        if (!s.demo && !unread.current) save(s.repoName, hidden);
       } else if (hidden) {
         const away = hidden;
         hidden = null;
