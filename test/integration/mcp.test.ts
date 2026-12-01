@@ -1,0 +1,93 @@
+// Drives Cubicle's tools through the real MCP protocol, the way Claude Code does.
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { App } from "../../src/server/app.js";
+import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
+import { demoApp, mcpClient, text, type ToolCall } from "../helpers.js";
+
+let app: App;
+let lead: Client;
+let ada: Client;
+
+beforeEach(async () => {
+  app = await demoApp();
+  lead = await mcpClient(app, "lead");
+  ada = await mcpClient(app, "ada");
+});
+
+afterEach(async () => {
+  await lead.close();
+  await ada.close();
+  await app.close();
+});
+
+const call = (client: Client, name: string, args: Record<string, unknown> = {}) =>
+  client.callTool({ name, arguments: args }) as Promise<ToolCall>;
+
+describe("MCP tools", () => {
+  it("gives each role only its own tools", async () => {
+    const leadTools = (await lead.listTools()).tools.map((t) => t.name).sort();
+    const workerTools = (await ada.listTools()).tools.map((t) => t.name).sort();
+    expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "list_tasks", "send_message"]);
+    expect(workerTools).toEqual(["ask_human", "get_my_task", "list_tasks", "open_pull_request", "send_message", "update_task"]);
+  });
+
+  it("runs a task from creation to pull request", async () => {
+    const created = text(await call(lead, "create_task", { title: "Add a dark mode toggle", description: "Header switch. Done when tests pass." }));
+    const taskId = /task_\w+/.exec(created)![0];
+
+    expect(text(await call(lead, "assign_task", { taskId, workerName: "ada" }))).toContain("feat/add-a-dark-mode-toggle");
+    expect(text(await call(ada, "get_my_task"))).toContain("Header switch.");
+    await call(ada, "update_task", { status: "in_progress", note: "Starting" });
+
+    const noCommits = await call(ada, "open_pull_request", { title: "Add toggle", body: "What and how tested." });
+    expect(noCommits.isError).toBe(true);
+    expect(text(noCommits)).toMatch(/no commits/);
+
+    (app.workspace as MemoryWorkspace).commit("feat/add-a-dark-mode-toggle", "Add dark mode toggle");
+    const opened = await call(ada, "open_pull_request", { title: "Add toggle", body: "What and how tested." });
+    expect(opened.isError).toBeFalsy();
+    expect(text(opened)).toContain("/pull/1");
+
+    const task = app.store.task(taskId)!;
+    expect(task.status).toBe("review");
+    expect(task.prUrl).toMatch(/\/pull\/1$/);
+    expect(app.store.agent("ada")!.taskId).toBeNull();
+  });
+
+  it("refuses commits and PR bodies with AI attribution", async () => {
+    const taskId = /task_\w+/.exec(text(await call(lead, "create_task", { title: "Fix footer", description: "Links." })))![0];
+    await call(lead, "assign_task", { taskId, workerName: "Ada" });
+    const ws = app.workspace as MemoryWorkspace;
+    ws.commit("feat/fix-footer", "Fix footer\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
+
+    const refused = await call(ada, "open_pull_request", { title: "Fix footer", body: "Fixed." });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toMatch(/AI attribution/);
+
+    ws.commits.set("feat/fix-footer", ["Fix footer"]);
+    const body = await call(ada, "open_pull_request", { title: "Fix footer", body: "Fixed.\n\n🤖 Generated with [Claude Code](https://claude.com)" });
+    expect(text(body)).toMatch(/Remove the AI attribution/);
+  });
+
+  it("validates input before Cubicle sees it", async () => {
+    const result = await call(lead, "create_task", { title: "", description: "x" });
+    expect(result.isError).toBe(true);
+    expect(app.store.tasks()).toHaveLength(0);
+  });
+
+  it("explains refusals so the model can recover", async () => {
+    const t1 = /task_\w+/.exec(text(await call(lead, "create_task", { title: "One", description: "1" })))![0];
+    const t2 = /task_\w+/.exec(text(await call(lead, "create_task", { title: "Two", description: "2" })))![0];
+    await call(lead, "assign_task", { taskId: t1, workerName: "Ada" });
+    expect(text(await call(lead, "assign_task", { taskId: t2, workerName: "Ada" }))).toMatch(/Ada is busy with task_/);
+    expect(text(await call(lead, "assign_task", { taskId: t2, workerName: "Zed" }))).toMatch(/No worker called "Zed".*Ada, Linus/);
+    expect(text(await call(lead, "create_task", { title: "one", description: "dup" }))).toMatch(/already an open task/);
+    expect(text(await call(ada, "send_message", { to: "Nobody", text: "hi" }))).toMatch(/No one called/);
+  });
+
+  it("turns ask_human into an action item", async () => {
+    await call(ada, "ask_human", { question: "Business days or calendar days?" });
+    expect(app.store.snapshot().actionItems).toMatchObject([{ agentId: "ada", question: "Business days or calendar days?", answer: null }]);
+  });
+});

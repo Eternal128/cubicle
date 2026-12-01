@@ -1,0 +1,135 @@
+// Cubicle's MCP server: the "office phone" agents use to act. Each agent has
+// its own endpoint, /mcp/<agentId>, and sees only the tools for its role.
+// Every tool is a thin wrapper around ToolHost; inputs are validated by the
+// zod shapes in shared/schemas.ts before ToolHost sees them.
+//
+// Stateless Streamable HTTP: a fresh server and transport per request. Agent
+// identity comes from the URL, which only Cubicle hands out (and the HTTP
+// layer only accepts requests from this machine).
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import {
+  askHumanInput,
+  assignTaskInput,
+  createTaskInput,
+  openPullRequestInput,
+  sendMessageInput,
+  updateTaskInput,
+} from "../../shared/schemas.js";
+import type { Agent } from "../../shared/types.js";
+import { ToolError, type ToolHost } from "../core/tool-host.js";
+
+type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+
+async function respond(fn: () => string | Promise<string>): Promise<ToolResult> {
+  try {
+    return { content: [{ type: "text", text: await fn() }] };
+  } catch (error) {
+    if (error instanceof ToolError) return { content: [{ type: "text", text: error.message }], isError: true };
+    return { content: [{ type: "text", text: `Cubicle error: ${(error as Error).message}` }], isError: true };
+  }
+}
+
+/** The tool names each role gets. Exported for tests and docs. */
+export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
+  lead: ["list_tasks", "create_task", "assign_task", "send_message", "ask_human"],
+  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "send_message", "ask_human"],
+};
+
+export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
+  const server = new McpServer({ name: "cubicle", version: "0.1.0" });
+  const id = agent.id;
+  const has = (tool: string) => ROLE_TOOLS[agent.role].includes(tool);
+
+  server.registerTool(
+    "list_tasks",
+    { description: "See the task board: every task with its status, assignee and pull request, plus which workers are free." },
+    () => respond(() => tools.listTasks()),
+  );
+
+  server.registerTool(
+    "send_message",
+    { description: "Send a short message to a teammate by name, or to 'human'.", inputSchema: sendMessageInput },
+    (input) => respond(() => tools.sendMessage(id, input)),
+  );
+
+  server.registerTool(
+    "ask_human",
+    {
+      description:
+        "Ask the human a question you can't answer yourself: a decision, an API key, an approval. It shows up as an action item. End your turn after asking.",
+      inputSchema: askHumanInput,
+    },
+    (input) => respond(() => tools.askHuman(id, input)),
+  );
+
+  if (has("create_task")) {
+    server.registerTool(
+      "create_task",
+      { description: "Add a task to the backlog. One task = one branch = one pull request.", inputSchema: createTaskInput },
+      (input) => respond(() => tools.createTask(id, input)),
+    );
+  }
+
+  if (has("assign_task")) {
+    server.registerTool(
+      "assign_task",
+      {
+        description: "Give a task to a free worker. Cubicle creates their branch and worktree and wakes them up.",
+        inputSchema: assignTaskInput,
+      },
+      (input) => respond(() => tools.assignTask(id, input)),
+    );
+  }
+
+  if (has("get_my_task")) {
+    server.registerTool("get_my_task", { description: "Read your current task, its branch and its full description." }, () =>
+      respond(() => tools.getMyTask(id)),
+    );
+  }
+
+  if (has("update_task")) {
+    server.registerTool(
+      "update_task",
+      {
+        description:
+          "Mark your task in progress and leave a one-line note on where you are. Not needed after open_pull_request, which moves the task to review itself.",
+        inputSchema: updateTaskInput,
+      },
+      (input) => respond(() => tools.updateTask(id, input)),
+    );
+  }
+
+  if (has("open_pull_request")) {
+    server.registerTool(
+      "open_pull_request",
+      {
+        description:
+          "When your work is committed and tested: Cubicle checks your commits, pushes your branch and opens a pull request. Your task moves to review.",
+        inputSchema: openPullRequestInput,
+      },
+      (input) => respond(() => tools.openPullRequest(id, input)),
+    );
+  }
+
+  return server;
+}
+
+/** Handles POST /mcp/<agentId>. */
+export async function handleMcpRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  body: unknown,
+  agent: Agent,
+  tools: ToolHost,
+): Promise<void> {
+  const server = createMcpServer(agent, tools);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on("close", () => {
+    void transport.close();
+    void server.close();
+  });
+  await server.connect(transport);
+  await transport.handleRequest(req, res, body);
+}

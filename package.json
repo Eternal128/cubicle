@@ -1,0 +1,63 @@
+{
+  "name": "@eternal128/cubicle",
+  "version": "0.1.0",
+  "description": "Run a small team of AI coding agents on your repo and watch them work in an office: a lead plans, workers build on their own branches and open pull requests.",
+  "author": "James William Hanzell (https://github.com/Eternal128)",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://github.com/Eternal128/cubicle#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Eternal128/cubicle.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "multi-agent",
+    "orchestration",
+    "claude-code",
+    "mcp",
+    "developer-tools"
+  ],
+  "bin": {
+    "cubicle": "dist/server/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "dev": "node --run dev:server & node --run dev:web",
+    "dev:server": "tsx watch src/server/cli.ts --demo --no-open --port 4747",
+    "dev:web": "vite",
+    "build": "node --run build:web && node --run build:server",
+    "build:web": "vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "start": "node dist/server/cli.js",
+    "demo": "node dist/server/cli.js --demo",
+    "test": "vitest run",
+    "typecheck": "node --run typecheck:server && node --run typecheck:web",
+    "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
+    "typecheck:web": "tsc -p tsconfig.web.json --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

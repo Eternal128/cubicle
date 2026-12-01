@@ -1,0 +1,209 @@
+// Runs the team. Agents are event-driven: each has an inbox, and when mail
+// arrives and the agent isn't busy, the orchestrator runs one turn with the
+// whole inbox as the prompt. While a turn runs, its events update the desk
+// (status, speech bubble), the log and the agent's spend.
+//
+// One turn at a time per agent; agents run in parallel with each other.
+import type { Agent } from "../../shared/types.js";
+import type { AgentEvent, AgentRuntime } from "../runtime/types.js";
+import type { Workspace } from "../workspace/types.js";
+import { briefFor, type InboxItem, turnPrompt } from "./prompts.js";
+import type { Store } from "./store.js";
+
+export interface OrchestratorOptions {
+  turnBudgetUsd: number;
+  agentBudgetUsd: number;
+  /** URL of an agent's MCP endpoint. */
+  mcpUrl: (agentId: string) => string;
+}
+
+const BUBBLE_MAX = 80;
+
+export class Orchestrator {
+  private inboxes = new Map<string, InboxItem[]>();
+  private turns = new Map<string, AbortController>();
+  private budgetWarned = new Set<string>();
+  private idleWaiters: (() => void)[] = [];
+
+  constructor(
+    private readonly store: Store,
+    private readonly runtime: AgentRuntime,
+    private readonly workspace: Workspace,
+    private readonly options: OrchestratorOptions,
+  ) {}
+
+  /** Puts a message in an agent's inbox and runs a turn if it can. */
+  notify(agentId: string, from: string, text: string) {
+    const inbox = this.inboxes.get(agentId) ?? [];
+    inbox.push({ from, text });
+    this.inboxes.set(agentId, inbox);
+    this.schedule(agentId);
+  }
+
+  start() {
+    if (this.store.running) return;
+    this.store.setRunning(true);
+    for (const agent of this.store.agents()) {
+      this.store.updateAgent(agent.id, { status: this.hasOpenQuestion(agent.id) ? "waiting" : "idle", activity: null });
+    }
+    for (const agent of this.store.agents()) this.schedule(agent.id);
+  }
+
+  stop() {
+    if (!this.store.running) return;
+    this.store.setRunning(false);
+    for (const controller of this.turns.values()) controller.abort();
+    for (const agent of this.store.agents()) this.store.updateAgent(agent.id, { status: "off", activity: null });
+  }
+
+  isBusy(agentId: string): boolean {
+    return this.turns.has(agentId);
+  }
+
+  pendingMail(agentId: string): number {
+    return this.inboxes.get(agentId)?.length ?? 0;
+  }
+
+  /** Resolves when no agent is running a turn and no inbox has mail (tests, demo). */
+  whenIdle(): Promise<void> {
+    if (this.isQuiet()) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.push(resolve));
+  }
+
+  private isQuiet(): boolean {
+    return this.turns.size === 0 && [...this.inboxes.values()].every((i) => i.length === 0 || !this.store.running);
+  }
+
+  private checkQuiet() {
+    if (!this.isQuiet()) return;
+    const waiters = this.idleWaiters.splice(0);
+    for (const resolve of waiters) resolve();
+  }
+
+  private hasOpenQuestion(agentId: string): boolean {
+    return this.store.snapshot().actionItems.some((i) => i.agentId === agentId && i.answer === null);
+  }
+
+  private schedule(agentId: string) {
+    if (!this.store.running || this.turns.has(agentId)) return;
+    const inbox = this.inboxes.get(agentId);
+    if (!inbox || inbox.length === 0) return;
+    const agent = this.store.agent(agentId);
+    if (!agent) return;
+
+    if (agent.costUsd >= this.options.agentBudgetUsd) {
+      if (!this.budgetWarned.has(agentId)) {
+        this.budgetWarned.add(agentId);
+        this.store.updateAgent(agentId, { status: "waiting", activity: "Out of budget" });
+        this.store.addActionItem(
+          agentId,
+          `${agent.name} has spent $${agent.costUsd.toFixed(2)}, which is the $${this.options.agentBudgetUsd} budget. Raise agentBudgetUsd in .cubicle/config.json and restart Cubicle to let them continue.`,
+        );
+      }
+      return;
+    }
+
+    const items = inbox.splice(0);
+    const controller = new AbortController();
+    this.turns.set(agentId, controller);
+    void this.runTurn(agent, items, controller).finally(() => {
+      this.turns.delete(agentId);
+      this.schedule(agentId);
+      this.checkQuiet();
+    });
+  }
+
+  private async cwdFor(agent: Agent): Promise<string> {
+    if (agent.role === "lead") return this.workspace.root;
+    if (agent.branch) {
+      const desk = await this.workspace.createDesk(agent.name, agent.branch);
+      return desk.path;
+    }
+    return this.workspace.lobbyPath(agent.name);
+  }
+
+  private async runTurn(agent: Agent, inbox: InboxItem[], controller: AbortController) {
+    const { store } = this;
+    store.updateAgent(agent.id, { status: "thinking", activity: "Reading the inbox" });
+    store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}`);
+
+    let failed = false;
+    try {
+      const cwd = await this.cwdFor(agent);
+      const lead = store.lead();
+      const brief = briefFor(agent, {
+        repoName: this.workspace.repoName,
+        leadName: lead.name,
+        workerNames: store.workers().map((w) => w.name),
+        cwd,
+      });
+      const remaining = this.options.agentBudgetUsd - agent.costUsd;
+      const events = this.runtime.runTurn({
+        agent: { ...agent },
+        prompt: turnPrompt(agent, inbox),
+        brief,
+        cwd,
+        mcpUrl: this.options.mcpUrl(agent.id),
+        budgetUsd: Math.max(0.05, Math.min(this.options.turnBudgetUsd, remaining)),
+        signal: controller.signal,
+      });
+      for await (const event of events) {
+        if (this.apply(agent.id, event)) failed = true;
+      }
+    } catch (error) {
+      failed = true;
+      store.log(agent.id, "error", (error as Error).message);
+    }
+
+    if (!store.running) return; // stop() already reset the desk
+    const current = store.agent(agent.id);
+    if (!current) return;
+    store.updateAgent(agent.id, {
+      status: this.hasOpenQuestion(agent.id) ? "waiting" : failed ? "error" : "idle",
+      activity: failed ? "Something went wrong (see log)" : null,
+      turns: current.turns + 1,
+    });
+  }
+
+  /** Applies one runtime event. Returns true if it was an error. */
+  private apply(agentId: string, event: AgentEvent): boolean {
+    const { store } = this;
+    switch (event.type) {
+      case "session":
+        store.updateAgent(agentId, { sessionId: event.sessionId });
+        return false;
+      case "thinking":
+        store.updateAgent(agentId, { status: "thinking" });
+        return false;
+      case "text":
+        store.log(agentId, "text", event.text);
+        store.updateAgent(agentId, { status: "thinking", activity: bubble(event.text) });
+        return false;
+      case "tool":
+        store.log(agentId, "tool", event.summary);
+        store.updateAgent(agentId, { status: "working", activity: event.summary });
+        return false;
+      case "tool_error":
+        store.log(agentId, "error", `${event.name}: ${event.message}`);
+        return false;
+      case "done": {
+        const agent = store.agent(agentId);
+        if (agent) store.updateAgent(agentId, { costUsd: round(agent.costUsd + event.costUsd) });
+        if (event.summary) store.log(agentId, "result", event.summary);
+        return false;
+      }
+      case "error":
+        store.log(agentId, "error", event.message);
+        return true;
+    }
+  }
+}
+
+function bubble(text: string): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > BUBBLE_MAX ? `${line.slice(0, BUBBLE_MAX - 1)}…` : line;
+}
+
+function round(usd: number): number {
+  return Math.round(usd * 10_000) / 10_000;
+}

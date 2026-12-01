@@ -1,0 +1,224 @@
+// The HTTP layer: REST for the UI's actions, Server-Sent Events for live
+// updates, the per-agent MCP endpoints, and the built UI as static files.
+//
+// Cubicle controls agents that can change your code, so it only listens on
+// 127.0.0.1 and refuses requests whose Host or Origin isn't this machine.
+// That blocks DNS-rebinding and cross-site requests from web pages.
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { extname, join, normalize, resolve } from "node:path";
+import type { z } from "zod";
+import { answerBody, sendMessageBody } from "../../shared/schemas.js";
+import type { ServerEvent } from "../../shared/types.js";
+import type { Orchestrator } from "../core/orchestrator.js";
+import type { Store } from "../core/store.js";
+import { ToolError, type ToolHost } from "../core/tool-host.js";
+import { TransitionError } from "../core/tasks.js";
+import { handleMcpRequest } from "../mcp/server.js";
+
+const MAX_BODY = 256 * 1024;
+const HEARTBEAT_MS = 15_000;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".json": "application/json",
+  ".woff2": "font/woff2",
+};
+
+export interface HttpDeps {
+  store: Store;
+  tools: ToolHost;
+  orchestrator: Orchestrator;
+  /** Built UI (dist/web). Null in tests. */
+  webRoot: string | null;
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function hostIsLocal(value: string | undefined): boolean {
+  if (!value) return false;
+  const host = value.startsWith("[") ? value.slice(0, value.indexOf("]") + 1) : value.split(":")[0];
+  return LOCAL_HOSTS.has(host ?? "");
+}
+
+function originIsLocal(origin: string | undefined): boolean {
+  if (!origin) return true; // same-origin fetches and CLIs (Claude Code) send none
+  try {
+    return LOCAL_HOSTS.has(new URL(origin).hostname === "::1" ? "[::1]" : new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) throw new HttpError(413, "Request body too large");
+    chunks.push(chunk as Buffer);
+  }
+  if (chunks.length === 0) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Body isn't valid JSON");
+  }
+}
+
+function parse<T extends z.ZodType>(schema: T, body: unknown): z.infer<T> {
+  const result = schema.safeParse(body);
+  if (!result.success) throw new HttpError(400, result.error.issues.map((i) => `${i.path.join(".") || "body"}: ${i.message}`).join("; "));
+  return result.data;
+}
+
+function send(res: ServerResponse, status: number, data: unknown) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(data));
+}
+
+export function createHttpServer(deps: HttpDeps): Server {
+  const { store, tools, orchestrator } = deps;
+
+  const routes: { method: string; pattern: RegExp; handle: (req: IncomingMessage, res: ServerResponse, params: string[]) => Promise<void> | void }[] = [
+    { method: "GET", pattern: /^\/api\/state$/, handle: (_req, res) => send(res, 200, store.snapshot()) },
+    { method: "GET", pattern: /^\/api\/events$/, handle: (req, res) => streamEvents(req, res, store) },
+    {
+      method: "POST",
+      pattern: /^\/api\/team\/start$/,
+      handle: (_req, res) => {
+        orchestrator.start();
+        send(res, 200, { running: true });
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/team\/stop$/,
+      handle: (_req, res) => {
+        orchestrator.stop();
+        send(res, 200, { running: false });
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/messages$/,
+      handle: async (req, res) => {
+        const body = parse(sendMessageBody, await readJson(req));
+        if (!store.running) orchestrator.start();
+        tools.humanMessage(body.text, body.to);
+        send(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/actions\/([\w-]+)\/answer$/,
+      handle: async (req, res, [id]) => {
+        const body = parse(answerBody, await readJson(req));
+        tools.answer(id!, body.answer);
+        send(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/tasks\/([\w-]+)\/done$/,
+      handle: async (_req, res, [id]) => {
+        await tools.markDone(id!);
+        send(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/tasks\/sync$/,
+      handle: async (_req, res) => {
+        await tools.syncPullRequests();
+        send(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/mcp\/([\w-]+)$/,
+      handle: async (req, res, [agentId]) => {
+        const agent = store.agent(agentId!);
+        if (!agent) throw new HttpError(404, `No agent ${agentId}`);
+        await handleMcpRequest(req, res, await readJson(req), agent, tools);
+      },
+    },
+  ];
+
+  return createServer((req, res) => {
+    void (async () => {
+      try {
+        if (!hostIsLocal(req.headers.host)) throw new HttpError(403, "Cubicle only accepts requests to localhost");
+        if (!originIsLocal(req.headers.origin)) throw new HttpError(403, "Cross-origin requests aren't allowed");
+
+        const url = new URL(req.url ?? "/", "http://localhost");
+        for (const route of routes) {
+          const match = route.pattern.exec(url.pathname);
+          if (!match) continue;
+          if (req.method !== route.method) throw new HttpError(405, "Method not allowed");
+          await route.handle(req, res, match.slice(1));
+          return;
+        }
+        if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/mcp/")) throw new HttpError(404, "Not found");
+        serveStatic(res, deps.webRoot, url.pathname);
+      } catch (error) {
+        if (res.headersSent) return res.end();
+        if (error instanceof HttpError) return send(res, error.status, { error: error.message });
+        if (error instanceof ToolError || error instanceof TransitionError) return send(res, 409, { error: error.message });
+        if (error instanceof Error && /^(Unknown|Already)/.test(error.message)) return send(res, 404, { error: error.message });
+        console.error(error);
+        send(res, 500, { error: "Something went wrong in Cubicle" });
+      }
+    })();
+  });
+}
+
+function streamEvents(req: IncomingMessage, res: ServerResponse, store: Store) {
+  res.writeHead(200, {
+    "content-type": "text/event-stream; charset=utf-8",
+    "cache-control": "no-store",
+    connection: "keep-alive",
+    "x-accel-buffering": "no",
+  });
+  const write = (event: ServerEvent) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+  write({ type: "snapshot", state: store.snapshot() });
+  const unsubscribe = store.subscribe(write);
+  const heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
+  req.on("close", () => {
+    clearInterval(heartbeat);
+    unsubscribe();
+  });
+}
+
+function serveStatic(res: ServerResponse, webRoot: string | null, pathname: string) {
+  if (!webRoot || !existsSync(webRoot)) {
+    res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Cubicle's API is running, but the UI isn't built. Run `npm run build`, or `npm run dev` for development.");
+    return;
+  }
+  const root = resolve(webRoot);
+  let file = normalize(join(root, decodeURIComponent(pathname)));
+  if (!file.startsWith(root)) throw new HttpError(403, "Forbidden");
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(root, "index.html"); // SPA fallback
+  const immutable = file.includes(`${join(root, "assets")}`);
+  res.writeHead(200, {
+    "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+    "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-cache",
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+  });
+  createReadStream(file).pipe(res);
+}
