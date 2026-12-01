@@ -141,6 +141,14 @@ Tell Dr. Deadline what you'd like built. The lead shows you its plan in **Needs 
 
 Everything else is in **Settings** in the app, and is saved to `.cubicle/config.json` in your repo.
 
+**Or hand work to the team from your own Claude Code.** Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
+
+```bash
+claude mcp add cubicle -- cubicle mcp
+```
+
+Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team add dark mode`. Cubicle starts in the background if it isn't running. When the team needs you (the plan to start, a question, a website to allow), Claude shows you the question with its choices and passes on your answer. It never answers for you.
+
 <details>
 <summary><b>Configuration reference</b> (<code>.cubicle/config.json</code>)</summary>
 
