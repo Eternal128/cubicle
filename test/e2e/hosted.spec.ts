@@ -17,6 +17,11 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
 
   await page.locator(".suggestion").first().click();
   await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+  // Started: the note shrinks to its link, so it stops covering the office.
+  const note = page.getByRole("complementary", { name: "About this demo" });
+  await expect(note).not.toContainText("runs right here in your browser");
+  await expect(note.getByRole("link", { name: /Run real agents on your repo/ })).toBeVisible();
+  expect((await note.boundingBox())!.height).toBeLessThan(60);
   await expect(page.locator(".pixel-person.pose-walking, .pixel-person.status-working").first()).toBeVisible({ timeout: 15_000 });
 
   const needsYou = page.getByRole("region", { name: /Needs you/ });

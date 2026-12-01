@@ -1966,3 +1966,14 @@ kbd {
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 40%, transparent);
 }
+/* After the demo starts: just the link, one line. */
+.demo-banner-compact {
+  flex-direction: row;
+  align-items: center;
+  align-self: flex-start;
+  padding: 6px 6px 6px 8px;
+  gap: 4px;
+}
+.demo-banner-compact .banner-close {
+  position: static;
+}

@@ -117,7 +117,7 @@ export function App() {
         <ResumedToast resumed={state.resumed ?? null} />
 
         <div className="overlay overlay-top">
-          {HOSTED_DEMO && bannerOpen && <DemoBanner onClose={() => setBannerOpen(false)} />}
+          {HOSTED_DEMO && bannerOpen && <DemoBanner started={state.messages.length > 0} onClose={() => setBannerOpen(false)} />}
           <ActionItems items={questions} agents={state.agents} />
         </div>
 
@@ -219,7 +219,24 @@ function useUnread(state: TeamState | null, open: boolean): number {
 }
 
 /** Only in the hosted demo: says what this is and how to get the real thing. */
-function DemoBanner({ onClose }: { onClose: () => void }) {
+/**
+ * The hosted demo's note. Once you've started the team its "click the
+ * suggested request" job is done, so it shrinks to the one link that matters
+ * and stops covering the office.
+ */
+function DemoBanner({ started, onClose }: { started: boolean; onClose: () => void }) {
+  if (started) {
+    return (
+      <aside className="demo-banner demo-banner-compact" aria-label="About this demo">
+        <a className="btn primary small" href="https://github.com/Eternal128/cubicle#use-it-on-your-own-repo" target="_blank" rel="noreferrer">
+          Run real agents on your repo ↗
+        </a>
+        <button className="icon-btn banner-close" onClick={onClose} aria-label="Hide this note">
+          ×
+        </button>
+      </aside>
+    );
+  }
   return (
     <aside className="demo-banner" aria-label="About this demo">
       <button className="icon-btn banner-close" onClick={onClose} aria-label="Hide this note">
