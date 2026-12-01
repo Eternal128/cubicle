@@ -193,3 +193,19 @@ test("on a tablet with the chat opened and a PR ready, the dock stays clear of t
   await page.setViewportSize({ width: 700, height: 390 });
   expect((await page.locator(".overlay-top").boundingBox())!.width).toBeLessThanOrEqual(380);
 });
+
+test("on a phone, what's said shows above the dock, not over it", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: /Team chat/ }).click();
+  await page.locator(".suggestion").first().click();
+  await page.getByRole("button", { name: "Hide the chat (c)" }).click();
+  const caption = page.locator(".caption").first();
+  await expect(caption).toBeVisible({ timeout: 30_000 });
+  const c = (await caption.boundingBox())!;
+  for (const item of await page.locator(".overlay-dock > *").all()) {
+    if (!(await item.isVisible())) continue;
+    const b = (await item.boundingBox())!;
+    expect(c.y + c.height <= b.y || b.y + b.height <= c.y || c.x + c.width <= b.x || b.x + b.width <= c.x).toBe(true);
+  }
+});

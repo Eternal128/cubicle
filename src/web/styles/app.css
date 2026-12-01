@@ -713,6 +713,12 @@ code,
 .chat-open .overlay-caption {
   max-width: min(620px, calc(100% - 436px));
 }
+/* On a phone the dock takes two rows; the caption sits above both. */
+@media (max-width: 760px) {
+  .overlay-caption {
+    bottom: 112px;
+  }
+}
 .caption {
   display: flex;
   align-items: baseline;
