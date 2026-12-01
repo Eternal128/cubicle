@@ -1,6 +1,7 @@
 // One person in the office: their sprite in the right pose and direction,
 // a two-frame animation (walking, typing), the chair when seated, a "?" or "!"
 // when they need you, and a name tag that follows them around.
+import { checker, isChecker } from "../../../shared/checkers.js";
 import { SKILLS } from "../../../shared/skills.js";
 import type { Agent } from "../../../shared/types.js";
 import { Chair } from "./furniture.js";
@@ -48,8 +49,24 @@ export function PixelPerson({ agent, x, y, pose, facing }: Props) {
         </PixelGroup>
       )}
       <g className={b ? `frames ${pose === "walking" ? "walk" : "type"}` : undefined}>
-        <Sprite className="fa" rows={personRows(lookStyle(agent.name), look, a, costumeOf(agent.name))} palette={palette} x={left} y={top} flip={flip} />
-        {b && <Sprite className="fb" rows={personRows(lookStyle(agent.name), look, b, costumeOf(agent.name))} palette={palette} x={left} y={top} flip={flip} />}
+        <Sprite
+          className="fa"
+          rows={personRows(lookStyle(agent.name), look, a, costumeOf(agent.name))}
+          palette={palette}
+          x={left}
+          y={top}
+          flip={flip}
+        />
+        {b && (
+          <Sprite
+            className="fb"
+            rows={personRows(lookStyle(agent.name), look, b, costumeOf(agent.name))}
+            palette={palette}
+            x={left}
+            y={top}
+            flip={flip}
+          />
+        )}
       </g>
       {pose === "seated" && (
         <PixelGroup x={x - 7 * P} y={y + P}>
@@ -68,41 +85,54 @@ function Alert({ x, y, kind }: { x: number; y: number; kind: "?" | "!" }) {
   // replace its translate and send the bubble to the corner.
   return (
     <g className="alert">
-    <PixelGroup x={x + 2 * P} y={y - 13 * P}>
-      <Px x={0} y={0} w={9} h={9} c="var(--px-ink)" />
-      <Px x={1} y={1} w={7} h={7} c={fill} />
-      <Px x={2} y={9} w={2} h={1} c="var(--px-ink)" />
-      <Px x={2} y={8} w={2} h={1} c={fill} />
-      {kind === "?" ? (
-        <g fill="#fff">
-          <Px x={3} y={2} w={3} h={1} />
-          <Px x={5} y={3} w={1} h={1} />
-          <Px x={4} y={4} w={1} h={1} />
-          <Px x={4} y={6} w={1} h={1} />
-        </g>
-      ) : (
-        <g fill="#fff">
-          <Px x={4} y={2} w={1} h={3} />
-          <Px x={4} y={6} w={1} h={1} />
-        </g>
-      )}
-    </PixelGroup>
+      <PixelGroup x={x + 2 * P} y={y - 13 * P}>
+        <Px x={0} y={0} w={9} h={9} c="var(--px-ink)" />
+        <Px x={1} y={1} w={7} h={7} c={fill} />
+        <Px x={2} y={9} w={2} h={1} c="var(--px-ink)" />
+        <Px x={2} y={8} w={2} h={1} c={fill} />
+        {kind === "?" ? (
+          <g fill="#fff">
+            <Px x={3} y={2} w={3} h={1} />
+            <Px x={5} y={3} w={1} h={1} />
+            <Px x={4} y={4} w={1} h={1} />
+            <Px x={4} y={6} w={1} h={1} />
+          </g>
+        ) : (
+          <g fill="#fff">
+            <Px x={4} y={2} w={1} h={3} />
+            <Px x={4} y={6} w={1} h={1} />
+          </g>
+        )}
+      </PixelGroup>
     </g>
   );
 }
 
 /** The dark name tag above a person: status dot, name, and what they're doing. */
-export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number; y: number; showActivity: boolean }) {
+export function NameTag({ agent, x, y, showActivity, talking = false }: { agent: Agent; x: number; y: number; showActivity: boolean; talking?: boolean }) {
   const activity = showActivity ? (agent.activity ?? null) : null;
   const height = activity || agent.paused ? 40 : 24;
   return (
     <foreignObject x={x - 95} y={y - TOP - height - 4} width={190} height={height} className="tag-fo">
       <div className="tag-wrap">
-        <div className={`tag tag-${agent.status}`}>
+        <div className={`tag tag-${agent.status}${talking ? " tag-talking" : ""}`}>
           <span className="tag-name">
             <span className={`status-dot s-${agent.status}`} />
             {agent.name}
-            {agent.role === "lead" ? <span className="tag-role">Lead</span> : agent.skill && <span className={`tag-role tag-skill skill-${agent.skill}`}>{SKILLS[agent.skill].title}</span>}
+            {talking && (
+              <span className="talking" aria-hidden="true" title="Talking: see the caption">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
+            {agent.role === "lead" ? (
+              <span className="tag-role">Lead</span>
+            ) : isChecker(agent.role) ? (
+              <span className={`tag-role tag-skill skill-${agent.role}`}>{checker(agent.role).tag}</span>
+            ) : (
+              agent.skill && <span className={`tag-role tag-skill skill-${agent.skill}`}>{SKILLS[agent.skill].title}</span>
+            )}
           </span>
           {agent.paused ? <span className="tag-activity">Paused</span> : activity && <span className="tag-activity">{activity}</span>}
         </div>
@@ -116,7 +146,7 @@ export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number
  * share one row of names above it instead: no overlaps, nothing stacked into
  * the room above. Each name still opens that person's desk.
  */
-export function LoungeTag({ agents, x, y, onSelect }: { agents: Agent[]; x: number; y: number; onSelect: (id: string) => void }) {
+export function LoungeTag({ agents, x, y, talking, onSelect }: { agents: Agent[]; x: number; y: number; talking: string | null; onSelect: (id: string) => void }) {
   return (
     <foreignObject x={x - 160} y={y - TOP - 28} width={320} height={24} className="tag-fo">
       <div className="tag-wrap">
@@ -126,6 +156,13 @@ export function LoungeTag({ agents, x, y, onSelect }: { agents: Agent[]; x: numb
               {i > 0 && <span className="lounge-sep" aria-hidden="true">·</span>}
               <span className={`status-dot s-${a.status}`} />
               {a.name}
+              {talking === a.id && (
+                <span className="talking" aria-hidden="true" title="Talking: see the caption">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              )}
             </button>
           ))}
         </div>
