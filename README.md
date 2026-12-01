@@ -293,6 +293,16 @@ You need:
 | [Claude Code](https://claude.com/claude-code), signed in | The agents' brains |
 | [GitHub CLI](https://cli.github.com) (`gh`), signed in | Opening pull requests. If your repo has no GitHub remote, finished work waits on a local branch for you to review instead. |
 
+**The quickest way: one command, nothing to install.** In your project folder, give the team its first job:
+
+```bash
+npx github:Eternal128/cubicle "Add a CONTRIBUTING.md with setup, test and PR steps"
+```
+
+It downloads and builds Cubicle (about half a minute the first time), checks your setup, opens the office in your browser, and the team starts on your request, the way `claude "…"` starts Claude Code. If anything is missing, it says how to fix it. Leave out the request to just open the office.
+
+To use it every day, install the command instead:
+
 **1. Install the `cubicle` command.** Either from a release (no build step; replace `1.0.0` with the [latest release](https://github.com/Eternal128/cubicle/releases)):
 
 ```bash
@@ -321,6 +331,8 @@ It checks Node, Git, the repo, Claude Code, your GitHub remote and `gh`, and say
 ```bash
 cubicle
 ```
+
+or with the first request straight away: `cubicle "Add a dark mode toggle"`.
 
 Then tell Dr. Deadline what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
 

@@ -68,6 +68,8 @@ export interface App {
   resumed: string[];
   /** The current setting: should agents mid-turn keep working when Cubicle closes? */
   keepAgentsRunning(): boolean;
+  /** Starts the team if it's stopped and gives the lead a request: the same as typing it in the chat. */
+  ask(request: string): void;
 }
 
 export { initialState } from "./core/team.js";
@@ -224,6 +226,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     workspace,
     resumed,
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning,
+    ask(request) {
+      if (!store.running) orchestrator.start();
+      tools.humanMessage(request);
+    },
     async close(closeOptions = {}) {
       clearInterval(sync);
       consoles.stopAll();
