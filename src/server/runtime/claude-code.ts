@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
+import { agentEnv } from "./agent-env.js";
 
 /** Our MCP server's name inside Claude Code. Tools appear as mcp__cubicle__<tool>. */
 export const MCP_SERVER_NAME = "cubicle";
@@ -108,6 +109,10 @@ export interface ClaudeCodeOptions {
   env?: Record<string, string>;
   /** Where commands may write and which sites they may reach. Off when left out. */
   sandbox?: SandboxSettings;
+  /** Shell variables agents get even though they look secret. */
+  passEnv?: string[];
+  /** The shell environment agents start from (tests pass their own). */
+  shellEnv?: Record<string, string | undefined>;
 }
 
 /** The extra servers this role gets. */
@@ -266,7 +271,9 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     };
     writeFileSync(join(dir, "spec.json"), JSON.stringify(spec), { mode: 0o600 });
     // Its own session: Ctrl+C in Cubicle's terminal, or closing it, doesn't reach the turn.
-    const runner = spawn(process.execPath, [...runnerCommand(), dir], { detached: true, stdio: "ignore", cwd: request.cwd });
+    // The runner passes its own environment on to Claude Code: your shell's, minus what looks secret.
+    const { env } = agentEnv(this.options.shellEnv ?? process.env, this.options.passEnv, this.options.env);
+    const runner = spawn(process.execPath, [...runnerCommand(), dir], { detached: true, stdio: "ignore", cwd: request.cwd, env });
     runner.unref();
     yield* this.follow(request.agent.id, dir, request.cwd, request.signal, 0);
   }
