@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Start from a GitHub issue (bet)
+- **From an issue** in the chat lists your repo's open issues. Hand one to the lead, and the task it becomes opens a PR with `Closes #N`, so merging it closes the issue.
+- Cubicle fetches the issue itself and quotes it to the lead as someone else's words. A task can only link an issue you handed over.
+
 ### Specs and checked handoffs
 - Every task gets a spec from the lead: a goal, acceptance criteria (what "done" means, one testable line each), edge cases and a risk tier. Cubicle checks it before the task can be assigned: high risk needs reasons, listed files must exist, and quoted rules must really be in `AGENTS.md` or `CLAUDE.md`.
 - **The risk floor:** anything that looks risky (sign-in, payments, data and schema, infrastructure, security, a public API) is raised to high risk, from the task's words and again from the files its PR touches, with the reason shown.

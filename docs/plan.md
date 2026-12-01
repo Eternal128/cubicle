@@ -234,6 +234,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 010 | **Messages reach agents mid-turn** | Claude Code's input stays open; it echoes each message when it picks it up, so the UI shows Seen. Keeps the structured events a raw terminal would lose. |
 | 011 | **Turns outlive Cubicle** | A detached runner owns each turn and writes to `.cubicle/runs/`; Cubicle reads on from its cursor after a restart. No tmux. |
 | 012 | **Checked handoffs** | Spec and build reports with fixed shapes; Cubicle verifies files, rules, criteria, risk and tests itself. One task path; checks per risk tier. |
+| 017 | **Start from a GitHub issue** | Hand an open issue to the lead from the chat; Cubicle fetches and quotes it as untrusted text; `create_task` links it only if handed over; the PR body gets `Closes #N`. |
 
 ---
 

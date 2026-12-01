@@ -162,7 +162,7 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | Tool | Dr. Deadline (lead) | Workers | What it does |
 | --- | :-: | :-: | --- |
 | `list_tasks` | ✓ | ✓ | The board: every task, who has it, its PR |
-| `create_task` | ✓ | | Write up a task **with its spec**: goal, acceptance criteria, edge cases, risk tier. Cubicle checks it before it can be assigned. |
+| `create_task` | ✓ | | Write up a task **with its spec**: goal, acceptance criteria, edge cases, risk tier. Cubicle checks it before it can be assigned. With `issue`, its PR closes that GitHub issue (only one you handed over). |
 | `edit_task` | ✓ | | Fix a task nobody has started yet |
 | `assign_task` | ✓ | | Give a task to a free worker. Cubicle makes their branch and wakes them. |
 | `get_my_task` | | ✓ | Read your task and branch |
@@ -321,6 +321,8 @@ cubicle
 ```
 
 Then tell Dr. Deadline what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
+
+Or pick work from your backlog: **From an issue** in the chat lists your repo's open GitHub issues. Hand one to the lead, and the pull request that comes back closes it (`Closes #N`).
 
 **Settings** are in the app: click the gear (or press <kbd>,</kbd>) to add, remove or rename workers, pick each one's specialty and model, set spending caps and name the office. Changes apply at once. The **Setup** tab checks your machine, the same as `cubicle doctor`, and gives you the command to fix anything missing.
 
