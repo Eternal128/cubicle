@@ -58,10 +58,38 @@ describe("HTTP API", () => {
     controller.abort();
   });
 
+  it("refuses MCP calls without the agent's secret", async () => {
+    const call = (auth?: string) =>
+      fetch(url("/mcp/lead"), {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(auth ? { authorization: auth } : {}) },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+    expect((await call()).status).toBe(401);
+    expect((await call("Bearer wrong")).status).toBe(401);
+    expect((await call(`Bearer ${app.mcpToken("ada")}`)).status).toBe(401); // another agent's secret
+    expect((await fetch(url("/mcp/nobody"), { method: "POST" })).status).toBe(401);
+  });
+
   it("answers 404 for unknown API routes and 409 for illegal moves", async () => {
     expect((await fetch(url("/api/nope"))).status).toBe(404);
     const task = app.store.addTask("T", "D");
     const res = await fetch(url(`/api/tasks/${task.id}/done`), { method: "POST" });
     expect(res.status).toBe(409);
+  });
+});
+
+describe("listenOnFreePort", () => {
+  it("moves to the next port when one is taken", async () => {
+    const { createServer } = await import("node:http");
+    const { listenOnFreePort } = await import("../../src/server/app.js");
+    const first = createServer();
+    await listenOnFreePort(first, 0);
+    const taken = (first.address() as { port: number }).port;
+    const second = createServer();
+    await listenOnFreePort(second, taken);
+    expect((second.address() as { port: number }).port).toBeGreaterThan(taken);
+    first.close();
+    second.close();
   });
 });

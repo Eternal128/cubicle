@@ -23,6 +23,7 @@
   },
   "files": [
     "dist",
+    "scripts/prepare.mjs",
     "README.md",
     "LICENSE"
   ],
@@ -30,7 +31,7 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "prepare": "git config core.hooksPath .githooks || true",
+    "prepare": "node scripts/prepare.mjs",
     "dev": "node --run dev:server & node --run dev:web",
     "dev:server": "tsx watch src/server/cli.ts --demo --no-open --port 4747",
     "dev:web": "vite",

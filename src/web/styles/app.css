@@ -901,6 +901,21 @@ code,
   border-radius: var(--radius);
   margin-bottom: 14px;
 }
+.board-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.nudge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+}
 .log-title {
   font-size: 13px;
   margin-bottom: 8px;

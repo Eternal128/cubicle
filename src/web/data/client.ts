@@ -20,6 +20,7 @@ export const api = {
   stop: () => post("/api/team/stop"),
   send: (text: string, to?: string) => post("/api/messages", { text, ...(to ? { to } : {}) }),
   answer: (id: string, answer: string) => post(`/api/actions/${id}/answer`, { answer }),
+  nudge: (agentId: string) => post(`/api/agents/${agentId}/nudge`),
   markDone: (taskId: string) => post(`/api/tasks/${taskId}/done`),
   syncPullRequests: () => post("/api/tasks/sync"),
 };

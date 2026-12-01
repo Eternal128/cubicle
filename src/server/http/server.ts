@@ -14,6 +14,7 @@ import type { Orchestrator } from "../core/orchestrator.js";
 import type { Store } from "../core/store.js";
 import { ToolError, type ToolHost } from "../core/tool-host.js";
 import { TransitionError } from "../core/tasks.js";
+import { logError } from "../log.js";
 import { handleMcpRequest } from "../mcp/server.js";
 
 const MAX_BODY = 256 * 1024;
@@ -37,6 +38,8 @@ export interface HttpDeps {
   orchestrator: Orchestrator;
   /** Built UI (dist/web). Null in tests. */
   webRoot: string | null;
+  /** Checks an agent's MCP secret (the Authorization header). */
+  authorizeMcp: (agentId: string, authorization: string | undefined) => boolean;
 }
 
 class HttpError extends Error {
@@ -133,6 +136,15 @@ export function createHttpServer(deps: HttpDeps): Server {
     },
     {
       method: "POST",
+      pattern: /^\/api\/agents\/([\w-]+)\/nudge$/,
+      handle: (_req, res, [id]) => {
+        if (!store.running) orchestrator.start();
+        tools.nudge(id!);
+        send(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST",
       pattern: /^\/api\/tasks\/([\w-]+)\/done$/,
       handle: async (_req, res, [id]) => {
         await tools.markDone(id!);
@@ -152,7 +164,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       pattern: /^\/mcp\/([\w-]+)$/,
       handle: async (req, res, [agentId]) => {
         const agent = store.agent(agentId!);
-        if (!agent) throw new HttpError(404, `No agent ${agentId}`);
+        if (!agent || !deps.authorizeMcp(agent.id, req.headers.authorization)) throw new HttpError(401, "Unauthorized");
         await handleMcpRequest(req, res, await readJson(req), agent, tools);
       },
     },
@@ -179,7 +191,7 @@ export function createHttpServer(deps: HttpDeps): Server {
         if (error instanceof HttpError) return send(res, error.status, { error: error.message });
         if (error instanceof ToolError || error instanceof TransitionError) return send(res, 409, { error: error.message });
         if (error instanceof Error && /^(Unknown|Already)/.test(error.message)) return send(res, 404, { error: error.message });
-        console.error(error);
+        logError(`${req.method} ${req.url}`, error);
         send(res, 500, { error: "Something went wrong in Cubicle" });
       }
     })();
