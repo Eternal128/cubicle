@@ -2,6 +2,7 @@
 // headless mode, resuming the agent's own session so it remembers earlier
 // turns. The agent reaches Cubicle only through the MCP server we pass in, and
 // can use only the tools on its role's allow-list.
+import type { McpServer } from "../../shared/schemas.js";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { Role } from "../../shared/types.js";
 import { StreamParser } from "./stream-parser.js";
-import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
+import type { AgentEvent, AgentRuntime, RuntimeSettings, TurnRequest } from "./types.js";
 
 /** Our MCP server's name inside Claude Code. Tools appear as mcp__cubicle__<tool>. */
 export const MCP_SERVER_NAME = "cubicle";
@@ -62,15 +63,25 @@ export interface ClaudeCodeOptions {
   model?: string;
   /** Extra allow rules for workers, from .cubicle/config.json. */
   workerAllowedTools?: string[];
+  /** Extra MCP servers from the config, each for the lead, the workers or both. */
+  mcpServers?: Record<string, McpServer>;
+  /** Extra environment variables for the claude process. */
+  env?: Record<string, string>;
 }
 
-/** Claude Code's MCP config for one agent: only Cubicle's server, with the agent's secret. */
-export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken">): string {
-  return JSON.stringify({
-    mcpServers: {
-      [MCP_SERVER_NAME]: { type: "http", url: request.mcpUrl, headers: { Authorization: `Bearer ${request.mcpToken}` } },
-    },
-  });
+/** The extra servers this role gets. */
+export function serversFor(role: Role, servers: Record<string, McpServer> = {}): [string, McpServer][] {
+  return Object.entries(servers).filter(([, s]) => s.for.includes(role));
+}
+
+/** Claude Code's MCP config for one agent: Cubicle's server with the agent's secret, plus any extra servers for its role. */
+export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { agent?: Pick<TurnRequest["agent"], "role"> }, extra: Record<string, McpServer> = {}): string {
+  const servers: Record<string, unknown> = {};
+  for (const [name, s] of request.agent ? serversFor(request.agent.role, extra) : []) {
+    servers[name] = "command" in s ? { type: "stdio", command: s.command, args: s.args, env: s.env } : { type: "http", url: s.url, headers: s.headers };
+  }
+  servers[MCP_SERVER_NAME] = { type: "http", url: request.mcpUrl, headers: { Authorization: `Bearer ${request.mcpToken}` } };
+  return JSON.stringify({ mcpServers: servers });
 }
 
 /**
@@ -80,7 +91,8 @@ export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken">): st
  */
 export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">, mcpConfigPath: string, options: ClaudeCodeOptions = {}): string[] {
   const role: Role = request.agent.role;
-  const allowed = role === "lead" ? LEAD_TOOLS : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? [])];
+  const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
+  const allowed = role === "lead" ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
   const denied = role === "lead" ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
 
   return [
@@ -113,19 +125,25 @@ export class ClaudeCodeRuntime implements AgentRuntime {
 
   constructor(private options: ClaudeCodeOptions = {}) {}
 
-  configure(settings: { model?: string; workerAllowedTools?: string[] }) {
-    this.options = { ...this.options, model: settings.model, workerAllowedTools: settings.workerAllowedTools ?? this.options.workerAllowedTools };
+  configure(settings: RuntimeSettings) {
+    this.options = {
+      ...this.options,
+      model: settings.model,
+      workerAllowedTools: settings.workerAllowedTools ?? this.options.workerAllowedTools,
+      mcpServers: settings.mcpServers ?? this.options.mcpServers,
+      env: settings.env ?? this.options.env,
+    };
   }
 
   async *runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
     const configDir = mkdtempSync(join(tmpdir(), "cubicle-"));
     const configPath = join(configDir, "mcp.json");
-    writeFileSync(configPath, mcpConfig(request), { mode: 0o600 });
+    writeFileSync(configPath, mcpConfig(request, this.options.mcpServers), { mode: 0o600 });
 
     const child = spawn(this.options.command ?? "claude", claudeArgs(request, configPath, this.options), {
       cwd: request.cwd,
       stdio: ["pipe", "pipe", "pipe"],
-      env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: "cubicle" },
+      env: { ...process.env, ...this.options.env, CLAUDE_CODE_ENTRYPOINT: "cubicle" },
     });
 
     const onAbort = () => child.kill("SIGTERM");

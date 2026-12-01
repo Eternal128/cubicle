@@ -13,6 +13,8 @@ import { configSchema, type Settings } from "../../shared/schemas.js";
 import type { ServerEvent, SetupCheck } from "../../shared/types.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
 import { DEMO_CHECKS } from "../../server/core/setup.js";
+import { DEMO_STACK } from "../../server/core/stack.js";
+import { type ConsoleRead, type ConsoleSummary, DemoConsoles } from "../../server/core/console-text.js";
 
 // `?speed=fast` speeds the demo up (the browser tests use it); visitors get the normal pace.
 const fast = typeof location !== "undefined" && new URLSearchParams(location.search).get("speed") === "fast";
@@ -34,6 +36,8 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
 const host = new ToolHost(store, workspace, (agentId, from, text) => orchestrator.notify(agentId, from, text));
 tools = host;
 let config = configSchema.parse({ workers: 2 });
+store.setStack(DEMO_STACK);
+const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 
 setInterval(() => {
   if (store.tasksWithStatus("review").length > 0) void host.syncPullRequests();
@@ -84,5 +88,15 @@ export const actions = {
       config = applySettings({ store, orchestrator, runtime }, settings, config);
     }),
   setup: async (): Promise<SetupCheck[]> => DEMO_CHECKS,
+  detectStack: () => attempt(() => store.setStack(DEMO_STACK)),
+  consoleStart: async (agentId: string, command: string): Promise<ConsoleSummary | string> => {
+    try {
+      return consoles.start(agentId, command, `${workspace.root}/.cubicle/desks/${agentId}`);
+    } catch (error) {
+      return (error as Error).message;
+    }
+  },
+  consoleRead: async (id: string, since: number): Promise<ConsoleRead | null> => consoles.read(id, since),
+  consoleStop: (id: string) => attempt(() => consoles.stop()),
   syncPullRequests: () => attempt(() => host.syncPullRequests()),
 };

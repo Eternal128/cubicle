@@ -56,6 +56,8 @@ describe("settings and the config file", () => {
       agentBudgetUsd: 5,
       workerAllowedTools: [],
       officeName: "HQ",
+      mcpServers: {},
+      env: {},
     });
   });
 

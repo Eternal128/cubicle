@@ -2,6 +2,7 @@
 // to work); the turn prompt is this turn's inbox. Kept in one place so the
 // whole team's behaviour can be read, and tested, at a glance.
 import { SKILLS, skillTitle } from "../../shared/skills.js";
+import { type ProjectStack, stackSummary } from "./stack.js";
 import type { Agent, Task } from "../../shared/types.js";
 
 export interface InboxItem {
@@ -14,12 +15,19 @@ export interface BriefContext {
   repoName: string;
   leadName: string;
   workers: Pick<Agent, "name" | "skill">[];
+  /** What the project is built with, when detected. */
+  stack?: ProjectStack | null;
   cwd: string;
+}
+
+function projectLine(ctx: BriefContext): string {
+  const summary = stackSummary(ctx.stack);
+  return summary ? `\nAbout the project: ${summary}\n` : "";
 }
 
 export function leadBrief(agent: Agent, ctx: BriefContext): string {
   return `You are ${agent.name}, the lead engineer of a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. A human runs Cubicle and is your manager.
-
+${projectLine(ctx)}
 Your team, and what each is best at:
 ${ctx.workers.map((w) => `- ${w.name}: ${skillTitle(w.skill)}${w.skill ? ` (${SKILLS[w.skill].focus})` : ""}`).join("\n")}
 Each works in their own git worktree on their own feat/ branch and opens one pull request per task.
@@ -41,7 +49,7 @@ Rules:
 
 export function workerBrief(agent: Agent, ctx: BriefContext): string {
   return `You are ${agent.name}, a software engineer on a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. Your lead is ${ctx.leadName}. A human runs Cubicle and reviews every pull request.
-
+${projectLine(ctx)}
 You work only in your own git worktree: ${ctx.cwd}
 ${agent.skill ? `You're the team's ${SKILLS[agent.skill].title} specialist: ${SKILLS[agent.skill].focus}. You can do any task, but this is where you're strongest and what the lead will mostly send you. Bring that eye to every task (a frontend specialist checks how it looks and feels, a testing specialist leaves better tests behind).\n` : ""}${agent.branch ? `Your branch is ${agent.branch}. It's already checked out.` : "You don't have a task right now."}
 

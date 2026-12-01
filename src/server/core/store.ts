@@ -202,6 +202,15 @@ export class Store {
     this.emit({ type: "snapshot", state: this.snapshot() });
   }
 
+  setStack(stack: TeamState["stack"]) {
+    this.state.stack = stack ?? null;
+    this.emit({ type: "snapshot", state: this.snapshot() });
+  }
+
+  stack(): TeamState["stack"] {
+    return this.state.stack ?? null;
+  }
+
   setOfficeName(name: string | null) {
     this.state.officeName = name;
     this.emit({ type: "snapshot", state: this.snapshot() });

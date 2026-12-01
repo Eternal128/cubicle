@@ -165,7 +165,7 @@ export function App() {
           </div>
         )}
         {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
-        {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+        {settingsOpen && <SettingsModal stack={state.stack} onClose={() => setSettingsOpen(false)} />}
         {welcomeOpen && !state.demo && (
           <Welcome
             onClose={closeWelcome}

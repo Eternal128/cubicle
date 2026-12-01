@@ -8,7 +8,8 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import type { z } from "zod";
-import { answerBody, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
+import { answerBody, consoleBody, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
+import type { ConsoleHost } from "../core/console-text.js";
 import type { ServerEvent, SetupCheck } from "../../shared/types.js";
 import type { Orchestrator } from "../core/orchestrator.js";
 import type { Store } from "../core/store.js";
@@ -44,6 +45,11 @@ export interface HttpDeps {
   settings?: { get(): Settings; save(body: Settings): void };
   /** The setup checklist (cubicle doctor). */
   setup?: () => Promise<SetupCheck[]>;
+  /** Looks at the repo's manifest files again. */
+  detectStack?: () => void;
+  /** The desk console, and where each agent's commands run. */
+  consoles?: ConsoleHost;
+  consoleCwd?: (agentId: string) => string;
 }
 
 class HttpError extends Error {
@@ -122,6 +128,50 @@ export function createHttpServer(deps: HttpDeps): Server {
           throw new HttpError(400, (error as Error).message);
         }
         send(res, 200, deps.settings.get());
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/agents\/([\w-]+)\/console$/,
+      handle: async (req, res, [id]) => {
+        if (!deps.consoles || !deps.consoleCwd) throw new HttpError(404, "The console isn't available here.");
+        if (!store.agent(id!)) throw new HttpError(404, `No agent ${id}.`);
+        const body = parse(consoleBody, await readJson(req));
+        try {
+          send(res, 200, deps.consoles.start(id!, body.command, deps.consoleCwd(id!)));
+        } catch (error) {
+          throw new HttpError(409, (error as Error).message);
+        }
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/agents\/([\w-]+)\/console$/,
+      handle: (_req, res, [id]) => send(res, 200, deps.consoles?.list(id!) ?? []),
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/console\/([\w-]+)$/,
+      handle: (req, res, [id]) => {
+        if (!deps.consoles) throw new HttpError(404, "The console isn't available here.");
+        const since = Number(new URL(req.url ?? "/", "http://localhost").searchParams.get("since") ?? 0);
+        send(res, 200, deps.consoles.read(id!, Number.isFinite(since) && since >= 0 ? since : 0));
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/console\/([\w-]+)\/stop$/,
+      handle: (_req, res, [id]) => {
+        deps.consoles?.stop(id!);
+        send(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/stack\/detect$/,
+      handle: (_req, res) => {
+        deps.detectStack?.();
+        send(res, 200, store.snapshot().stack ?? null);
       },
     },
     {

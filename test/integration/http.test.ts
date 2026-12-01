@@ -123,4 +123,15 @@ describe("listenOnFreePort", () => {
     expect(checks.map((c: { name: string }) => c.name)).toContain("Claude Code");
     expect(checks.every((c: { ok: boolean }) => c.ok)).toBe(true);
   });
+
+  it("runs desk-console commands (pretend ones in the demo)", async () => {
+    const res = await fetch(url("/api/agents/ada/console"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ command: "git status" }) });
+    expect(res.status).toBe(200);
+    const run = await res.json();
+    const chunk = await (await fetch(url(`/api/console/${run.id}?since=0`))).json();
+    expect(chunk).toMatchObject({ done: true, exitCode: 0 });
+    expect(chunk.lines[0]).toMatch(/^On branch/);
+    expect((await fetch(url("/api/agents/nobody/console"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ command: "ls" }) })).status).toBe(404);
+    expect((await fetch(url("/api/agents/ada/console"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ command: "" }) })).status).toBe(400);
+  });
 });

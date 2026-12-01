@@ -21,6 +21,10 @@ export const answerBody = z.strictObject({
 });
 export type AnswerBody = z.infer<typeof answerBody>;
 
+export const consoleBody = z.strictObject({
+  command: text(2000),
+});
+
 export const markDoneBody = z.strictObject({
   taskId: z.string(),
 });
@@ -79,6 +83,26 @@ export const askHumanInput = {
 
 // ---- Config (.cubicle/config.json) ----
 
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Variables an agent can't be given: they'd break how Claude Code or Cubicle runs. */
+export const RESERVED_ENV = ["PATH", "HOME", "NODE_OPTIONS", "CLAUDE_CODE_ENTRYPOINT"];
+const envVars = z
+  .record(z.string().regex(ENV_NAME, "A variable name is letters, digits and _, not starting with a digit."), z.string().max(4000))
+  .refine((env) => !Object.keys(env).some((k) => RESERVED_ENV.includes(k)), `These can't be set: ${RESERVED_ENV.join(", ")}.`);
+
+const forRoles = z.array(z.enum(["lead", "worker"])).min(1).default(["worker"]);
+
+/** An extra MCP server for agents: a local command, or a remote URL. */
+export const mcpServerSchema = z.union([
+  z.strictObject({ command: z.string().trim().min(1), args: z.array(z.string()).default([]), env: envVars.default({}), for: forRoles }),
+  z.strictObject({ url: z.url({ protocol: /^https?$/ }), headers: z.record(z.string(), z.string().max(4000)).default({}), for: forRoles }),
+]);
+export type McpServer = z.infer<typeof mcpServerSchema>;
+
+const mcpServers = z
+  .record(z.string().regex(/^[a-z0-9][a-z0-9_-]{0,30}$/, "A server name is lowercase letters, digits, - and _."), mcpServerSchema)
+  .refine((servers) => !("cubicle" in servers), `"cubicle" is Cubicle's own server. Pick another name.`);
+
 /** One worker in `team`: any field left out keeps the default for that seat. */
 export const teamMemberSchema = z.strictObject({
   name: z
@@ -106,6 +130,10 @@ export const configSchema = z
     baseBranch: z.string().optional(),
     /** A name for the office, shown on the sign and in the tab. */
     officeName: z.string().trim().max(40).optional(),
+    /** Extra MCP servers agents can use, by name. */
+    mcpServers: mcpServers.default({}),
+    /** Environment variables for every agent's Claude Code process (API keys for tests, say). */
+    env: envVars.default({}),
   })
   .superRefine((config, ctx) => {
     const names = (config.team ?? []).map((m, i) => (m.name ?? WORKER_NAMES[i] ?? "").toLowerCase());
@@ -144,5 +172,10 @@ export const settingsBody = z.strictObject({
   agentBudgetUsd: z.number().positive().max(500),
   workerAllowedTools: z.array(z.string().trim().min(1).max(200)).max(50),
   officeName: z.string().trim().max(40).optional(),
+  mcpServers: mcpServers.default({}),
+  env: envVars.default({}),
 });
 export type Settings = z.infer<typeof settingsBody>;
+
+/** Shown instead of a secret value; saving it back keeps the old value. */
+export const SECRET_MASK = "••••••••";

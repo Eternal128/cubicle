@@ -36,9 +36,21 @@ export interface TurnRequest {
   signal: AbortSignal;
 }
 
+import type { McpServer } from "../../shared/schemas.js";
+
 export interface AgentRuntime {
   readonly name: string;
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent>;
   /** New settings for later turns (the team's default model, workers' extra commands). */
-  configure?(settings: { model?: string; workerAllowedTools?: string[] }): void;
+  configure?(settings: RuntimeSettings): void;
+}
+
+/** Settings a runtime applies to later turns. */
+export interface RuntimeSettings {
+  model?: string;
+  workerAllowedTools?: string[];
+  /** Extra MCP servers, by name, each for the lead, the workers or both. */
+  mcpServers?: Record<string, McpServer>;
+  /** Extra environment variables for the agent's process. */
+  env?: Record<string, string>;
 }

@@ -108,6 +108,8 @@ export interface TeamState {
   repoName: string;
   /** A name for the office, from Settings. */
   officeName?: string | null;
+  /** What the project is built with, detected from its manifest files. */
+  stack?: ProjectStack | null;
   running: boolean;
   demo: boolean;
   agents: Agent[];
@@ -115,6 +117,17 @@ export interface TeamState {
   messages: Message[];
   actionItems: ActionItem[];
   log: LogEntry[];
+}
+
+/** Languages, frameworks and commands of the repo the team works on. */
+export interface ProjectStack {
+  languages: string[];
+  frameworks: string[];
+  packageManager: string | null;
+  test: string | null;
+  build: string | null;
+  lint: string | null;
+  typecheck: string | null;
 }
 
 /** One line of the setup checklist (the same checks as `cubicle doctor`). */
