@@ -168,6 +168,8 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | `get_my_task` | | ✓ | Read your task and branch |
 | `update_task` | | ✓ | Say you've started, with a one-line note |
 | `open_pull_request` | | ✓ | Hand over the build: evidence for every acceptance criterion and how it was tested. Cubicle checks it, adds the checklist to the PR, pushes and opens it. |
+| `report_tests` | | | **QA only:** hand back a tested task, pass or fail. Cubicle checks QA touched only test files, runs your test command itself, and pushes QA's tests to the PR. |
+| `submit_review` | | | **Reviewer and auditors only:** approve a task or request changes, with findings by severity. Cubicle checks the verdict matches the findings and that nothing was changed. |
 | `reply_to_review` | | ✓ | Reply on the PR to the review feedback: what changed, and anything it disagreed with |
 | `send_message` | ✓ | ✓ | Talk to a teammate, or to you |
 | `ask_human` | ✓ | ✓ | Ask you a question and wait |

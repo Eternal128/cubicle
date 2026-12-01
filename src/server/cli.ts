@@ -109,6 +109,7 @@ async function main() {
   console.log(`  Repo:   ${app.workspace.repoName}${demo ? "" : `  (${app.workspace.root})`}`);
   console.log(`  Team:   ${team}`);
   console.log(`  Office: ${app.url}`);
+  if (app.tightened.length > 0) console.log(`\n  Made .cubicle/ private: it holds secrets, and others on this machine could read it.`);
   if (app.resumed.length > 0) console.log(`\n  Picked back up: ${listNames(app.resumed)} kept working while Cubicle was closed.`);
   if (unfinished > 0) console.log(`\n  ${unfinished} unfinished task(s) from last time. Click "Start team" to pick them back up.`);
   console.log("\n  Press Ctrl+C to stop.\n");
