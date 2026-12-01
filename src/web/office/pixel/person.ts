@@ -169,21 +169,83 @@ const LEGS_SIT = ["..kPPPPPPk..", "..kkkkkkkk..", "............", "............"
 export type Frame = "stand" | "stepA" | "stepB" | "typeA" | "typeB" | "sit";
 
 /** The rows for one frame. Side frames face right; flip the sprite for left. */
-export function personRows(style: HairStyle, facing: Facing, frame: Frame): string[] {
+export function personRows(style: HairStyle, facing: Facing, frame: Frame, costume?: Costume): string[] {
+  let rows: string[];
   if (facing === "left" || facing === "right") {
     const legs = frame === "stepA" ? LEGS_SIDE_STEP : LEGS_SIDE_STAND;
-    return [...HEAD_SIDE[style], ...BODY_SIDE, ...legs];
+    rows = [...HEAD_SIDE[style], ...BODY_SIDE, ...legs];
+  } else {
+    const head = facing === "up" ? HEAD_BACK[style] : HEAD_FRONT[style];
+    const body = frame === "typeA" ? BODY_TYPE_A : frame === "typeB" ? BODY_TYPE_B : facing === "up" ? BODY_BACK : BODY_FRONT;
+    const legs = frame === "stepA" ? LEGS_STEP_A : frame === "stepB" ? LEGS_STEP_B : frame === "sit" ? LEGS_SIT : LEGS_STAND;
+    rows = [...head, ...body, ...legs];
   }
-  const head = facing === "up" ? HEAD_BACK[style] : HEAD_FRONT[style];
-  const body = frame === "typeA" ? BODY_TYPE_A : frame === "typeB" ? BODY_TYPE_B : facing === "up" ? BODY_BACK : BODY_FRONT;
-  const legs = frame === "stepA" ? LEGS_STEP_A : frame === "stepB" ? LEGS_STEP_B : frame === "sit" ? LEGS_SIT : LEGS_STAND;
-  return [...head, ...body, ...legs];
+  return costume ? wear(rows, facing, costume) : rows;
+}
+
+// ---- costumes ----
+//   C cape   c cape shade   O gold (monocle, chain)
+
+export interface Costume {
+  cape?: boolean;
+  monocle?: boolean;
+}
+
+const BODY_ROWS = [8, 9, 10, 11, 12, 13, 14];
+
+function setPixel(rows: string[], y: number, x: number, ch: string, onlyOver?: string) {
+  const row = rows[y];
+  if (!row || x < 0 || x >= row.length) return;
+  if (onlyOver !== undefined && !onlyOver.includes(row[x]!)) return;
+  rows[y] = row.slice(0, x) + ch + row.slice(x + 1);
+}
+
+/** Puts a costume on a set of rows (a copy; the base frames are shared). */
+export function wear(base: readonly string[], facing: Facing, costume: Costume): string[] {
+  const rows = [...base];
+  if (costume.cape) {
+    if (facing === "up") {
+      // Seen from behind: the cape covers the back, down past the knees.
+      for (const y of BODY_ROWS) {
+        for (let x = 1; x <= 10; x++) setPixel(rows, y, x, x === 1 || x === 10 ? "c" : "C", "TtSPB");
+        setPixel(rows, y, 0, "c", ".");
+        setPixel(rows, y, 11, "c", ".");
+      }
+    } else if (facing === "down") {
+      // From the front: the cape shows at both sides, with a gold clasp.
+      for (const y of BODY_ROWS) {
+        setPixel(rows, y, 0, "C", ".");
+        setPixel(rows, y, 11, "C", ".");
+        setPixel(rows, y, 1, "c", ".");
+        setPixel(rows, y, 10, "c", ".");
+      }
+      setPixel(rows, 8, 5, "O", "T");
+      setPixel(rows, 8, 6, "O", "T");
+    } else {
+      // From the side (drawn facing right): the cape trails behind, on the left.
+      for (const y of BODY_ROWS) {
+        setPixel(rows, y, 0, "c", ".");
+        setPixel(rows, y, 1, "C", ".k");
+        if (y > 9) setPixel(rows, y, 2, "C", ".");
+      }
+    }
+  }
+  if (costume.monocle) {
+    if (facing === "down") {
+      setPixel(rows, 5, 7, "O", "e");
+      setPixel(rows, 6, 8, "O", "S");
+    } else if (facing === "left" || facing === "right") {
+      setPixel(rows, 5, 8, "O", "e");
+    }
+  }
+  return rows;
 }
 
 // ---- the cast ----
 
 interface Look {
   style: HairStyle;
+  costume?: Costume;
   hair: string;
   hairShade: string;
   skin: string;
@@ -195,7 +257,17 @@ interface Look {
 const SKIN = { a: "#f5d0b5", b: "#e0a782", c: "#b97a56", d: "#8a5a3c" };
 
 const LOOKS: Record<string, Look> = {
-  [LEAD_NAME]: { style: "short", hair: "#3a2a24", hairShade: "#271b17", skin: SKIN.b, shirt: "#5b5bd6", shirtShade: "#4343b0", trousers: "#2f3346" },
+  // The lead: an evil-genius boss in a dark suit, a purple cape and a gold monocle.
+  [LEAD_NAME]: {
+    style: "short",
+    hair: "#1c1924",
+    hairShade: "#0d0b12",
+    skin: SKIN.b,
+    shirt: "#2c2838",
+    shirtShade: "#d9b44a",
+    trousers: "#211f2b",
+    costume: { cape: true, monocle: true },
+  },
   Ada: { style: "long", hair: "#8a4b2a", hairShade: "#6a361c", skin: SKIN.a, shirt: "#e8743b", shirtShade: "#c75d29", trousers: "#384160" },
   Linus: { style: "short", hair: "#e3c26a", hairShade: "#c4a24c", skin: SKIN.a, shirt: "#2aa198", shirtShade: "#1f827a", trousers: "#3b3f52" },
   Grace: { style: "long", hair: "#1f1a22", hairShade: "#121015", skin: SKIN.c, shirt: "#d6497f", shirtShade: "#b23766", trousers: "#2e3348" },
@@ -225,6 +297,9 @@ export function paletteFor(name: string): Palette {
     t: look.shirtShade,
     P: look.trousers,
     B: "#231c2b",
+    C: "#6b34b8",
+    c: "#4a2287",
+    O: "#f2c94c",
   };
 }
 
@@ -243,7 +318,10 @@ export function allPersonFrames(): string[][] {
   const out: string[][] = [];
   for (const style of ["short", "long", "curly"] as const) {
     for (const facing of ["down", "up", "right"] as const) {
-      for (const frame of ["stand", "stepA", "stepB", "typeA", "typeB", "sit"] as const) out.push(personRows(style, facing, frame));
+      for (const frame of ["stand", "stepA", "stepB", "typeA", "typeB", "sit"] as const) {
+        out.push(personRows(style, facing, frame));
+        out.push(personRows(style, facing, frame, { cape: true, monocle: true }));
+      }
     }
   }
   return out;

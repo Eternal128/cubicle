@@ -7,6 +7,7 @@ export type Cue =
   | "note" // a task was written up
   | "message" // an agent said something to you
   | "chat" // agents talking to each other
+  | "scheme" // the lead hands a worker a mission
   | "question" // an agent needs you
   | "pr" // a pull request opened
   | "done" // a task finished
@@ -19,10 +20,11 @@ export function cuesBetween(prev: TeamState | null, next: TeamState): Cue[] {
   if (!prev.running && next.running) cues.add("start");
 
   const agents = new Set(next.agents.map((a) => a.id));
+  const lead = next.agents.find((a) => a.role === "lead")?.id;
   const seenMessages = new Set(prev.messages.map((m) => m.id));
   for (const m of next.messages) {
     if (seenMessages.has(m.id) || !agents.has(m.from)) continue;
-    cues.add(m.to === "human" ? "message" : "chat");
+    cues.add(m.to === "human" ? "message" : m.from === lead ? "scheme" : "chat");
   }
 
   const seenAsks = new Set(prev.actionItems.map((i) => i.id));
@@ -43,7 +45,7 @@ export function cuesBetween(prev: TeamState | null, next: TeamState): Cue[] {
   }
 
   // The most important sound wins when several happen at once.
-  const priority: Cue[] = ["question", "done", "pr", "error", "message", "start", "note", "chat"];
+  const priority: Cue[] = ["question", "done", "pr", "error", "message", "scheme", "start", "note", "chat"];
   return priority.filter((c) => cues.has(c)).slice(0, 2);
 }
 

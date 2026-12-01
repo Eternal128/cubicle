@@ -42,10 +42,10 @@ Built from scratch by [James William Hanzell](https://github.com/Eternal128)
 
 Imagine you're the boss of a tiny office.
 
-- **James** is your team lead. You tell him what you want: _"Add a dark mode to my website."_
-- James thinks it over, writes each job on a sticky note on the whiteboard, and walks over to hand one to each worker.
+- **Dr. Deadline** is your team lead: a theatrical evil-genius boss with a purple cape and a gold monocle (all bark, no bite). You tell him what you want: _"Add a dark mode to my website."_
+- Dr. Deadline thinks it over, writes each job on a sticky note on the whiteboard, and walks over to hand one to each worker.
 - **Ada** and **Linus** are the workers. Each sits at their own desk with their own copy of the project, so they never bump into each other's work.
-- When a worker finishes, they put their work on the **review table** and walk to James's office to tell him.
+- When a worker finishes, they put their work on the **review table** and walk to Dr. Deadline's office to tell him.
 - If someone is stuck, they **raise their hand** (a little "?" pops up over their head) and wait for you to answer.
 - **You** look at the finished work and decide whether to keep it. Nobody else can.
 
@@ -57,8 +57,8 @@ Cubicle is a local app you run inside any git repository. It starts a small team
 
 | You see | What's really happening |
 | --- | --- |
-| James walks to the whiteboard | The lead agent created a task through Cubicle's tools |
-| James walks to Ada's desk | The task was assigned. Cubicle made Ada a git worktree on `feat/<task-name>` |
+| Dr. Deadline walks to the whiteboard | The lead agent created a task through Cubicle's tools |
+| Dr. Deadline walks to Ada's desk | The task was assigned. Cubicle made Ada a git worktree on `feat/<task-name>` |
 | Ada types, her monitor lights up, her tag says "Editing src/theme.ts" | Claude Code is running in Ada's worktree, streaming what it does |
 | Ada carries a paper to the review table | Cubicle pushed her branch and opened a pull request |
 | A purple "?" over Linus | Linus asked you something. It's waiting in **Needs you** |
@@ -97,7 +97,7 @@ npm install        # also builds the app
 npm run demo
 ```
 
-Your browser opens the office. Click the suggested request in the chat, then watch James plan the work, Ada and Linus build it, and Linus stop to ask you a question.
+Your browser opens the office. Click the suggested request in the chat, then watch Dr. Deadline plan the work, Ada and Linus build it, and Linus stop to ask you a question.
 
 ---
 
@@ -110,7 +110,7 @@ sequenceDiagram
     actor You
     participant UI as Office (browser)
     participant S as Cubicle server
-    participant L as James (lead agent)
+    participant L as Dr. Deadline (lead agent)
     participant W as Ada (worker agent)
     participant G as git + GitHub
 
@@ -143,7 +143,7 @@ Every agent has an **inbox**. It sleeps until something arrives: your message, a
 
 Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint per agent. Each role only sees its own tools.
 
-| Tool | James (lead) | Workers | What it does |
+| Tool | Dr. Deadline (lead) | Workers | What it does |
 | --- | :-: | :-: | --- |
 | `list_tasks` | ✓ | ✓ | The board: every task, who has it, its PR |
 | `create_task` | ✓ | | Write up a task with a "done when" description |
@@ -292,7 +292,7 @@ It checks Node, Git, the repo, Claude Code, your GitHub remote and `gh`, and say
 cubicle
 ```
 
-Then tell James what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
+Then tell Dr. Deadline what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
 
 **Settings** (optional) go in `.cubicle/config.json` inside your repo:
 
@@ -391,7 +391,7 @@ Every one of these ran with real Claude Code agents against a real, private GitH
 
 ## About me
 
-I'm **James William Hanzell**. I built Cubicle to explore how a team of AI agents can work like a real team, with a lead, clear tasks, their own branches and a human who has the final say, and to make that easy to see and fun to watch. (Yes, the lead is named after me.)
+I'm **James William Hanzell**. I built Cubicle to explore how a team of AI agents can work like a real team, with a lead, clear tasks, their own branches and a human who has the final say, and to make that easy to see and fun to watch.
 
 - GitHub: [@Eternal128](https://github.com/Eternal128)
 

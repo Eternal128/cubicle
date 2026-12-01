@@ -6,12 +6,13 @@ import { claudeArgs, mcpConfig } from "../../src/server/runtime/claude-code.js";
 const state = initialState("acme", 2, false);
 const lead = state.agents[0]!;
 const ada = { ...state.agents[1]!, branch: "feat/x", sessionId: "s1" };
-const ctx = { repoName: "acme", leadName: "James", workerNames: ["Ada", "Linus"], cwd: "/repo" };
+const ctx = { repoName: "acme", leadName: "Dr. Deadline", workerNames: ["Ada", "Linus"], cwd: "/repo" };
 
 describe("prompts", () => {
   it("tells the lead it plans and never edits", () => {
     const brief = briefFor(lead, ctx);
-    expect(brief).toContain("You are James, the lead");
+    expect(brief).toContain("You are Dr. Deadline, the lead");
+    expect(brief).toMatch(/evil-genius boss.*never let it make a task, plan or answer less clear/s);
     expect(brief).toContain("Ada, Linus");
     expect(brief).toMatch(/never edit files/);
   });

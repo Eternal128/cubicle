@@ -19,7 +19,7 @@ describe("sound cues", () => {
     after.actionItems = [{ id: "a1", agentId: "ada", question: "?", answer: null, at: 1 }];
     after.messages = [{ id: "m1", from: "lead", to: "ada", text: "hi", at: 1 }];
     after.tasks = [task("t1", "backlog")];
-    expect(cuesBetween(before, after)).toEqual(["question", "note"]);
+    expect(cuesBetween(before, after)).toEqual(["question", "scheme"]);
   });
 
   it("dings for a PR and plays a fanfare when a task is done", () => {
@@ -30,6 +30,16 @@ describe("sound cues", () => {
     expect(cuesBetween(before, after)).toEqual(["pr"]);
     after.tasks[1]!.status = "done";
     expect(cuesBetween(before, after)).toEqual(["done", "pr"]);
+  });
+
+  it("plays the boss's sinister riff when the lead hands out a mission", () => {
+    const before = base();
+    const after = structuredClone(before);
+    after.messages = [{ id: "m9", from: "lead", to: "ada", text: "Your mission…", at: 1 }];
+    expect(cuesBetween(before, after)).toEqual(["scheme"]);
+    const chat = structuredClone(before);
+    chat.messages = [{ id: "m8", from: "ada", to: "linus", text: "hey", at: 1 }];
+    expect(cuesBetween(before, chat)).toEqual(["chat"]);
   });
 
   it("tells messages to you apart from agents chatting, and ignores your own", () => {

@@ -111,16 +111,16 @@ export class ScriptedRuntime implements AgentRuntime {
 
       if (fresh.length === 0) {
         yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
-          tools.sendMessage(agent.id, { to: "human", text: `We're already on ${plan.topic}. You'll see each piece as a PR.` }),
+          tools.sendMessage(agent.id, { to: "human", text: `Patience! We're already on ${plan.topic}. Each piece will arrive as a PR.` }),
         );
         yield { type: "done", costUsd: COST_PER_TURN / 2, summary: "Already planned." };
         return;
       }
 
-      yield* this.say(signal, "Let me look around the repo before I plan.");
+      yield* this.say(signal, "Mwahaha… let me inspect the lair. I mean, the repo.");
       yield* this.call(signal, "Glob", { pattern: "src/**/*" });
       for (const file of plan.reads) yield* this.call(signal, "Read", { file_path: file });
-      yield* this.say(signal, plan.intro);
+      yield* this.say(signal, `Excellent. ${plan.intro}`);
 
       for (const task of fresh) {
         this.scripts.set(task.title, task);
@@ -142,7 +142,7 @@ export class ScriptedRuntime implements AgentRuntime {
     }
 
     if (store.tasksWithStatus("backlog").length > 0 && store.workers().some((w) => !w.taskId)) {
-      yield* this.say(signal, "Someone's free. Handing out the next task.");
+      yield* this.say(signal, "Ah, a free minion. Here's your next mission.");
       yield* this.assignFree(agent, signal);
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Assigned the next task." };
       return;
@@ -153,7 +153,7 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge when you're happy.`,
+          text: `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge them, and my plan is complete. Mwahaha!`,
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Everything is in review." };
@@ -161,14 +161,14 @@ export class ScriptedRuntime implements AgentRuntime {
     }
 
     if (/merged/i.test(prompt)) {
-      yield* this.say(signal, "Merged. Nice work, team.");
+      yield* this.say(signal, "Merged. All according to plan. Mwahaha!");
       yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
       return;
     }
 
     if (humanRequests(prompt).length > 0) {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
-        tools.sendMessage(agent.id, { to: "human", text: "Any time. Tell me what you'd like built next and I'll plan it." }),
+        tools.sendMessage(agent.id, { to: "human", text: "At your service. Name the next scheme and I'll plan it." }),
       );
     }
     yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
@@ -191,7 +191,7 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: worker.name }, () =>
         tools.sendMessage(lead.id, {
           to: worker.name,
-          text: `${worker.name}, you're on "${next.title}". Keep it small, add tests, and shout if anything's unclear.`,
+          text: `${worker.name}, your mission: "${next.title}". Small steps, real tests. Report back!`,
         }),
       );
     }

@@ -144,6 +144,10 @@ export function play(cue: Cue) {
     case "chat":
       note(G5 * 0.8, 0, 0.05, "triangle", 0.035);
       break;
+    case "scheme": // the boss assigns a mission: a sinister little descending riff
+      [659.25, 523.25, 415.3].forEach((f, i) => note(f, i * 0.09, 0.12, "square", 0.04));
+      note(311.13, 0.3, 0.28, "triangle", 0.05);
+      break;
     case "question": // rising arpeggio: someone needs you
       [C5, E5, G5, C6].forEach((f, i) => note(f, i * 0.07, 0.1, "square", 0.045));
       break;
