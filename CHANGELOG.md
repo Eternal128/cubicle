@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Security
+- `.cubicle/` is now private to you (0700), and `config.json` is saved 0600: since Settings can store agents' environment variables and MCP header tokens there, other users on a shared machine could read them. Existing folders are tightened at start, with a one-line notice.
+
 ### Auditors, and a room for every checker (bet)
 - Three new hires in Settings, each read-only like the code reviewer and adapted from an agent-skills persona: a **security auditor** (Radia) for high-risk tasks, an **accessibility auditor** (Vint) for UI work, and a **performance auditor** (Donald) for anything that could get slower.
 - Cubicle routes each task to the auditors it needs, from its words and the files it touches, in a fixed order: QA, security, accessibility, performance, then the code review. Every verdict is checked the same way as the reviewer's.
