@@ -291,13 +291,7 @@ You need:
 | [Claude Code](https://claude.com/claude-code), signed in | The agents' brains |
 | [GitHub CLI](https://cli.github.com) (`gh`), signed in | Opening pull requests. If your repo has no GitHub remote, finished work waits on a local branch for you to review instead. |
 
-**1. Install the `cubicle` command.** Either from a release (no build step; replace `1.0.0` with the [latest release](https://github.com/Eternal128/cubicle/releases)):
-
-```bash
-npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/eternal128-cubicle-1.0.0.tgz
-```
-
-or from a clone:
+**1. Install the `cubicle` command** from a clone:
 
 ```bash
 git clone https://github.com/Eternal128/cubicle.git
@@ -305,6 +299,8 @@ cd cubicle
 npm install
 npm install -g .
 ```
+
+`npm install` also builds the app. (Once there's a [release](https://github.com/Eternal128/cubicle/releases), you'll be able to install its `.tgz` with `npm install -g <link>` instead, no build step.)
 
 **2. Check your setup.** In your project:
 
@@ -365,7 +361,7 @@ Cubicle keeps its state in `.cubicle/` and hides it from `git status` without ch
 | A desk shows "Stuck" | Click the desk to see what failed, then **Nudge** the agent. |
 | A PR shows "Open PR" instead of a number | `gh` isn't signed in, so Cubicle pushed the branch and linked GitHub's "open a pull request" page. Run `gh auth login` to have PRs opened for you. |
 | A task stays "In review" after you merge | Cubicle checks GitHub every minute. Click **Check PRs** on the task board to check right away. |
-| An agent asks you to raise its budget | Raise `agentBudgetUsd` in `.cubicle/config.json` and restart Cubicle. |
+| An agent asks you to raise its budget | Raise **Budget per agent** in Settings (<kbd>,</kbd>). It applies at once, and the agent carries on. |
 | Something else went wrong | Look in `.cubicle/cubicle.log`, and please open an issue. |
 
 ---
@@ -422,8 +418,9 @@ Every one of these ran with real Claude Code agents against a real, private GitH
 
 ## What's next
 
+Done since the first version: the [hosted demo](https://cubicle-rho.vercel.app), with the whole scripted team running in your browser.
+
 - [ ] **Session replay**: scrub a timeline and watch a finished session play back in the office, from `events.jsonl`.
-- [ ] **Hosted demo**: the scripted team running entirely in the browser, with a link right here.
 - [ ] **Docker sandboxes**: an optional runtime that runs each agent in its own container.
 - [ ] **Reviewer agent**: an optional third role that reviews each PR before it reaches you.
 - [ ] **More brains**: a Codex adapter, using the same runtime interface.
