@@ -148,3 +148,16 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
+
+test("a number key picks a choice without also opening an agent", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  const first = needsYou.locator(".choice").first();
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  const question = (await needsYou.locator(".question").first().textContent()) ?? "";
+  await first.focus();
+  await page.keyboard.press("1");
+  await expect(needsYou.locator(".question").filter({ hasText: question })).toHaveCount(0); // answered
+  await expect(page.getByRole("dialog")).toHaveCount(0); // and agent 1's panel stayed closed
+});
