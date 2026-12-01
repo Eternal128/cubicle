@@ -90,7 +90,12 @@ export function SettingsModal({
           <p className="muted">{error ?? "Loading…"}</p>
         ) : (
           <form onSubmit={save} className="settings-form">
-            {tab === "team" && <TeamEditor team={form.team} onChange={(team) => update({ team })} />}
+            {tab === "team" && (
+              <>
+                <TeamEditor team={form.team} onChange={(team) => update({ team })} />
+                <QaEditor qa={form.qa} onChange={(qa) => update({ qa })} />
+              </>
+            )}
             {tab === "spending" && (
               <>
                 <label className="field">
@@ -535,5 +540,39 @@ function EnvEditor({ env, onChange }: { env: Record<string, string>; onChange: (
         leave them to keep them. Stored in .cubicle/config.json, which git ignores.
       </small>
     </label>
+  );
+}
+
+/** Hiring the QA tester: checks every build against its spec before it reaches you. */
+function QaEditor({ qa, onChange }: { qa: Settings["qa"]; onChange: (qa: Settings["qa"]) => void }) {
+  return (
+    <div className="qa-editor">
+      <label className="field field-check">
+        <input type="checkbox" checked={qa.enabled} onChange={(e) => onChange({ ...qa, enabled: e.target.checked })} />
+        <span>Hire a QA tester</span>
+        <small>
+          Every finished task goes to QA first: they write tests against its spec (edge cases too), and Cubicle runs your test command
+          itself before the task reaches you. Builders can't change QA's tests.
+        </small>
+      </label>
+      {qa.enabled && (
+        <div className="team-row qa-row">
+          <input value={qa.name} maxLength={16} onChange={(e) => onChange({ ...qa, name: e.target.value })} aria-label="QA tester's name" />
+          <span className="qa-role">QA</span>
+          <select
+            value={qa.model ?? ""}
+            onChange={(e) => onChange({ ...qa, model: e.target.value || undefined })}
+            aria-label="QA tester's model"
+          >
+            {MODELS.map((model) => (
+              <option key={model} value={model}>
+                {model || "Team model"}
+              </option>
+            ))}
+          </select>
+          <span />
+        </div>
+      )}
+    </div>
   );
 }

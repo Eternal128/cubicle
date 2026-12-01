@@ -1212,6 +1212,9 @@ code,
 .skill-devops {
   box-shadow: inset 0 -2px 0 #fbbf24;
 }
+.skill-qa {
+  box-shadow: inset 0 -2px 0 #2fbfb6;
+}
 .skill-docs {
   box-shadow: inset 0 -2px 0 #c084fc;
 }
@@ -1965,4 +1968,44 @@ kbd {
   border-style: solid;
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 40%, transparent);
+}
+
+/* QA */
+.qa-editor {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.qa-row {
+  margin-top: 8px;
+}
+.qa-role {
+  font-size: 12px;
+  font-weight: 650;
+  color: #1f8f88;
+  text-align: center;
+}
+.qa-line {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+}
+.qa-line code {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--sunken);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.qa-pass .qa-verdict {
+  color: var(--working);
+  font-weight: 600;
+}
+.qa-fail .qa-verdict {
+  color: var(--error);
+  font-weight: 600;
+}
+.qa-failures {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  color: var(--ink-2);
 }

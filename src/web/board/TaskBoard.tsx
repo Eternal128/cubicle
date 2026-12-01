@@ -203,6 +203,7 @@ function SpecSummary({ task }: { task: Task }) {
             <strong>Edge cases:</strong> {spec.edgeCases.join("; ")}
           </p>
         )}
+        {task.qa && <QaLine qa={task.qa} />}
         {task.build && (
           <p className="spec-tested">
             <strong>Tested:</strong>{" "}
@@ -249,4 +250,36 @@ function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
 /** Columns with cards get the room; empty ones shrink to a slim rail, so seven fit without squashing cards. */
 export function columnSizes(tasks: Pick<Task, "status">[]): string {
   return TASK_COLUMNS.map((col) => (tasks.some((t) => t.status === col.status) ? "minmax(200px, 1fr)" : "minmax(96px, 108px)")).join(" ");
+}
+
+/** QA's last word on the task, and whether Cubicle checked it itself. */
+function QaLine({ qa }: { qa: NonNullable<Task["qa"]> }) {
+  return (
+    <div className={`qa-line ${qa.passed ? "qa-pass" : "qa-fail"}`}>
+      <strong>QA:</strong> <span className="qa-verdict">{qa.passed ? "✓ passed" : "✗ found problems"}</span>
+      {qa.verified ? (
+        <span className="muted">
+          {" "}
+          · Cubicle ran <code>{qa.command}</code> (exit {qa.exitCode})
+        </span>
+      ) : (
+        <span className="muted"> · not verified: no test command known</span>
+      )}
+      {qa.testsAdded.length > 0 && (
+        <span className="muted">
+          {" "}
+          · {qa.testsAdded.length} test file{qa.testsAdded.length === 1 ? "" : "s"} added
+        </span>
+      )}
+      {!qa.passed && qa.failures.length > 0 && (
+        <ul className="qa-failures">
+          {qa.failures.map((f) => (
+            <li key={f.test}>
+              <strong>{f.test}</strong>: {f.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }

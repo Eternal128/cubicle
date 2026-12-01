@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### QA tester (bet)
+- Hire a QA tester in Settings (on by default in the demo: Margaret). Every finished task goes to QA before it reaches you: QA gets the branch in its own worktree, writes tests against the spec and its edge cases, and reports pass or fail with `report_tests`.
+- Cubicle checks QA's word itself: QA's commits may only touch test files, and Cubicle runs your test command (Settings, or the detected one) in QA's copy and goes by its exit code. If there's no test command, the card says the result wasn't verified.
+- QA's tests are QA's: Cubicle records each one's git object id, and refuses a builder's push that changes or deletes them, quoting the diff.
+- Failures go back to the builder with what failed and the end of the test output; the fix goes through QA again. A second task waits while QA is busy.
+- In the office, Margaret has a desk and a QA tag, and walks to the review table to pick work up. Cards show QA's verdict, the command Cubicle ran and its exit code. A re-push says "Updated PR", not "Opened PR" again.
+- The demo's QA finds a real-looking bug in the shipping estimate (Saturday counted as a business day), and Linus fixes it before it reaches you.
+
 ### Specs and checked handoffs
 - Every task gets a spec from the lead: a goal, acceptance criteria (what "done" means, one testable line each), edge cases and a risk tier. Cubicle checks it before the task can be assigned: high risk needs reasons, listed files must exist, and quoted rules must really be in `AGENTS.md` or `CLAUDE.md`.
 - **The risk floor:** anything that looks risky (sign-in, payments, data and schema, infrastructure, security, a public API) is raised to high risk, from the task's words and again from the files its PR touches, with the reason shown.
