@@ -14,7 +14,7 @@ const ALLOWED: Record<TaskStatus, readonly TaskStatus[]> = {
   spec_ready: ["assigned", "backlog"],
   assigned: ["in_progress", "checks", "review", "spec_ready"],
   in_progress: ["checks", "review", "assigned", "spec_ready"],
-  checks: ["review", "in_progress", "assigned"], // in_progress: a check sent it back
+  checks: ["review", "in_progress", "assigned", "done"], // in_progress: a check sent it back; done: you merged it anyway
   review: ["done", "assigned", "in_progress"], // in_progress: review feedback went back to the author
   done: [],
 };
