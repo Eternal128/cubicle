@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions, readyToMerge } from "./data/reducer.js";
+import { useDebrief } from "./data/useDebrief.js";
 import { useTeam } from "./data/useTeam.js";
 import { TaskBoard } from "./board/TaskBoard.js";
 import { Office } from "./office/Office.js";
@@ -20,6 +21,7 @@ const welcomed = () => {
 };
 import { AgentDrawer } from "./panels/AgentDrawer.js";
 import { ChatPanel } from "./panels/ChatPanel.js";
+import { DebriefCard } from "./panels/Debrief.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
 import { useTheme } from "./ui/theme.js";
 import { Logo, TopBar } from "./ui/TopBar.js";
@@ -27,6 +29,9 @@ import { Logo, TopBar } from "./ui/TopBar.js";
 export function App() {
   const { state, connection } = useTeam();
   useSounds(state);
+  const catchUp = useDebrief(state);
+  const catchUpRef = useRef(catchUp);
+  catchUpRef.current = catchUp;
   const [selected, setSelected] = useState<string | null>(null);
   // Open from the start on wide screens; on a phone the office comes first.
   const [chatOpen, setChatOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 760);
@@ -61,7 +66,8 @@ export function App() {
 
   // Shortcuts: "/" opens and focuses the chat, "c" shows or hides it, "b" the
   // task board, "a" the activity feed, 1-9 open an agent, "t" theme, "m" mute,
-  // "d" the debug view, "?" the list. Esc closes whatever is open.
+  // "w" what happened while you were away, "d" the debug view, "?" the list.
+  // Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
@@ -70,6 +76,7 @@ export function App() {
         setSheet(null);
         setHelpOpen(false);
         setSettingsOpen(false);
+        if (catchUpRef.current.current) catchUpRef.current.close();
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "/") {
@@ -79,6 +86,7 @@ export function App() {
       } else if (e.key === "c") setChatOpen((open) => !open);
       else if (e.key === "b") toggleSheet("board");
       else if (e.key === "a") toggleSheet("activity");
+      else if (e.key === "w") catchUpRef.current.show();
       else if (e.key === "d") toggleSheet("debug");
       else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
@@ -108,7 +116,7 @@ export function App() {
   // The office fills the screen; everything else floats over it.
   return (
     <div className="app">
-      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} onOpenSettings={() => setSettingsOpen(true)} />
+      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} onOpenSettings={() => setSettingsOpen(true)} onCatchUp={catchUp.show} />
       <main className={`stage${chatOpen ? " chat-open" : ""}`}>
         <section className="office-wrap" aria-label="Office">
           <Office state={state} selectedId={selected} onSelect={select} />
@@ -167,6 +175,19 @@ export function App() {
           </div>
         )}
         {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
+        {catchUp.current && !welcomeOpen && (
+          <DebriefCard
+            debrief={catchUp.current}
+            agents={state.agents}
+            automatic={catchUp.automatic}
+            running={state.running}
+            onClose={catchUp.close}
+            onOpenBoard={() => {
+              catchUp.close();
+              setSheet("board");
+            }}
+          />
+        )}
         {settingsOpen && <SettingsModal stack={state.stack} onClose={() => setSettingsOpen(false)} />}
         {welcomeOpen && !state.demo && (
           <Welcome

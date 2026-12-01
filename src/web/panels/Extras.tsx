@@ -8,6 +8,7 @@ export const SHORTCUTS: [string, string][] = [
   ["c", "Show or hide the chat"],
   ["b", "Task board"],
   ["a", "Activity feed"],
+  ["w", "What happened since you last caught up"],
   ["1–9", "Open an agent (1 is the lead)"],
   ["+ / − / 0", "Zoom in, out, fit"],
   ["Arrows", "Move around when zoomed in"],

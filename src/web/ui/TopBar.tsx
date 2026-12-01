@@ -22,11 +22,13 @@ export function TopBar({
   connection,
   onOpenBoard,
   onOpenSettings,
+  onCatchUp,
 }: {
   state: TeamState;
   connection: Connection;
   onOpenBoard?: () => void;
   onOpenSettings?: () => void;
+  onCatchUp?: () => void;
 }) {
   const [theme, toggleTheme] = useTheme();
   const [muted, toggleSound] = useMuted();
@@ -76,6 +78,14 @@ export function TopBar({
         <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
           {state.running ? "Stop team" : "Start team"}
         </button>
+        {onCatchUp && (
+          <button className="icon-btn" onClick={onCatchUp} aria-haspopup="dialog" aria-label="Catch up: what happened since you last looked (w)" title="Catch up (w)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 7.5V12l3 2" />
+            </svg>
+          </button>
+        )}
         <button className="icon-btn" onClick={toggleSound} aria-label={muted ? "Turn sound on" : "Mute sound"} title="Sound (m)" aria-pressed={!muted}>
           {muted ? (
             <svg viewBox="0 0 24 24" aria-hidden="true">
