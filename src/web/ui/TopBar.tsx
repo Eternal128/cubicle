@@ -22,11 +22,13 @@ export function TopBar({
   connection,
   onOpenBoard,
   onOpenSettings,
+  onOpenCosts,
 }: {
   state: TeamState;
   connection: Connection;
   onOpenBoard?: () => void;
   onOpenSettings?: () => void;
+  onOpenCosts?: () => void;
 }) {
   const [theme, toggleTheme] = useTheme();
   const [muted, toggleSound] = useMuted();
@@ -70,9 +72,15 @@ export function TopBar({
             {ready} ready to merge
           </button>
         )}
-        <span className="spend" title="Total model spend this session">
-          {usd(totalCost(state))}
-        </span>
+        {onOpenCosts ? (
+          <button className="spend spend-btn" onClick={onOpenCosts} title="What the work cost ($)" aria-label={`Costs: ${usd(totalCost(state))} spent ($)`}>
+            {usd(totalCost(state))}
+          </button>
+        ) : (
+          <span className="spend" title="Total model spend this session">
+            {usd(totalCost(state))}
+          </span>
+        )}
         <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
           {state.running ? "Stop team" : "Start team"}
         </button>

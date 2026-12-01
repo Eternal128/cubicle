@@ -1966,3 +1966,137 @@ kbd {
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 40%, transparent);
 }
+
+/* ---- Costs ---- */
+.costs {
+  display: grid;
+  gap: 14px;
+}
+.costs .section-head {
+  margin: 0;
+}
+.costs-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.costs-stats > div {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  min-width: 0;
+}
+.costs-stats dt {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.costs-stats dd {
+  margin: 2px 0 0;
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.costs-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.costs h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.costs h3 .muted {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+.costs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.costs-table th,
+.costs-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: baseline;
+}
+.costs-table thead th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.costs-table tbody th {
+  font-weight: 500;
+}
+.costs .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.costs-agents {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.costs-agents li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  font-size: 13px;
+}
+.costs-agents .who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.costs-bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.costs-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.costs-bar.near > span {
+  background: var(--thinking);
+}
+.costs-note {
+  margin: 0;
+}
+.spend-btn {
+  border: 1px solid transparent;
+  background: none;
+  font: inherit;
+  color: inherit;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.spend-btn:hover {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+@media (max-width: 760px) {
+  .costs-cols,
+  .costs-stats {
+    grid-template-columns: 1fr;
+  }
+}

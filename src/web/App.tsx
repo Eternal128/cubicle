@@ -20,6 +20,7 @@ const welcomed = () => {
 };
 import { AgentDrawer } from "./panels/AgentDrawer.js";
 import { ChatPanel } from "./panels/ChatPanel.js";
+import { CostsPanel } from "./panels/CostsPanel.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
 import { useTheme } from "./ui/theme.js";
 import { Logo, TopBar } from "./ui/TopBar.js";
@@ -30,7 +31,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   // Open from the start on wide screens; on a phone the office comes first.
   const [chatOpen, setChatOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 760);
-  const [sheet, setSheet] = useState<"board" | "activity" | "debug" | null>(null);
+  const [sheet, setSheet] = useState<"board" | "activity" | "costs" | "debug" | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(() => !HOSTED_DEMO && !welcomed());
@@ -43,7 +44,7 @@ export function App() {
     }
   };
   const boardOpen = sheet === "board";
-  const toggleSheet = (name: "board" | "activity" | "debug") => setSheet((open) => (open === name ? null : name));
+  const toggleSheet = (name: "board" | "activity" | "costs" | "debug") => setSheet((open) => (open === name ? null : name));
   const agentsRef = useRef<string[]>([]);
   agentsRef.current = state?.agents.map((a) => a.id) ?? [];
 
@@ -61,7 +62,7 @@ export function App() {
 
   // Shortcuts: "/" opens and focuses the chat, "c" shows or hides it, "b" the
   // task board, "a" the activity feed, 1-9 open an agent, "t" theme, "m" mute,
-  // "d" the debug view, "?" the list. Esc closes whatever is open.
+  // "$" what it cost, "d" the debug view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
@@ -79,6 +80,7 @@ export function App() {
       } else if (e.key === "c") setChatOpen((open) => !open);
       else if (e.key === "b") toggleSheet("board");
       else if (e.key === "a") toggleSheet("activity");
+      else if (e.key === "$") toggleSheet("costs");
       else if (e.key === "d") toggleSheet("debug");
       else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
@@ -108,7 +110,7 @@ export function App() {
   // The office fills the screen; everything else floats over it.
   return (
     <div className="app">
-      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} onOpenSettings={() => setSettingsOpen(true)} />
+      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} onOpenSettings={() => setSettingsOpen(true)} onOpenCosts={() => toggleSheet("costs")} />
       <main className={`stage${chatOpen ? " chat-open" : ""}`}>
         <section className="office-wrap" aria-label="Office">
           <Office state={state} selectedId={selected} onSelect={select} />
@@ -159,6 +161,11 @@ export function App() {
         {sheet === "activity" && (
           <div className="overlay board-sheet">
             <ActivityFeed state={state} onClose={() => setSheet(null)} />
+          </div>
+        )}
+        {sheet === "costs" && (
+          <div className="overlay board-sheet">
+            <CostsPanel state={state} onClose={() => setSheet(null)} />
           </div>
         )}
         {sheet === "debug" && (
