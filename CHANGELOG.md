@@ -4,7 +4,7 @@
 
 ### What the work cost (bet)
 - Click the spend in the top bar (or press <kbd>$</kbd>) for the costs: the total, the **average per merged PR**, planning and coordination, each task's cost, turns and time taken, and each agent's spend against their budget.
-- Each worker turn counts toward the task it began on, from Claude Code's own report. Tasks now record when work started and when they were done.
+- Each turn by a builder or a checker (QA, the auditors, the reviewer) counts toward the task it began on, from Claude Code's own report. Tasks now record when work started and when they were done.
 
 ### Agents don't get your shell's secrets
 - Agent processes start from your shell's environment minus anything that looks secret: tokens, keys, passwords, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`, and AWS keys when you use Bedrock) are kept.
