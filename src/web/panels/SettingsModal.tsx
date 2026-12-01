@@ -3,21 +3,32 @@
 // applies at once and writes .cubicle/config.json.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { MAX_WORKERS, WORKER_NAMES } from "../../shared/names.js";
-import type { Settings } from "../../shared/schemas.js";
+import { type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
 import { SKILL_KEYS, SKILLS } from "../../shared/skills.js";
-import type { SetupCheck } from "../../shared/types.js";
+import type { ProjectStack, SetupCheck } from "../../shared/types.js";
+import { allowRulesFor } from "../../shared/stack.js";
 import { api, HOSTED_DEMO } from "../data/client.js";
 
-type Tab = "team" | "spending" | "office" | "setup";
+type Tab = "team" | "spending" | "project" | "tools" | "office" | "setup";
 const TABS: [Tab, string][] = [
   ["team", "Team"],
   ["spending", "Spending and model"],
+  ["project", "Project"],
+  ["tools", "Tools and keys"],
   ["office", "Office"],
   ["setup", "Setup"],
 ];
 const MODELS = ["", "haiku", "sonnet", "opus"];
 
-export function SettingsModal({ onClose, initialTab = "team" }: { onClose: () => void; initialTab?: Tab }) {
+export function SettingsModal({
+  onClose,
+  stack,
+  initialTab = "team",
+}: {
+  onClose: () => void;
+  stack?: ProjectStack | null;
+  initialTab?: Tab;
+}) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [form, setForm] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -134,6 +145,19 @@ export function SettingsModal({ onClose, initialTab = "team" }: { onClose: () =>
                   />
                   <small>One Claude Code permission rule per line, like your project's test command.</small>
                 </label>
+              </>
+            )}
+            {tab === "project" && (
+              <ProjectTab
+                stack={stack ?? null}
+                allowed={form.workerAllowedTools}
+                onAllow={(rule) => update({ workerAllowedTools: [...form.workerAllowedTools, rule] })}
+              />
+            )}
+            {tab === "tools" && (
+              <>
+                <McpEditor servers={form.mcpServers} onChange={(mcpServers) => update({ mcpServers })} />
+                <EnvEditor env={form.env} onChange={(env) => update({ env })} />
               </>
             )}
             {tab === "office" && (
@@ -312,5 +336,192 @@ export function Welcome({ onClose, onOpenSettings }: { onClose: () => void; onOp
         </footer>
       </section>
     </div>
+  );
+}
+
+function parseLines(text: string): Record<string, string> {
+  return Object.fromEntries(
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.includes("="))
+      .map((line) => [line.slice(0, line.indexOf("=")).trim(), line.slice(line.indexOf("=") + 1).trim()]),
+  );
+}
+
+function ProjectTab({ stack, allowed, onAllow }: { stack: ProjectStack | null; allowed: string[]; onAllow: (rule: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const rules = allowRulesFor(stack);
+  return (
+    <div className="project-tab">
+      {!stack || (stack.languages.length === 0 && !stack.test) ? (
+        <p className="muted">
+          Nothing detected. Cubicle looks for package.json, pyproject.toml, go.mod, Cargo.toml and the like at the repo root.
+        </p>
+      ) : (
+        <dl className="stack">
+          <div>
+            <dt>Languages</dt>
+            <dd>{stack.languages.join(", ") || "—"}</dd>
+          </div>
+          <div>
+            <dt>Frameworks and tools</dt>
+            <dd>{stack.frameworks.join(", ") || "—"}</dd>
+          </div>
+          {(["test", "typecheck", "lint", "build"] as const).map((k) =>
+            stack[k] ? (
+              <div key={k}>
+                <dt>{k[0]!.toUpperCase() + k.slice(1)}</dt>
+                <dd>
+                  <code>{stack[k]}</code>
+                </dd>
+              </div>
+            ) : null,
+          )}
+        </dl>
+      )}
+      <p className="muted small">Every agent is told this in its brief. Workers can run commands you allow below without asking.</p>
+      {rules.length > 0 && (
+        <ul className="allow-list">
+          {rules.map((rule) => (
+            <li key={rule}>
+              <code>{rule}</code>
+              {allowed.includes(rule) ? (
+                <span className="ok small">Allowed</span>
+              ) : (
+                <button type="button" className="btn small" onClick={() => onAllow(rule)}>
+                  Allow
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <button
+        type="button"
+        className="btn small"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          await api.detectStack();
+          setBusy(false);
+        }}
+      >
+        {busy ? "Looking…" : "Detect again"}
+      </button>
+    </div>
+  );
+}
+
+type ServerDraft = { name: string; server: McpServer };
+
+function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; onChange: (servers: Record<string, McpServer>) => void }) {
+  const list: ServerDraft[] = Object.entries(servers).map(([name, server]) => ({ name, server }));
+  const commit = (next: ServerDraft[]) => onChange(Object.fromEntries(next.map((d) => [d.name, d.server])));
+  const set = (i: number, patch: Partial<ServerDraft>) => commit(list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
+  const toggleRole = (i: number, role: "lead" | "worker") => {
+    const s = list[i]!.server;
+    const roles = s.for.includes(role) ? s.for.filter((r) => r !== role) : [...s.for, role];
+    if (roles.length > 0) set(i, { server: { ...s, for: roles } });
+  };
+  return (
+    <div className="field">
+      <span>Extra MCP servers</span>
+      <small>
+        Give agents more tools: a local command (like a database or browser server) or a remote URL. Applies from their next turn.
+      </small>
+      <ol className="mcp-list">
+        {list.map((d, i) => (
+          <li key={i} className="mcp-row">
+            <input
+              value={d.name}
+              aria-label="Server name"
+              placeholder="name"
+              onChange={(e) => set(i, { name: e.target.value.toLowerCase() })}
+            />
+            {"command" in d.server ? (
+              <input
+                aria-label={`${d.name} command`}
+                value={[d.server.command, ...d.server.args].join(" ")}
+                placeholder="npx -y @modelcontextprotocol/server-postgres postgres://localhost/dev"
+                onChange={(e) => {
+                  const [command = "", ...args] = e.target.value.split(" ");
+                  set(i, { server: { ...(d.server as Extract<McpServer, { command: string }>), command, args } });
+                }}
+              />
+            ) : (
+              <input
+                aria-label={`${d.name} URL`}
+                value={d.server.url}
+                placeholder="https://mcp.example.com/mcp"
+                onChange={(e) => set(i, { server: { ...(d.server as Extract<McpServer, { url: string }>), url: e.target.value } })}
+              />
+            )}
+            <span className="mcp-roles">
+              {(["lead", "worker"] as const).map((role) => (
+                <label key={role}>
+                  <input type="checkbox" checked={d.server.for.includes(role)} onChange={() => toggleRole(i, role)} />{" "}
+                  {role === "lead" ? "Lead" : "Workers"}
+                </label>
+              ))}
+            </span>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={`Remove ${d.name}`}
+              onClick={() => commit(list.filter((_, j) => j !== i))}
+            >
+              ×
+            </button>
+          </li>
+        ))}
+      </ol>
+      <span className="mcp-add">
+        <button
+          type="button"
+          className="btn small"
+          onClick={() =>
+            commit([...list, { name: `server${list.length + 1}`, server: { command: "", args: [], env: {}, for: ["worker"] } }])
+          }
+        >
+          Add a command
+        </button>
+        <button
+          type="button"
+          className="btn small"
+          onClick={() => commit([...list, { name: `remote${list.length + 1}`, server: { url: "https://", headers: {}, for: ["worker"] } }])}
+        >
+          Add a URL
+        </button>
+      </span>
+    </div>
+  );
+}
+
+/** KEY=value lines. Keeps what you type as-is (half-typed lines too) and sends the parsed variables up. */
+function EnvEditor({ env, onChange }: { env: Record<string, string>; onChange: (env: Record<string, string>) => void }) {
+  const [text, setText] = useState(() =>
+    Object.entries(env)
+      .map(([k, v]) => `${k}=${v}`)
+      .join("\n"),
+  );
+  return (
+    <label className="field">
+      <span>Environment variables for agents</span>
+      <textarea
+        rows={4}
+        spellCheck={false}
+        value={text}
+        placeholder={"STRIPE_TEST_KEY=sk_test_…\nDATABASE_URL=postgres://localhost/dev"}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(parseLines(e.target.value));
+        }}
+      />
+      <small>
+        One KEY=value per line, given to every agent's Claude Code process (test keys, local services). Saved values show as {SECRET_MASK};
+        leave them to keep them. Stored in .cubicle/config.json, which git ignores.
+      </small>
+    </label>
   );
 }

@@ -1,7 +1,7 @@
 // Changing the team while Cubicle runs: who's added, who leaves, who
 // changes specialty or model. Pure, so the rules are unit-tested; the store
 // and orchestrator apply the result.
-import { configSchema, type CubicleConfig, type Settings } from "../../shared/schemas.js";
+import { configSchema, type CubicleConfig, type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
 import type { Agent, Task } from "../../shared/types.js";
 import type { AgentRuntime } from "../runtime/types.js";
 import type { Orchestrator } from "./orchestrator.js";
@@ -42,7 +42,8 @@ export function planTeamChange(current: Agent[], tasks: Task[], seats: Settings[
 /** The Settings form's starting values, from the live team and the config. */
 export function currentSettings(
   agents: Agent[],
-  config: { model?: string; turnBudgetUsd: number; agentBudgetUsd: number; workerAllowedTools: string[]; officeName?: string },
+  config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
+    Partial<Pick<CubicleConfig, "mcpServers" | "env">>,
 ): Settings {
   return {
     team: agents
@@ -53,11 +54,32 @@ export function currentSettings(
     agentBudgetUsd: config.agentBudgetUsd,
     workerAllowedTools: [...config.workerAllowedTools],
     ...(config.officeName ? { officeName: config.officeName } : {}),
+    // Secrets never go to the browser: values are masked, and a masked value saved back means "unchanged".
+    mcpServers: Object.fromEntries(Object.entries(config.mcpServers ?? {}).map(([name, s]) => [name, maskServer(s)])),
+    env: mask(config.env ?? {}),
   };
 }
 
+const mask = (values: Record<string, string>) => Object.fromEntries(Object.keys(values).map((k) => [k, SECRET_MASK]));
+const maskServer = (s: McpServer): McpServer => ("command" in s ? { ...s, env: mask(s.env) } : { ...s, headers: mask(s.headers) });
+
+/** Puts back the real values behind any masked ones the form sent unchanged. */
+export function unmask(settings: Settings, previous: Pick<CubicleConfig, "mcpServers" | "env">): Settings {
+  const keep = (values: Record<string, string>, old: Record<string, string> | undefined) =>
+    Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (v === SECRET_MASK ? (old?.[k] !== undefined ? [[k, old[k]]] : []) : [[k, v]])));
+  const servers = Object.fromEntries(
+    Object.entries(settings.mcpServers ?? {}).map(([name, s]) => {
+      const old = previous.mcpServers[name];
+      if ("command" in s) return [name, { ...s, env: keep(s.env, old && "command" in old ? old.env : undefined) }];
+      return [name, { ...s, headers: keep(s.headers, old && "url" in old ? old.headers : undefined) }];
+    }),
+  );
+  return { ...settings, mcpServers: servers, env: keep(settings.env ?? {}, previous.env) };
+}
+
 /** The config file's contents for these settings, keeping anything Settings doesn't edit. */
-export function configFor(settings: Settings, previous: CubicleConfig): CubicleConfig {
+export function configFor(form: Settings, previous: CubicleConfig): CubicleConfig {
+  const settings = unmask(form, previous);
   const result = configSchema.safeParse({
     ...(previous.baseBranch ? { baseBranch: previous.baseBranch } : {}),
     workers: settings.team.length,
@@ -67,6 +89,8 @@ export function configFor(settings: Settings, previous: CubicleConfig): CubicleC
     agentBudgetUsd: settings.agentBudgetUsd,
     workerAllowedTools: settings.workerAllowedTools,
     ...(settings.officeName?.trim() ? { officeName: settings.officeName.trim() } : {}),
+    mcpServers: settings.mcpServers,
+    env: settings.env,
   });
   if (!result.success) throw new Error(result.error.issues.map((i) => i.message).join(" "));
   return result.data;
@@ -90,7 +114,7 @@ export function applySettings(
     change.workers.map((w) => (change.added.includes(w) ? { ...w, status: deps.store.running ? "idle" : "off" } : w)),
   );
   deps.orchestrator.setBudgets(config.turnBudgetUsd, config.agentBudgetUsd);
-  deps.runtime.configure?.({ model: config.model, workerAllowedTools: config.workerAllowedTools });
+  deps.runtime.configure?.({ model: config.model, workerAllowedTools: config.workerAllowedTools, mcpServers: config.mcpServers, env: config.env });
   deps.store.setOfficeName(config.officeName ?? null);
   return config;
 }

@@ -336,6 +336,10 @@ They're saved in `.cubicle/config.json` inside your repo, which you can also edi
 | `workerAllowedTools` | none | Extra commands workers may run, like your project's test command |
 | `baseBranch` | your current branch | Where new branches start from |
 | `officeName` | none | A name for the office, shown in the top bar and the tab |
+| `mcpServers` | none | Extra MCP servers for agents, by name: `{ "command": "npx", "args": [...] }` or `{ "url": "https://..." }`, each with `"for": ["worker"]` (or `"lead"`) |
+| `env` | none | Environment variables for every agent's Claude Code process, like test API keys. Shown masked in the app. |
+
+Cubicle also **detects your stack** from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends: languages, frameworks, and your test, typecheck, lint and build commands. Every agent is told this, and Settings → Project allows those commands for workers in one click.
 
 Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`. Stop it any time with <kbd>Ctrl</kbd>+<kbd>C</kbd>: the next time you start it and click **Start team**, workers pick their tasks back up where they left off.
 

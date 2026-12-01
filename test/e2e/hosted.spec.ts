@@ -67,3 +67,26 @@ test("the team can be changed in Settings, and the office follows", async ({ pag
   await expect(page.locator(".pixel-person")).toHaveCount(4);
   await expect(page.locator(".tag-skill").filter({ hasText: "Testing" })).toBeVisible();
 });
+
+test("Settings shows the detected stack, allows its commands, and takes environment variables", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "Project" }).click();
+  await expect(settings.getByText("React, Vite, Vitest")).toBeVisible();
+  await settings.getByRole("button", { name: "Allow" }).first().click();
+  await expect(settings.getByText("Allowed")).toBeVisible();
+
+  await settings.getByRole("tab", { name: "Tools and keys" }).click();
+  const env = settings.getByLabel("Environment variables for agents");
+  await env.pressSequentially("API_KEY=abc");
+  await expect(env).toHaveValue("API_KEY=abc");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Saved/)).toBeVisible();
+
+  // Reopened, the secret is masked.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  await page.getByRole("dialog", { name: "Settings" }).getByRole("tab", { name: "Tools and keys" }).click();
+  await expect(page.getByLabel("Environment variables for agents")).toHaveValue("API_KEY=••••••••");
+});

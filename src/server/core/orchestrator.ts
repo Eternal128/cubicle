@@ -236,6 +236,7 @@ export class Orchestrator {
         repoName: this.workspace.repoName,
         leadName: lead.name,
         workers: store.workers().map((w) => ({ name: w.name, skill: w.skill })),
+        stack: store.stack(),
         cwd,
       });
       const remaining = this.options.agentBudgetUsd - agent.costUsd;

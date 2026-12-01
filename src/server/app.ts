@@ -1,6 +1,8 @@
 // The composition root: the only file that picks adapters and wires them
 // together. Demo mode = scripted runtime + in-memory workspace; real mode =
 // Claude Code + git worktrees. Everything else is the same code.
+import { DEMO_STACK } from "./core/stack.js";
+import { detectRepoStack } from "./stack-detect.js";
 import type { Settings } from "../shared/schemas.js";
 import type { SetupCheck } from "../shared/types.js";
 import { saveConfig } from "./config.js";
@@ -91,6 +93,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team), persistence);
   if (config.officeName) store.setOfficeName(config.officeName);
+  const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));
+  detectStack();
   let liveConfig = config;
 
   // Late-bound so runtime and tools can reference each other through the orchestrator.
@@ -99,7 +103,13 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   const runtime: AgentRuntime = demo
     ? new ScriptedRuntime({ store, tools: () => tools!, workspace: workspace as MemoryWorkspace, stepMs: options.demoStepMs })
-    : new ClaudeCodeRuntime({ command: options.claudeCommand, model: config.model, workerAllowedTools: config.workerAllowedTools });
+    : new ClaudeCodeRuntime({
+        command: options.claudeCommand,
+        model: config.model,
+        workerAllowedTools: config.workerAllowedTools,
+        mcpServers: config.mcpServers,
+        env: config.env,
+      });
 
   // A fresh secret per agent per run: only Cubicle's own Claude Code
   // processes can call an agent's tools.
@@ -134,7 +144,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   };
   const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root));
 
-  const server = createHttpServer({ store, tools, orchestrator, webRoot: options.webRoot, authorizeMcp, settings, setup });
+  const server = createHttpServer({ store, tools, orchestrator, webRoot: options.webRoot, authorizeMcp, settings, setup, detectStack });
   await listenOnFreePort(server, options.port);
   const { port } = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;

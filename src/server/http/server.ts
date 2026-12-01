@@ -44,6 +44,8 @@ export interface HttpDeps {
   settings?: { get(): Settings; save(body: Settings): void };
   /** The setup checklist (cubicle doctor). */
   setup?: () => Promise<SetupCheck[]>;
+  /** Looks at the repo's manifest files again. */
+  detectStack?: () => void;
 }
 
 class HttpError extends Error {
@@ -122,6 +124,14 @@ export function createHttpServer(deps: HttpDeps): Server {
           throw new HttpError(400, (error as Error).message);
         }
         send(res, 200, deps.settings.get());
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/stack\/detect$/,
+      handle: (_req, res) => {
+        deps.detectStack?.();
+        send(res, 200, store.snapshot().stack ?? null);
       },
     },
     {
