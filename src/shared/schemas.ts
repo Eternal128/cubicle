@@ -237,6 +237,8 @@ export const configSchema = z
     env: envVars.default({}),
     /** When Cubicle closes, agents in the middle of a turn finish it; Cubicle picks them up when it starts again. */
     keepAgentsRunning: z.boolean().default(true),
+    /** The lead shows you each plan, and nothing is handed out until you click Start. */
+    approvePlans: z.boolean().default(true),
     /** The checkers you've hired (qa, security, accessibility, performance, reviewer): see shared/checkers.ts. */
     ...checkerShape((_, name) => checkerSchema(name).optional()),
     /** The command QA's runs are checked with (Cubicle runs it itself). Defaults to the detected test command. */
@@ -294,6 +296,7 @@ export const settingsBody = z.strictObject({
   mcpServers: mcpServers.default({}),
   env: envVars.default({}),
   keepAgentsRunning: z.boolean().default(true),
+  approvePlans: z.boolean().default(true),
   ...checkerShape((_, name) => checkerSchema(name).default({ enabled: false, name })),
   testCommand: z.string().trim().max(300).optional(),
 });

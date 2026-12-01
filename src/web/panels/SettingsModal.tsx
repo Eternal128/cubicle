@@ -165,6 +165,11 @@ export function SettingsModal({
                   <small>One Claude Code permission rule per line, like your project's test command.</small>
                 </label>
                 <label className="field field-check">
+                  <input type="checkbox" checked={form.approvePlans} onChange={(e) => update({ approvePlans: e.target.checked })} />
+                  <span>Ask me before starting a plan</span>
+                  <small>The lead shows you its plan first, and no one starts until you click Start. Turn off to let the team go straight to work.</small>
+                </label>
+                <label className="field field-check">
                   <input
                     type="checkbox"
                     checked={form.keepAgentsRunning}

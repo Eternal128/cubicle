@@ -324,6 +324,10 @@ cubicle
 
 Then tell Dr. Deadline what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
 
+Dr. Deadline plans first and shows you the plan in **Needs you**, the way Claude Code shows a plan before it starts. Click **Start** (or press <kbd>1</kbd>) and the tasks go out. To change something, type what to change instead; you'll get the new plan back. Nobody touches the code until you start. To skip this step, turn off "Ask me before starting a plan" in Settings.
+
+When an agent asks you something, it usually gives you choices: click one, or type your own answer.
+
 **Settings** are in the app: click the gear (or press <kbd>,</kbd>) to add, remove or rename workers, pick each one's specialty and model, set spending caps and name the office. Changes apply at once. The **Setup** tab checks your machine, the same as `cubicle doctor`, and gives you the command to fix anything missing.
 
 They're saved in `.cubicle/config.json` inside your repo, which you can also edit by hand:
@@ -349,6 +353,7 @@ They're saved in `.cubicle/config.json` inside your repo, which you can also edi
 | `workerAllowedTools` | none | Extra commands workers may run, like your project's test command |
 | `baseBranch` | your current branch | Where new branches start from |
 | `officeName` | none | A name for the office, shown in the top bar and the tab |
+| `approvePlans` | `true` | Show you each plan and wait for Start before handing out tasks |
 | `mcpServers` | none | Extra MCP servers for agents, by name: `{ "command": "npx", "args": [...] }` or `{ "url": "https://..." }`, each with `"for": ["worker"]` (or `"lead"`) |
 | `env` | none | Environment variables for every agent's Claude Code process, like test API keys. Shown masked in the app. |
 

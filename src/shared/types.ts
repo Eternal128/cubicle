@@ -147,6 +147,8 @@ export interface Task {
   pr?: PrStatus;
   /** The lead's spec (every task created since specs began has one). */
   spec?: TaskSpec;
+  /** In a plan the human hasn't started yet: it can't be assigned until they do. */
+  awaitingApproval?: boolean;
   /** The builder's handoff: how each acceptance criterion was met, and how it was tested. */
   build?: BuildReport;
   /** The checks after building, in order. */
@@ -214,6 +216,8 @@ export interface ActionItem {
   question: string;
   /** Answers to pick from (the human can still type their own). */
   options?: Choice[];
+  /** A plan to approve: these tasks wait until the human picks Start. */
+  plan?: { taskIds: string[] };
   answer: string | null;
   /** The human closed it without answering. */
   dismissed?: boolean;

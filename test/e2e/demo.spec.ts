@@ -18,8 +18,15 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop team" })).toBeVisible();
 
-  // Linus needs a decision: it shows up as an action item and in the top bar.
+  // The plan waits for you, like a plan in Claude Code: its tasks, then Start or Keep planning. No Dismiss.
   const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await expect(needsYou).toContainText("Here's my plan: 3 tasks");
+  await expect(needsYou.getByRole("list", { name: "The plan" }).getByRole("listitem")).toHaveCount(3);
+  await expect(needsYou.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  await needsYou.getByRole("button", { name: /^Start/ }).click();
+  await expect(page.locator(".msg").filter({ hasText: "Off we go." })).toBeVisible();
+
+  // Linus needs a decision: it shows up as an action item and in the top bar.
   await expect(needsYou).toContainText("business days only, or calendar days");
   await expect(page.getByText("1 question for you")).toBeVisible();
   await expect(page.locator(".tag-waiting")).toContainText("Linus");

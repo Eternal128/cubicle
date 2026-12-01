@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Start a plan with one click
+- The lead now shows you its plan before anyone starts, like Claude Code does: a card in Needs you lists the tasks, with **Start** and **Keep planning**. Click Start (or press 1) and the tasks go out. Type what to change instead, and the lead revises the plan and shows it again.
+- Cubicle enforces it, not the lead: a task in a plan you haven't started can't be assigned, and the plan card can't be dismissed.
+- On by default, the demo included. Turn it off in Settings ("Ask me before starting a plan") or with `"approvePlans": false` in `.cubicle/config.json`.
+
 ### Questions with choices
 - When an agent asks you something, it can offer two to four answers to pick from, like a question in Claude Code. Its recommendation comes first and is marked. Click one, or press its number, and the agent carries on; you can still type your own answer or dismiss it.
 - Agents are told to give choices whenever there are clear options. Cubicle refuses a single option, two options with the same label, or more than one recommendation.

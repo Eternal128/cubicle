@@ -167,6 +167,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     workspace,
     (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
     () => liveConfig.testCommand ?? store.stack()?.test ?? null,
+    () => liveConfig.approvePlans,
   );
 
   const settings = {

@@ -68,6 +68,19 @@ function listed(items: string[]): string {
 /** The most of a branch's diff the reviewer is sent; past it, they read the files. */
 const REVIEW_DIFF_CHARS = 40_000;
 
+/** The plan card's answers, like Claude Code's when a plan is ready. */
+export const PLAN_START = "Start";
+export const PLAN_KEEP = "Keep planning";
+const planOptions = (lead: string): Choice[] => [
+  { label: PLAN_START, description: "Hand out the tasks and get going", recommended: true },
+  { label: PLAN_KEEP, description: `${lead} changes it first. Say what to change below.` },
+];
+
+/** "Start" (or a plain yes) runs the plan; anything longer is a change to make. */
+function isGoAhead(answer: string): boolean {
+  return /^(start|yes|ok|okay|go|go ahead|approve|approved|looks good|lgtm)[.!]*$/i.test(answer.trim());
+}
+
 export class ToolHost {
   constructor(
     private readonly store: Store,
@@ -75,6 +88,8 @@ export class ToolHost {
     private readonly notify: Notify,
     /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
     private readonly testCommand: () => string | null = () => store.stack()?.test ?? null,
+    /** Does the human approve each plan before it starts? (Settings: "Ask me before starting a plan".) */
+    private readonly approvePlans: () => boolean = () => false,
   ) {}
 
   // ---- helpers ----
@@ -185,8 +200,14 @@ export class ToolHost {
     const deps = this.checkDeps(input.dependsOn ?? []);
     const { spec, raised } = await this.checkSpec(input, input.title, input.description);
     const waiting = deps.some((id) => this.store.task(id)?.status !== "done");
-    const task = this.store.addTask(input.title, input.description, deps, spec, waiting);
-    const where = waiting ? `It's in the backlog until ${deps.join(", ")} ${deps.length === 1 ? "is" : "are"} merged.` : "Its spec is checked: assign it with assign_task.";
+    let task = this.store.addTask(input.title, input.description, deps, spec, waiting);
+    const approval = this.approvePlans();
+    if (approval) task = this.store.updateTask(task.id, { awaitingApproval: true });
+    const where = approval
+      ? "The human approves the plan before work starts: create the plan's other tasks, then end your turn. Cubicle shows them the plan and tells you when to assign."
+      : waiting
+        ? `It's in the backlog until ${deps.join(", ")} ${deps.length === 1 ? "is" : "are"} merged.`
+        : "Its spec is checked: assign it with assign_task.";
     return `Created ${task.id}: "${task.title}" (${spec.risk} risk). ${where}${raised ? ` ${raised}` : ""}`;
   }
 
@@ -637,6 +658,9 @@ export class ToolHost {
     if (task.assigneeId && task.assigneeId !== worker.id && isActive(task.status)) {
       throw new ToolError(`Task ${task.id} is assigned to ${this.store.agent(task.assigneeId)?.name}.`);
     }
+    if (task.awaitingApproval) {
+      throw new ToolError(`${task.id} is in a plan the human hasn't started yet. End your turn: Cubicle shows them the plan and tells you when to assign.`);
+    }
     const blockers = this.blockers(task);
     if (blockers.length > 0) {
       throw new ToolError(
@@ -830,12 +854,43 @@ export class ToolHost {
   }
 
   answer(itemId: string, answer: string): void {
+    const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
+    if (open?.plan && open.answer === null) return this.answerPlan(itemId, open.plan.taskIds, answer);
     const item = this.store.answerActionItem(itemId, answer);
     this.notify(item.agentId, "human", `You asked: "${item.question}"\nAnswer: ${answer}`);
   }
 
+  /** Start runs the plan; anything else is what to change, and the lead shows a new plan after its next turn. */
+  private answerPlan(itemId: string, taskIds: string[], answer: string): void {
+    const item = this.store.answerActionItem(itemId, answer);
+    if (isGoAhead(answer)) {
+      const ready = taskIds.flatMap((id) => {
+        const task = this.store.task(id);
+        if (!task?.awaitingApproval) return [];
+        this.store.updateTask(id, { awaitingApproval: false });
+        return task.status === "spec_ready" ? [`${task.id} "${task.title}"`] : [];
+      });
+      this.notify(
+        item.agentId,
+        "human",
+        ready.length > 0
+          ? `The human started your plan. Assign these to free workers now: ${ready.join(", ")}.`
+          : "The human started your plan. Its tasks wait on others to merge first; you'll be told when they're unblocked.",
+      );
+      return;
+    }
+    this.notify(
+      item.agentId,
+      "human",
+      `The human wants changes before the plan starts.${answer.trim().toLowerCase() === PLAN_KEEP.toLowerCase() ? " Ask them what to change with ask_human." : ` They said: ${answer}`}\nChange the tasks with edit_task (or create_task for a missing one), then end your turn. Cubicle shows them the new plan.`,
+    );
+  }
+
   /** The human closes a question without answering it. */
   dismiss(itemId: string): void {
+    if (this.store.snapshot().actionItems.find((i) => i.id === itemId)?.plan) {
+      throw new ToolError("A plan can't be dismissed: pick Start, or say what to change.");
+    }
     const item = this.store.dismissActionItem(itemId);
     this.notify(
       item.agentId,
@@ -896,9 +951,28 @@ export class ToolHost {
    */
   async afterTurn(agentId: string): Promise<void> {
     const agent = this.store.agent(agentId);
+    if (agent?.role === "lead") return this.offerPlan(agent);
     if (agent?.role !== "worker" || agent.taskId) return;
     const waiting = this.store.tasksWithStatus("checks").some((t) => t.assigneeId === agentId && t.checks?.some((c) => c.status === "failed"));
     if (waiting) await this.reconcileChecks();
+  }
+
+  /**
+   * After the lead's turn: if it planned tasks the human hasn't started, show
+   * them the plan to start or change. Done after the turn, not on each
+   * create_task, so the card holds the whole plan.
+   */
+  private offerPlan(lead: Agent): void {
+    if (!this.approvePlans()) return;
+    const waiting = this.store.tasks().filter((t) => t.awaitingApproval && t.status !== "done");
+    const open = this.store.snapshot().actionItems.filter((i) => i.plan && i.answer === null);
+    const ids = waiting.map((t) => t.id);
+    if (open.length === 1 && open[0]!.plan!.taskIds.join() === ids.join()) return; // already showing this plan
+    for (const old of open) this.store.dismissActionItem(old.id); // replaced by the plan as it is now
+    if (ids.length === 0) return;
+    const count = ids.length === 1 ? "1 task" : `${ids.length} tasks`;
+    this.store.addActionItem(lead.id, `Here's my plan: ${count}, one pull request each. Start it?`, planOptions(lead.name), { taskIds: ids });
+    if (this.store.running) this.store.updateAgent(lead.id, { status: "waiting", activity: null });
   }
 
   /** When GitHub asked us to slow down, the time it's OK to ask again (0 = now). */

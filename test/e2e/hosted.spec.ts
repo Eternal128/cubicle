@@ -17,9 +17,14 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
 
   await page.locator(".suggestion").first().click();
   await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  // Nobody starts until you do: one click on the plan's card, or its number key.
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+  await needsYou.getByRole("button", { name: /^Start/ }).focus();
+  await page.keyboard.press("1");
+  await expect(page.getByRole("dialog")).toHaveCount(0); // the key picked Start; it didn't also open agent 1
   await expect(page.locator(".pixel-person.pose-walking, .pixel-person.status-working").first()).toBeVisible({ timeout: 15_000 });
 
-  const needsYou = page.getByRole("region", { name: /Needs you/ });
   await expect(needsYou).toContainText("business days", { timeout: 30_000 });
   // The question comes with choices, like Claude Code's: one click answers it.
   const choices = needsYou.getByRole("list", { name: /business days/ });
