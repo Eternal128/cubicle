@@ -35,8 +35,9 @@ Built from scratch by [James William Hanzell](https://github.com/Eternal128)
 7. [Use it on your own repo](#use-it-on-your-own-repo)
 8. [Safety](#safety)
 9. [Tests](#tests)
-10. [What's next](#whats-next)
-11. [About me](#about-me)
+10. [Questions people ask](#questions-people-ask)
+11. [What's next](#whats-next)
+12. [About me](#about-me)
 
 ---
 
@@ -417,6 +418,31 @@ Every one of these ran with real Claude Code agents against a real, private GitH
 | Merge detection | After a PR was merged on GitHub, the task moved to Done, the worker's worktree was cleaned up, and the lead reported back. |
 | Spending caps | An agent over its total budget stopped and asked to have the budget raised. |
 | Safety rules | Chained shell commands and `find -exec` were refused, and the agents carried on with allowed tools instead. |
+
+---
+
+## Questions people ask
+
+**What does it cost?**
+Cubicle is free (MIT). The agents are Claude Code, so they use your Claude subscription or API key, like Claude Code does on its own. Every agent has a spending cap: $1 per turn and $5 in total by default, changeable in Settings. At the cap it stops and asks you. The top bar shows what's been spent. The demo costs nothing.
+
+**Does my code leave my machine?**
+Cubicle itself runs locally, listens only on `127.0.0.1`, and sends nothing anywhere: no account, no telemetry. The agents are Claude Code, which sends what it reads to Anthropic to do its work, exactly as when you use Claude Code yourself. Branches and pull requests go to your GitHub. The hosted demo runs entirely in your browser; a test checks it makes no API calls.
+
+**Can an agent push to `main` or merge something?**
+No. Agents can't run `git push`, `git merge` or `gh pr merge`, and there is no merge tool. Cubicle pushes a worker's own `feat/…` branch when it opens their pull request. You merge.
+
+**Do I need GitHub?**
+No. Without a GitHub remote, finished work waits on local branches for you to review. With GitHub and the `gh` CLI, you get pull requests, and Cubicle passes review comments and failing checks back to the agent who wrote the code.
+
+**Which model do the agents use?**
+Claude Code's default. Pick a different one for the whole team, or per worker, in Settings.
+
+**What happens if I close it?**
+Agents in the middle of a turn finish it; the next start picks them back up. Click **Stop team** first to stop them instead.
+
+**Does it work on Windows?**
+It's built and tested on macOS and Linux (CI runs on Linux). Windows hasn't been tested yet, and a few tests skip on it. Reports welcome.
 
 ---
 
