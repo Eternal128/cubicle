@@ -17,7 +17,7 @@
   /* Text */
   --ink: #17171c;
   --ink-2: #4b4b55;
-  --ink-3: #6b6b76;
+  --ink-3: #66666f;
   --on-accent: #ffffff;
 
   /* Brand */
@@ -30,6 +30,10 @@
   --working: #1f9d63;
   --waiting: #8b5cf6;
   --error: #dc3d3d;
+  /* Status colours as small text: darker, so they read on every surface and on their own tint. */
+  --working-text: #166e45;
+  --waiting-text: #6845b8;
+  --error-text: #b03131;
   --off: #c4c4cb;
 
   /* Office */
@@ -152,6 +156,9 @@
   --working: #3ccf8e;
   --waiting: #a78bfa;
   --error: #ff6b6b;
+  --working-text: var(--working);
+  --waiting-text: var(--waiting);
+  --error-text: var(--error);
   --off: #3d3d47;
 
   --floor: #1c1c23;

@@ -16,6 +16,11 @@ function themes(): Record<string, Record<string, string>> {
   return out;
 }
 
+/** Each theme's tokens as written, so a text token can point at another (var(--working)). */
+const themeRaw: Record<string, Record<string, string>> = Object.fromEntries(
+  [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), Object.fromEntries([...body!.matchAll(/--([\w-]+):\s*([^;]+);/g)].map(([, k, v]) => [k!, v!.trim()]))]),
+);
+
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((i) => {
     const c = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -39,9 +44,10 @@ describe("text contrast", () => {
   for (const [theme, t] of Object.entries(found)) {
     it(`is readable in ${theme}`, () => {
       const low: string[] = [];
-      for (const text of ["ink", "ink-2", "ink-3", "accent"]) {
-        for (const surface of ["bg", "surface", "surface-2"]) {
-          const ratio = contrast(t[text]!, t[surface]!);
+      const color = (name: string) => t[name] ?? (/var\(--([\w-]+)\)/.exec(themeRaw[theme]![name] ?? "")?.[1] ? t[/var\(--([\w-]+)\)/.exec(themeRaw[theme]![name]!)![1]!] : undefined);
+      for (const text of ["ink", "ink-2", "ink-3", "accent", "working-text", "waiting-text", "error-text"]) {
+        for (const surface of ["bg", "surface", "surface-2", "sunken"]) {
+          const ratio = contrast(color(text)!, t[surface]!);
           if (ratio < 4.5) low.push(`--${text} on --${surface}: ${ratio.toFixed(2)}`);
         }
       }
