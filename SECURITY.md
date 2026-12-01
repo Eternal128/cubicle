@@ -28,8 +28,6 @@ Please don't open a public issue. Use GitHub's private reporting instead: **Secu
 
 - `.cubicle/` itself is readable only by you (mode 0700), checked and tightened every time Cubicle starts. The terminal says so if it had to tighten anything.
 - `.cubicle/config.json` holds your settings, including any environment variables and MCP server headers you gave agents (API keys, tokens). It's readable only by you (mode 0600).
-- `.cubicle/` itself is private: readable only by you (mode 0700). Cubicle makes it so at every start, and says so if it had to.
-- `.cubicle/config.json` can hold secrets (the environment variables and MCP header tokens set in Settings). It's saved readable only by you (0600).
 
 - `.cubicle/secrets.json` holds each agent's tool secret, so a turn that keeps running after Cubicle closes can still use its tools when Cubicle is back. It's created readable only by you (mode 0600), and `.cubicle/` is kept out of git.
 - `.cubicle/runs/<run>/` holds each turn's output. Its `spec.json` and `mcp.json` (which can include your configured environment variables and the agent's secret) are private files, deleted when the turn has been read to the end. Finished runs are deleted after a day.

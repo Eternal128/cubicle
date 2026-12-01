@@ -17,17 +17,23 @@ export const SECRET_FILES = ["config.json", "secrets.json"];
 export function makePrivate(dir: string): string[] {
   if (process.platform === "win32") return [];
   const tightened: string[] = [];
+  const tighten = (path: string, mode: number) => {
+    try {
+      chmodSync(path, mode);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "an error";
+      throw new Error(
+        `Cubicle can't make ${path} private (${code}). It may belong to another user, for example after running Cubicle with sudo. ` +
+          `Fix it with: sudo chown -R "$(whoami)" "${dir}"`,
+      );
+    }
+    tightened.push(path);
+  };
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if ((statSync(dir).mode & 0o077) !== 0) {
-    chmodSync(dir, 0o700);
-    tightened.push(dir);
-  }
+  if ((statSync(dir).mode & 0o077) !== 0) tighten(dir, 0o700);
   for (const name of SECRET_FILES) {
     const file = join(dir, name);
-    if (existsSync(file) && (statSync(file).mode & 0o077) !== 0) {
-      chmodSync(file, 0o600);
-      tightened.push(file);
-    }
+    if (existsSync(file) && (statSync(file).mode & 0o077) !== 0) tighten(file, 0o600);
   }
   return tightened;
 }

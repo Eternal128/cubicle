@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { saveConfig } from "../../src/server/config.js";
+import { setLogFile } from "../../src/server/log.js";
 import { makePrivate } from "../../src/server/private.js";
 import { configSchema } from "../../src/shared/schemas.js";
 
@@ -39,4 +40,14 @@ describe.skipIf(process.platform === "win32")("the .cubicle folder stays private
     expect(mode(join(root, ".cubicle", "config.json"))).toBe(0o600);
     expect(mode(join(root, ".cubicle"))).toBe(0o700);
   });
+
+  it("is private from the first run: the error log doesn't create it readable first", () => {
+    const repo = mkdtempSync(join(tmpdir(), "cubicle-first-"));
+    const dir = join(repo, ".cubicle");
+    setLogFile(join(dir, "cubicle.log")); // the CLI does this before the app starts
+    setLogFile(null);
+    expect(mode(dir)).toBe(0o700);
+    expect(makePrivate(dir)).toEqual([]); // nothing to tighten, so no "Made .cubicle/ private" message
+  });
 });
+
