@@ -7,6 +7,9 @@ import type { Agent, TeamState } from "../../shared/types.js";
 import type { Facing } from "./pixel/person.js";
 import { NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
+import { DialogBubble } from "./DialogBubble.js";
+import { setWalkers } from "../sound/useSounds.js";
+import { currentLines, stackBubbles } from "./dialog.js";
 import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
 
 const SPEED = 150; // office units per second
@@ -41,6 +44,7 @@ export function People({ state, places, selectedId, onSelect }: { state: TeamSta
   const stateRef = useRef(state);
   const prevState = useRef<TeamState | null>(null);
   const [drawn, setDrawn] = useState<Record<string, Drawn>>({});
+  const now = useNow(400);
   const drawnRef = useRef(drawn);
 
   // New state: queue errands for whatever just happened.
@@ -129,6 +133,7 @@ export function People({ state, places, selectedId, onSelect }: { state: TeamSta
         drawnRef.current = next;
         setDrawn(next);
       }
+      setWalkers(Object.values(next).filter((d) => d.pose === "walking").length);
       frame = requestAnimationFrame(tick);
     };
 
@@ -144,6 +149,15 @@ export function People({ state, places, selectedId, onSelect }: { state: TeamSta
     .filter((a) => drawn[a.id]!.pose === "lounging")
     .sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x)
     .forEach((a, i) => lift.set(a.id, (i % 2) * 22));
+  const lines = currentLines(state, now);
+  // Above the name tag: the head top is 26 units up, the tag about 28 more.
+  const bubbleBottoms = stackBubbles(
+    order.flatMap((agent) => {
+      const line = lines.get(agent.id);
+      const d = drawn[agent.id]!;
+      return line ? [{ id: agent.id, x: d.x, bottom: d.y - (lift.get(agent.id) ?? 0) - 58, text: line.text }] : [];
+    }),
+  );
   return (
     <g className="people">
       {order.map((agent: Agent) => {
@@ -158,10 +172,31 @@ export function People({ state, places, selectedId, onSelect }: { state: TeamSta
         const d = drawn[agent.id]!;
         return (
           <g key={`tag-${agent.id}`} className="tag-layer" onClick={() => onSelect(agent.id)}>
-            <NameTag agent={agent} x={d.x} y={d.y - (lift.get(agent.id) ?? 0)} showActivity={d.pose === "seated" && agent.status !== "off"} />
+            <NameTag
+              agent={agent}
+              x={d.x}
+              y={d.y - (lift.get(agent.id) ?? 0)}
+              showActivity={d.pose === "seated" && agent.status !== "off" && !lines.has(agent.id)}
+            />
           </g>
         );
       })}
+      {order.map((agent: Agent) => {
+        const d = drawn[agent.id]!;
+        const line = lines.get(agent.id);
+        const bottom = bubbleBottoms.get(agent.id);
+        return line && bottom !== undefined ? <DialogBubble key={`say-${agent.id}`} line={line} x={d.x} bottom={bottom} /> : null;
+      })}
     </g>
   );
+}
+
+/** A clock that ticks while bubbles might need to appear or disappear. */
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(timer);
+  }, [ms]);
+  return now;
 }

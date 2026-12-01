@@ -11,8 +11,10 @@ import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
 import type { ServerEvent } from "../../shared/types.js";
 
-const STEP_MS = 900;
-const AUTO_MERGE_MS = 20_000;
+// `?speed=fast` speeds the demo up (the browser tests use it); visitors get the normal pace.
+const fast = typeof location !== "undefined" && new URLSearchParams(location.search).get("speed") === "fast";
+const STEP_MS = fast ? 120 : 900;
+const AUTO_MERGE_MS = fast ? 3_000 : 20_000;
 const PR_SYNC_MS = 2_000;
 
 const workspace = new MemoryWorkspace(undefined, undefined, { autoMergeMs: AUTO_MERGE_MS });
