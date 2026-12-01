@@ -183,17 +183,17 @@ cubicle/
 │       ├── index.html
 │       ├── main.tsx
 │       ├── App.tsx              Layout: office on top, board + chat + action items below
-│       ├── api/
+│       ├── data/
 │       │   ├── client.ts        REST calls
 │       │   └── useTeam.ts       SSE subscription + reducer → live TeamState
 │       ├── office/
-│       │   ├── Office.tsx       The SVG floor plan
-│       │   ├── layout.ts        Pure geometry: where each cubicle, desk and door goes
-│       │   ├── Cubicle.tsx      Partition walls, desk, monitor, chair, nameplate
-│       │   ├── Avatar.tsx       Geometric character, status ring, typing animation
-│       │   ├── SpeechBubble.tsx Current activity, auto-sized
-│       │   ├── LeadOffice.tsx   Glass-walled corner office
-│       │   └── Whiteboard.tsx   Task counts on the wall
+│       │   ├── Office.tsx       The pixel-art office: hallway, team floor, lead's room, props
+│       │   ├── layout.ts        Pure geometry: rooms and desks for any team size
+│       │   ├── paths.ts         Where people can stand; routes along aisles and a corridor
+│       │   ├── choreography.ts  Who walks where after each change (pure)
+│       │   ├── People.tsx       Moves people along routes; name tags follow them
+│       │   ├── Workstation.tsx  A desk with monitor, keyboard, chair and a personal touch
+│       │   └── pixel/           Sprite renderer, 12×17 characters, pixel furniture
 │       ├── board/               TaskBoard, TaskCard
 │       ├── panels/              ChatPanel, ActionItems, AgentDrawer (log), CostMeter
 │       ├── ui/                  Button, ThemeToggle, Badge, Kbd
@@ -228,7 +228,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 005 | **Event-driven turns, not polling loops** | Agents cost nothing while idle. Every turn has a clear cause, shown in the log. |
 | 006 | **SSE for live updates** | One-way server → browser is all the UI needs. Simpler than WebSockets, and it reconnects on its own. |
 | 007 | **Never merge, never push to main** | You are the review gate. Cubicle checks branches and commit messages before every push. |
-| 008 | **SVG office, no game engine** | Crisp at any size, themeable with CSS variables, accessible, and tiny. |
+| 008 | **Pixel-art office in SVG, no game engine** | Crisp, themeable (day and night), clickable and tiny; layout, walking routes and sprites are all unit-tested. |
 
 ---
 
@@ -260,8 +260,8 @@ Repo, TypeScript configs, Vite, Vitest, CI, git hooks, `AGENTS.md`, this plan, A
 - An integration test drives the MCP tools with a real MCP client.
 - In a throwaway repo, a real lead and worker turn "add a CONTRIBUTING.md" into a real PR.
 
-### Phase 2: The office
-The SVG floor plan with live desks, speech bubbles and status lights · task board · chat with the lead · action items · agent log drawer · cost meter · light (default) and dark themes · keyboard shortcuts.
+### Phase 2: The office ✅
+A pixel-art office where agents walk between desks, the whiteboard, the review table and the lounge, with name tags showing what each one is doing; monitors light up while they work · task board · chat with the lead · action items · agent log drawer · cost meter · light (default) and dark themes · keyboard shortcuts.
 **Done when:** every state from §2 is visible in the UI, and screenshots look good in both themes.
 
 ### Phase 3: Proof

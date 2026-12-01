@@ -1,0 +1,224 @@
+/*
+ * Design tokens. Light is the default; [data-theme="dark"] on <html> swaps
+ * the values. Components use only these names, never raw colours.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg: #f4f3ef;
+  --surface: #ffffff;
+  --surface-2: #faf9f6;
+  --sunken: #ecebe6;
+  --line: rgb(20 20 30 / 0.09);
+  --line-strong: rgb(20 20 30 / 0.16);
+
+  /* Text */
+  --ink: #17171c;
+  --ink-2: #4b4b55;
+  --ink-3: #7b7b86;
+  --on-accent: #ffffff;
+
+  /* Brand */
+  --accent: #4b4bd8;
+  --accent-soft: rgb(75 75 216 / 0.1);
+
+  /* Status */
+  --idle: #9a9aa5;
+  --thinking: #d9a21b;
+  --working: #1f9d63;
+  --waiting: #8b5cf6;
+  --error: #dc3d3d;
+  --off: #c4c4cb;
+
+  /* Office */
+  --floor: #ebe9e3;
+  --floor-grid: rgb(20 20 30 / 0.045);
+  --wall: #d5d2ca;
+  --partition: #dcd9d1;
+  --partition-top: #c9c5bb;
+  --glass: rgb(120 160 200 / 0.12);
+  --glass-edge: rgb(110 140 180 / 0.45);
+  --desk: #f9f7f2;
+  --desk-edge: #d8d4ca;
+  --monitor: #2a2a33;
+  --monitor-on: #3c3cb8;
+  --chair: #b9b5ab;
+  --plant: #5f9f6e;
+  --plant-pot: #c9a27e;
+  --paper: #ffffff;
+  --whiteboard: #ffffff;
+
+  /* Shape and motion */
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --shadow: 0 1px 2px rgb(20 20 30 / 0.05), 0 6px 20px rgb(20 20 30 / 0.06);
+  --shadow-lg: 0 2px 6px rgb(20 20 30 / 0.06), 0 24px 48px rgb(20 20 30 / 0.12);
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Pixel office: day */
+  --pixel: "Pixelify Sans", var(--font);
+  --px-ink: #2a2638;
+  --px-shadow: rgb(30 25 50 / 0.18);
+  --px-tile: #f3ead9;
+  --px-tile-line: #e6dbc6;
+  --px-wall: #efe3cf;
+  --px-wall-line: #e3d5bd;
+  --px-wall-trim: #cbb99c;
+  --px-wall-inner: #d9d3e6;
+  --px-window-frame: #b6c0d4;
+  --px-sky: #9fd3f5;
+  --px-sky-detail: #ffffff;
+  --px-carpet: #8f97a8;
+  --px-carpet-line: #9fa7b7;
+  --px-carpet-edge: #7d8596;
+  --px-office-floor: #c9c0e6;
+  --px-rug: #b3a8db;
+  --px-rug-dot: #d9d1f2;
+  --px-door: #b98a5e;
+  --px-desk-top: #fbfbfd;
+  --px-desk-edge: #d4d7e2;
+  --px-desk-shadow: #a8adbf;
+  --px-metal: #9aa0b4;
+  --px-metal-dark: #5d6278;
+  --px-chair: #3d4466;
+  --px-chair-dark: #2a3050;
+  --px-chair-light: #525b85;
+  --px-screen-off: #3b4058;
+  --px-screen: #6db8ff;
+  --px-screen-alt: #b48cff;
+  --px-code-1: #ffffff;
+  --px-code-2: #ffe27a;
+  --px-code-3: #c6f1ff;
+  --px-key: #d4d7e2;
+  --px-leaf: #5cb85c;
+  --px-leaf-dark: #3f8f4a;
+  --px-pot: #e8833a;
+  --px-pot-dark: #c4692a;
+  --px-paper: #ffffff;
+  --px-wood: #d9a86c;
+  --px-wood-light: #e8c08c;
+  --px-wood-dark: #a9784a;
+  --px-tray: #8a6a4a;
+  --px-sofa: #f2b48c;
+  --px-sofa-dark: #d9926a;
+  --px-sofa-light: #f8cdb0;
+  --px-lamp: #ffd166;
+  --px-water: #6cc2f0;
+  --px-water-light: #bfe8ff;
+  --px-book-1: #e05d5d;
+  --px-book-2: #4f8fd6;
+  --px-book-3: #f2c14e;
+  --px-book-4: #57b894;
+  --px-board: #ffffff;
+  --px-board-line: #e3e5ee;
+  --px-board-text: #6b6f85;
+  --px-note-1: #c9ccd8;
+  --px-note-2: #ffd166;
+  --px-note-3: #7ed6a5;
+  --px-note-4: #b48cff;
+  --px-note-5: #6db8ff;
+  --px-tag: #262335;
+  --px-label: #9d9383;
+  --px-label-strong: #4a4458;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #111116;
+  --surface: #1a1a21;
+  --surface-2: #1f1f27;
+  --sunken: #15151b;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.15);
+
+  --ink: #f1f1f4;
+  --ink-2: #b9b9c3;
+  --ink-3: #85858f;
+
+  --accent: #8b8bff;
+  --accent-soft: rgb(139 139 255 / 0.14);
+
+  --idle: #6e6e7a;
+  --thinking: #f0b93a;
+  --working: #3ccf8e;
+  --waiting: #a78bfa;
+  --error: #ff6b6b;
+  --off: #3d3d47;
+
+  --floor: #1c1c23;
+  --floor-grid: rgb(255 255 255 / 0.035);
+  --wall: #2c2c35;
+  --partition: #2a2a33;
+  --partition-top: #393944;
+  --glass: rgb(120 160 220 / 0.08);
+  --glass-edge: rgb(140 170 220 / 0.35);
+  --desk: #26262e;
+  --desk-edge: #34343e;
+  --monitor: #0c0c10;
+  --monitor-on: #6c6cff;
+  --chair: #3f3f4a;
+  --plant: #4f8f5f;
+  --plant-pot: #8a6a4e;
+  --paper: #e9e9ee;
+  --whiteboard: #23232b;
+
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
+  --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.3), 0 24px 48px rgb(0 0 0 / 0.45);
+
+  /* Pixel office: night */
+  --px-ink: #0f0d17;
+  --px-shadow: rgb(0 0 0 / 0.35);
+  --px-tile: #2b2836;
+  --px-tile-line: #322f3f;
+  --px-wall: #24212f;
+  --px-wall-line: #2b2838;
+  --px-wall-trim: #3a3548;
+  --px-wall-inner: #3d3854;
+  --px-window-frame: #3a3f55;
+  --px-sky: #121a3a;
+  --px-sky-detail: #f7f3c6;
+  --px-carpet: #343a4c;
+  --px-carpet-line: #3c4357;
+  --px-carpet-edge: #2a2f3e;
+  --px-office-floor: #332e4a;
+  --px-rug: #3e3760;
+  --px-rug-dot: #5a5285;
+  --px-door: #6e5238;
+  --px-desk-top: #d9dbe6;
+  --px-desk-edge: #a6aabb;
+  --px-desk-shadow: #6d7185;
+  --px-metal: #6d7287;
+  --px-metal-dark: #3d4153;
+  --px-chair: #2d3350;
+  --px-chair-dark: #1d2138;
+  --px-chair-light: #3e4670;
+  --px-screen-off: #23273a;
+  --px-screen: #7cc4ff;
+  --px-screen-alt: #c3a1ff;
+  --px-key: #a6aabb;
+  --px-leaf: #4c9a4f;
+  --px-leaf-dark: #357540;
+  --px-pot: #c46f33;
+  --px-pot-dark: #9b5526;
+  --px-paper: #e6e6ee;
+  --px-wood: #9c7449;
+  --px-wood-light: #b38a5c;
+  --px-wood-dark: #6f5132;
+  --px-tray: #5e4630;
+  --px-sofa: #b07e62;
+  --px-sofa-dark: #8c604a;
+  --px-sofa-light: #c69478;
+  --px-board: #e9eaf0;
+  --px-board-line: #c8cad6;
+  --px-board-text: #5c6075;
+  --px-tag: #0d0b14;
+  --px-label: #6f6984;
+  --px-label-strong: #d6d2e6;
+}
