@@ -1,3 +1,4 @@
+import { Caption } from "./office/Caption.js";
 import { useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
@@ -120,6 +121,8 @@ export function App() {
           {HOSTED_DEMO && bannerOpen && <DemoBanner started={state.messages.length > 0} onClose={() => setBannerOpen(false)} />}
           <ActionItems items={questions} agents={state.agents} />
         </div>
+
+        <Caption state={state} onSelect={select} />
 
         <div className="overlay overlay-dock">
           <Legend />
