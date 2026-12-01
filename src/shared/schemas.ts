@@ -221,5 +221,4 @@ export const settingsBody = z.strictObject({
 });
 export type Settings = z.infer<typeof settingsBody>;
 
-/** Shown instead of a secret value; saving it back keeps the old value. */
-export const SECRET_MASK = "••••••••";
+export { SECRET_MASK } from "./mask.js";

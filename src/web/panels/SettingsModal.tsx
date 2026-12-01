@@ -3,7 +3,8 @@
 // applies at once and writes .cubicle/config.json.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { MAX_WORKERS, WORKER_NAMES } from "../../shared/names.js";
-import { type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
+import { SECRET_MASK } from "../../shared/mask.js";
+import type { McpServer, Settings } from "../../shared/schemas.js";
 import { SKILL_KEYS, SKILLS } from "../../shared/skills.js";
 import type { ProjectStack, SetupCheck } from "../../shared/types.js";
 import { allowRulesFor } from "../../shared/stack.js";
