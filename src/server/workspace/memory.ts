@@ -54,14 +54,21 @@ export class MemoryWorkspace implements Workspace {
   ) {}
 
   async createDesk(workerName: string, branch: string): Promise<Desk> {
-    const desk = { path: `${this.root}/.cubicle/desks/${workerName.toLowerCase()}`, branch };
+    const before = this.desks.get(workerName);
+    const saved = before && before.branch !== branch ? await this.removeDesk(workerName) : null;
+    const desk: Desk = { path: `${this.root}/.cubicle/desks/${workerName.toLowerCase()}`, branch, ...(saved ? { saved } : {}) };
     this.desks.set(workerName, desk);
     if (!this.commits.has(branch)) this.commits.set(branch, []);
     return desk;
   }
 
-  async removeDesk(workerName: string): Promise<void> {
+  async removeDesk(workerName: string): Promise<string | null> {
+    const branch = this.desks.get(workerName)?.branch;
     this.desks.delete(workerName);
+    // Uncommitted files (see `dirty`) are saved before the desk is cleared, as the git workspace does.
+    const files = this.dirty.get(workerName)?.length ?? 0;
+    this.dirty.delete(workerName);
+    return files > 0 && branch ? `${workerName} left ${files} uncommitted files on ${branch}. Cubicle saved them before clearing the desk.` : null;
   }
 
   async lobbyPath(workerName: string): Promise<string> {

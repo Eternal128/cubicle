@@ -235,6 +235,11 @@ export const configSchema = z
     mcpServers: mcpServers.default({}),
     /** Environment variables for every agent's Claude Code process (API keys for tests, say). */
     env: envVars.default({}),
+    /**
+     * Variables from your shell that agents get even though they look secret
+     * (agents don't get tokens, keys or passwords from your shell otherwise).
+     */
+    passEnv: z.array(z.string().regex(ENV_NAME, "A variable name is letters, digits and _, not starting with a digit.")).max(100).default([]),
     /** When Cubicle closes, agents in the middle of a turn finish it; Cubicle picks them up when it starts again. */
     keepAgentsRunning: z.boolean().default(true),
     /** The checkers you've hired (qa, security, accessibility, performance, reviewer): see shared/checkers.ts. */
