@@ -168,6 +168,44 @@ export const askHumanInput = {
     .describe("When the answer is one of a few choices, list them (2-4), your recommendation first: the human answers with one click. Leave out for open questions."),
 };
 
+// ---- The sandbox: where agents' commands may go ----
+
+/** Sites agents' commands can reach in the sandbox from the start: package registries, so installs and builds work. */
+export const DEFAULT_ALLOWED_DOMAINS = [
+  "registry.npmjs.org",
+  "registry.yarnpkg.com",
+  "pypi.org",
+  "files.pythonhosted.org",
+  "crates.io",
+  "index.crates.io",
+  "static.crates.io",
+  "proxy.golang.org",
+  "sum.golang.org",
+];
+
+/** A website an agent may reach: a domain, or *. and a domain for all its subdomains. Never everything at once. */
+export const websiteDomain = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(
+    /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/,
+    "A website is a domain like api.example.com, or *.example.com for all its subdomains.",
+  );
+
+export const sandboxSchema = z.strictObject({
+  /** Agents' commands run in Claude Code's sandbox: writes only in their own folder, the network only to allowed sites. */
+  enabled: z.boolean(),
+  allowedDomains: z.array(websiteDomain).max(100, "At most 100 websites."),
+});
+export type SandboxSettings = z.infer<typeof sandboxSchema>;
+export const DEFAULT_SANDBOX: SandboxSettings = { enabled: true, allowedDomains: DEFAULT_ALLOWED_DOMAINS };
+
+export const requestWebsiteInput = {
+  domain: websiteDomain.describe("The site a command needs and the sandbox blocked, e.g. api.stripe.com"),
+  why: text(300).describe("Why the work needs it, in a sentence the human can judge"),
+};
+
 // ---- Config (.cubicle/config.json) ----
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -244,6 +282,8 @@ export const configSchema = z
     keepAgentsRunning: z.boolean().default(true),
     /** The lead shows you each plan, and nothing is handed out until you click Start. */
     approvePlans: z.boolean().default(true),
+    /** Agents' commands run sandboxed, reaching only these websites. */
+    sandbox: sandboxSchema.default(DEFAULT_SANDBOX),
     /** The checkers you've hired (qa, security, accessibility, performance, reviewer): see shared/checkers.ts. */
     ...checkerShape((_, name) => checkerSchema(name).optional()),
     /** The command QA's runs are checked with (Cubicle runs it itself). Defaults to the detected test command. */
@@ -302,6 +342,7 @@ export const settingsBody = z.strictObject({
   env: envVars.default({}),
   keepAgentsRunning: z.boolean().default(true),
   approvePlans: z.boolean().default(true),
+  sandbox: sandboxSchema.default(DEFAULT_SANDBOX),
   ...checkerShape((_, name) => checkerSchema(name).default({ enabled: false, name })),
   testCommand: z.string().trim().max(300).optional(),
 });

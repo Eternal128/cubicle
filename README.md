@@ -176,6 +176,7 @@ Everything else is in **Settings** in the app, and is saved to `.cubicle/config.
 | `passEnv` | none | Variables from your shell that agents get even though they look secret, like `["NPM_TOKEN"]` |
 | `keepAgentsRunning` | true | When you close Cubicle, agents in the middle of a turn finish it, and Cubicle picks them back up next time |
 | `approvePlans` | true | Show you each plan and wait for Start before handing out tasks |
+| `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
 
 Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends (languages, frameworks, and your test, lint and build commands) and tells every agent. It keeps its state in `.cubicle/` and hides that folder from `git status` without changing your `.gitignore`.
 
@@ -205,6 +206,7 @@ Cubicle is built so a confused or misbehaving agent can't do real damage:
 
 - **Agents can't push or merge.** `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. Cubicle pushes a builder's own `feat/` branch only when it opens their PR.
 - **Each builder works in its own worktree.** The lead can read your repo but can't edit it.
+- **Every command runs in a sandbox.** Agents' commands, and any script they start, use Claude Code's own sandbox: they write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites you allow (package registries to start). An agent that needs another site asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. See [ADR 020](docs/decisions/020-sandboxed-commands.md).
 - **Your shell's secrets stay yours.** Agents don't get tokens, keys, passwords or URLs with passwords in them from your environment, unless you pass them on.
 - **Spending caps** apply per turn and per agent.
 - **It only runs on your own machine.** The server listens only on `127.0.0.1` and rejects requests from other sites. Each agent's tool access needs a secret that changes every run.
@@ -248,6 +250,7 @@ It's built and tested on macOS and Linux. Windows hasn't been tested yet, and re
 | A PR shows "Open PR" instead of a number | `gh` isn't signed in, so Cubicle pushed the branch and linked GitHub's "open a pull request" page. Run `gh auth login` |
 | A task stays "In review" after you merge | Cubicle checks GitHub every minute. Click **Check PRs** on the task board to check right away |
 | An agent asks you to raise its budget | Raise **Budget per agent** in Settings (<kbd>,</kbd>) |
+| Agents won't start: "Sandbox is required" | Claude Code's sandbox can't run here. On Linux install `bubblewrap` and `socat` (`cubicle doctor` gives the command); on Windows use WSL2. Or turn the sandbox off in Settings |
 | Something else | Look in `.cubicle/cubicle.log`, and please [open an issue](https://github.com/Eternal128/cubicle/issues) |
 
 </details>

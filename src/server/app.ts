@@ -139,6 +139,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         workerAllowedTools: config.workerAllowedTools,
         mcpServers: config.mcpServers,
         env: config.env,
+        sandbox: config.sandbox,
         passEnv: config.passEnv,
       });
 
@@ -175,8 +176,18 @@ export async function createApp(options: AppOptions): Promise<App> {
     store,
     workspace,
     (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
-    () => liveConfig.testCommand ?? store.stack()?.test ?? null,
-    () => liveConfig.approvePlans,
+    {
+      testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
+      approvePlans: () => liveConfig.approvePlans,
+      sandbox: () => liveConfig.sandbox,
+      allowWebsite: (domain) => {
+        const sandbox = { ...liveConfig.sandbox, allowedDomains: [...new Set([...liveConfig.sandbox.allowedDomains, domain])] };
+        liveConfig = { ...liveConfig, sandbox };
+        const { model, workerAllowedTools, mcpServers, env } = liveConfig;
+        runtime.configure?.({ model, workerAllowedTools, mcpServers, env, sandbox }); // all of it: configure() treats a missing model as "default"
+        if (!demo) saveConfig(workspace.root, liveConfig);
+      },
+    },
   );
 
   const settings = {
@@ -186,7 +197,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       if (!demo) saveConfig(workspace.root, liveConfig);
     },
   };
-  const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root));
+  const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root, undefined, undefined, { sandbox: liveConfig.sandbox.enabled }));
 
   // The desk console runs in a worker's worktree when it has one, otherwise the repo.
   const consoles: ConsoleHost = demo

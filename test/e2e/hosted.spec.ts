@@ -96,6 +96,31 @@ test("the team can be changed in Settings, and the office follows", async ({ pag
   await expect(page.locator("svg.office .plate:not(.plate-dim) text").filter({ hasText: "Security office" })).toBeVisible();
 });
 
+test("agents' commands are sandboxed, and Settings lists the websites they can reach", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "Running" }).click();
+  await expect(settings.getByLabel("Run agents' commands in a sandbox")).toBeChecked();
+  const sites = settings.getByLabel("Websites agents' commands can reach");
+  await expect(sites).toHaveValue(/registry\.npmjs\.org/);
+
+  // Only plain domains: a URL is refused with how to write it.
+  await sites.fill("registry.npmjs.org\nhttps://api.stripe.com");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/A website is a domain like api\.example\.com/)).toBeVisible();
+  await sites.fill("registry.npmjs.org\n*.stripe.com");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Saved \(for this visit\)/)).toBeVisible();
+
+  // Turned off, the list goes away; the setup checklist says the sandbox is on while it is.
+  await settings.getByRole("tab", { name: "Setup" }).click();
+  await expect(settings.getByText(/commands write only in each agent's folder/)).toBeVisible();
+  await settings.getByRole("tab", { name: "Running" }).click();
+  await settings.getByLabel("Run agents' commands in a sandbox").uncheck();
+  await expect(sites).toHaveCount(0);
+});
+
 test("Settings shows the detected stack, allows its commands, and takes environment variables", async ({ page }) => {
   await page.goto("/?speed=fast");
   await page.getByRole("button", { name: "Settings (,)" }).click();

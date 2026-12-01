@@ -29,7 +29,7 @@ describe("MCP tools", () => {
     const leadTools = (await lead.listTools()).tools.map((t) => t.name).sort();
     const workerTools = (await ada.listTools()).tools.map((t) => t.name).sort();
     expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "edit_task", "list_tasks", "send_message"]);
-    expect(workerTools).toEqual(["ask_human", "get_my_task", "list_tasks", "open_pull_request", "reply_to_review", "send_message", "update_task"]);
+    expect(workerTools).toEqual(["ask_human", "get_my_task", "list_tasks", "open_pull_request", "reply_to_review", "request_website", "send_message", "update_task"]);
   });
 
   it("runs a task from creation to pull request", async () => {
@@ -147,6 +147,37 @@ describe("MCP tools", () => {
       await boss.close();
       await approving.close();
     }
+  });
+
+  it("asks before a blocked website is let through the sandbox, and remembers the answer", async () => {
+    const sandboxSites = async () => ((await (await fetch(`${app.url}/api/settings`)).json()) as { sandbox: { allowedDomains: string[] } }).sandbox.allowedDomains;
+    expect(text(await call(ada, "request_website", { domain: "registry.npmjs.org", why: "npm install" }))).toMatch(/already allowed/);
+    const bad = await call(ada, "request_website", { domain: "https://api.stripe.com", why: "x" });
+    expect(bad.isError).toBe(true);
+    expect(text(bad)).toMatch(/A website is a domain like api\.example\.com/);
+
+    expect(text(await call(ada, "request_website", { domain: "API.Stripe.com", why: "The tests call Stripe's test API." }))).toMatch(/^Asked\./);
+    expect(text(await call(ada, "request_website", { domain: "api.stripe.com", why: "Again." }))).toMatch(/hasn't answered about api\.stripe\.com yet/);
+    const [item] = app.store.snapshot().actionItems.filter((i) => i.answer === null);
+    expect(item).toMatchObject({
+      agentId: "ada",
+      question: "My commands are sandboxed, and api.stripe.com is blocked. The tests call Stripe's test API. Allow it?",
+      website: { domain: "api.stripe.com" },
+    });
+    expect(item!.options!.map((o) => o.label)).toEqual(["Allow", "Keep blocked"]);
+
+    app.tools.answer(item!.id, "Allow");
+    expect(await sandboxSites()).toContain("api.stripe.com");
+    expect(text(await call(ada, "request_website", { domain: "api.stripe.com", why: "Again." }))).toMatch(/already allowed/);
+
+    // Keeping one blocked changes nothing, and so does dismissing.
+    await call(ada, "request_website", { domain: "tracker.example.com", why: "Analytics." });
+    app.tools.answer(app.store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Keep blocked");
+    await call(ada, "request_website", { domain: "cdn.example.com", why: "Fonts." });
+    app.tools.dismiss(app.store.snapshot().actionItems.find((i) => i.answer === null)!.id);
+    expect(await sandboxSites()).not.toEqual(expect.arrayContaining(["tracker.example.com"]));
+    expect(await sandboxSites()).not.toContain("cdn.example.com");
+    expect((await lead.listTools()).tools.map((t) => t.name)).not.toContain("request_website"); // no shell, no sandbox to ask past
   });
 
   it("turns ask_human into an action item", async () => {

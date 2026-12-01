@@ -7,6 +7,7 @@ import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch } from "../../shared/names.js";
 import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
+import type { SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
 import { assignmentNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice } from "./prompts.js";
@@ -68,6 +69,16 @@ function listed(items: string[]): string {
 /** The most of a branch's diff the reviewer is sent; past it, they read the files. */
 const REVIEW_DIFF_CHARS = 40_000;
 
+/** What the tool host reads from the live config, and the one config change it makes. */
+export interface ToolHostOptions {
+  testCommand?: () => string | null;
+  approvePlans?: () => boolean;
+  /** The sandbox as configured now. Without it, there's no sandbox to ask past. */
+  sandbox?: () => SandboxSettings;
+  /** Adds a website to the sandbox's list (and saves it), after the human allows it. */
+  allowWebsite?: (domain: string) => void;
+}
+
 /** The plan card's answers, like Claude Code's when a plan is ready. */
 export const PLAN_START = "Start";
 export const PLAN_KEEP = "Keep planning";
@@ -75,6 +86,20 @@ const planOptions = (lead: string): Choice[] => [
   { label: PLAN_START, description: "Hand out the tasks and get going", recommended: true },
   { label: PLAN_KEEP, description: `${lead} changes it first. Say what to change below.` },
 ];
+
+/** A blocked website's question: one click allows it for every agent, the other keeps it out. */
+export const WEBSITE_ALLOW = "Allow";
+export const WEBSITE_KEEP = "Keep blocked";
+
+function isAllow(answer: string): boolean {
+  return /^(allow|allow it|yes|ok|okay)[.!]*$/i.test(answer.trim());
+}
+
+/** Is `domain` on the list, directly or through a *. entry? */
+export function allows(list: string[], domain: string): boolean {
+  const d = domain.toLowerCase();
+  return list.some((entry) => entry === d || (entry.startsWith("*.") && d.endsWith(entry.slice(1))));
+}
 
 /** "Start" (or a plain yes) runs the plan; anything longer is a change to make. */
 function isGoAhead(answer: string): boolean {
@@ -86,11 +111,18 @@ export class ToolHost {
     private readonly store: Store,
     private readonly workspace: Workspace,
     private readonly notify: Notify,
-    /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
-    private readonly testCommand: () => string | null = () => store.stack()?.test ?? null,
-    /** Does the human approve each plan before it starts? (Settings: "Ask me before starting a plan".) */
-    private readonly approvePlans: () => boolean = () => false,
+    private readonly options: ToolHostOptions = {},
   ) {}
+
+  /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
+  private testCommand(): string | null {
+    return this.options.testCommand ? this.options.testCommand() : (this.store.stack()?.test ?? null);
+  }
+
+  /** Does the human approve each plan before it starts? (Settings: "Ask me before starting a plan".) */
+  private approvePlans(): boolean {
+    return this.options.approvePlans?.() ?? false;
+  }
 
   // ---- helpers ----
 
@@ -184,6 +216,46 @@ export class ToolHost {
     }
     this.store.addActionItem(agent.id, input.question, options);
     return "Asked. The answer will arrive in a later turn. End your turn now unless you have other work you can do without it.";
+  }
+
+  /**
+   * A command hit the sandbox's network wall. The agent asks; the human
+   * decides with one click. Cubicle never widens the sandbox on its own.
+   */
+  requestWebsite(agentId: string, input: { domain: string; why: string }): string {
+    const agent = this.agent(agentId);
+    const sandbox = this.options.sandbox?.();
+    if (!sandbox?.enabled) return `There's no sandbox right now, so ${input.domain} isn't blocked by Cubicle. If it still fails, the problem is elsewhere.`;
+    if (allows(sandbox.allowedDomains, input.domain)) {
+      return `${input.domain} is already allowed. If the command still fails, the problem is something else: read its error again.`;
+    }
+    const open = this.store.snapshot().actionItems.find((i) => i.answer === null && i.website?.domain === input.domain);
+    if (open) return `The human hasn't answered about ${input.domain} yet. End your turn, or carry on with work that doesn't need it.`;
+    this.store.addActionItem(
+      agent.id,
+      `My commands are sandboxed, and ${input.domain} is blocked. ${input.why} Allow it?`,
+      [
+        { label: WEBSITE_ALLOW, description: `Every agent's commands can reach ${input.domain} from now on` },
+        { label: WEBSITE_KEEP, description: "They'll find another way, or say what they couldn't do" },
+      ],
+      { website: { domain: input.domain } },
+    );
+    return "Asked. The answer will arrive in a later turn. End your turn now unless you have other work you can do without it.";
+  }
+
+  /** Allow adds the site to the sandbox; anything else keeps it blocked. */
+  private answerWebsite(itemId: string, domain: string, answer: string): void {
+    const item = this.store.answerActionItem(itemId, answer);
+    if (isAllow(answer)) {
+      this.options.allowWebsite?.(domain);
+      this.notify(item.agentId, "human", `The human allowed ${domain}. Run the command again; it can reach the site now.`);
+      return;
+    }
+    this.notify(
+      item.agentId,
+      "human",
+      `The human kept ${domain} blocked.${answer.trim().toLowerCase() === WEBSITE_KEEP.toLowerCase() ? "" : ` They said: ${answer}`} Find another way to do it, or leave that part out and say so in your pull request.`,
+    );
   }
 
   // ---- lead ----
@@ -856,6 +928,7 @@ export class ToolHost {
   answer(itemId: string, answer: string): void {
     const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
     if (open?.plan && open.answer === null) return this.answerPlan(itemId, open.plan.taskIds, answer);
+    if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, answer);
     const item = this.store.answerActionItem(itemId, answer);
     this.notify(item.agentId, "human", `You asked: "${item.question}"\nAnswer: ${answer}`);
   }
@@ -888,9 +961,9 @@ export class ToolHost {
 
   /** The human closes a question without answering it. */
   dismiss(itemId: string): void {
-    if (this.store.snapshot().actionItems.find((i) => i.id === itemId)?.plan) {
-      throw new ToolError("A plan can't be dismissed: pick Start, or say what to change.");
-    }
+    const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
+    if (open?.plan) throw new ToolError("A plan can't be dismissed: pick Start, or say what to change.");
+    if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, WEBSITE_KEEP); // dismissing keeps it blocked
     const item = this.store.dismissActionItem(itemId);
     this.notify(
       item.agentId,
@@ -971,7 +1044,7 @@ export class ToolHost {
     for (const old of open) this.store.dismissActionItem(old.id); // replaced by the plan as it is now
     if (ids.length === 0) return;
     const count = ids.length === 1 ? "1 task" : `${ids.length} tasks`;
-    this.store.addActionItem(lead.id, `Here's my plan: ${count}, one pull request each. Start it?`, planOptions(lead.name), { taskIds: ids });
+    this.store.addActionItem(lead.id, `Here's my plan: ${count}, one pull request each. Start it?`, planOptions(lead.name), { plan: { taskIds: ids } });
     if (this.store.running) this.store.updateAgent(lead.id, { status: "waiting", activity: null });
   }
 
