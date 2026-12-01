@@ -26,6 +26,10 @@ export class Orchestrator {
   private turns = new Map<string, AbortController>();
   private budgetWarned = new Set<string>();
   private idleWaiters: (() => void)[] = [];
+  /** Messages delivered into running turns, in case one arrives too late and must go to the next turn. */
+  private liveSent = new Map<string, { from: string; text: string }>();
+  /** Cubicle is closing and leaving the agents to finish: start nothing new. */
+  private detached = false;
 
   constructor(
     private readonly store: Store,
@@ -45,6 +49,7 @@ export class Orchestrator {
     if (agent && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
       if (this.runtime.deliver(agentId, id, liveMessage(from, text))) {
+        this.liveSent.set(id, { from, text });
         if (messageId) this.store.updateMessage(messageId, { delivery: "live" });
         this.store.log(agentId, "system", `Message from ${from} delivered mid-turn`);
         return;
@@ -61,7 +66,7 @@ export class Orchestrator {
     if (this.store.running) return;
     this.store.setRunning(true);
     for (const agent of this.store.agents()) {
-      if (agent.paused) continue;
+      if (agent.paused || this.turns.has(agent.id)) continue;
       this.store.updateAgent(agent.id, { status: this.hasOpenQuestion(agent.id) ? "waiting" : "idle", activity: null });
     }
     this.resumeUnfinishedWork();
@@ -82,7 +87,7 @@ export class Orchestrator {
       this.notify(
         worker.id,
         "Cubicle",
-        `Cubicle was restarted. Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first.`,
+        `Cubicle was restarted and its tools work again. Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first; if your work is committed and tested, open_pull_request.`,
       );
     }
     const backlog = this.store.tasksWithStatus("backlog").length;
@@ -168,6 +173,52 @@ export class Orchestrator {
     this.budgetWarned.delete(agentId);
   }
 
+  /**
+   * After a restart: follows again the turns that kept running while Cubicle
+   * was closed (and catches up on any that finished meanwhile), then starts
+   * the team around them. Returns who was picked back up.
+   */
+  reattach(): string[] {
+    const names: string[] = [];
+    for (const run of this.runtime.reattach?.() ?? []) {
+      const agent = this.store.agent(run.agentId);
+      const controller = new AbortController();
+      if (!agent || this.turns.has(run.agentId)) {
+        // A worker who has since left the team: stop the turn and drop it.
+        controller.abort();
+        void (async () => {
+          for await (const event of run.follow(controller.signal)) void event;
+        })();
+        continue;
+      }
+      names.push(agent.name);
+      this.turns.set(agent.id, controller);
+      this.store.updateAgent(agent.id, { status: "working", activity: "Picking up where they left off" });
+      this.store.log(agent.id, "system", "Kept working while Cubicle was closed");
+      void this.consume(agent, run.follow(controller.signal), controller).finally(() => this.turnEnded(agent.id));
+    }
+    if (names.length > 0) {
+      this.store.setResumed(names);
+      this.start();
+    }
+    return names;
+  }
+
+  /**
+   * Cubicle is closing but the agents keep working: stop following their
+   * turns without stopping them, and start nothing new. The next start
+   * picks them up with reattach().
+   */
+  detach() {
+    this.detached = true;
+    this.runtime.detach?.();
+  }
+
+  /** Who is in the middle of a turn right now. */
+  busyAgents(): string[] {
+    return [...this.turns.keys()];
+  }
+
   isBusy(agentId: string): boolean {
     return this.turns.has(agentId);
   }
@@ -200,7 +251,7 @@ export class Orchestrator {
   }
 
   private schedule(agentId: string) {
-    if (!this.store.running || this.turns.has(agentId)) return;
+    if (this.detached || !this.store.running || this.turns.has(agentId)) return;
     if (this.store.agent(agentId)?.paused) return; // mail waits until resumed
     const inbox = this.inboxes.get(agentId);
     if (!inbox || inbox.length === 0) return;
@@ -222,11 +273,13 @@ export class Orchestrator {
     const items = inbox.splice(0);
     const controller = new AbortController();
     this.turns.set(agentId, controller);
-    void this.runTurn(agent, items, controller).finally(() => {
-      this.turns.delete(agentId);
-      this.schedule(agentId);
-      this.checkQuiet();
-    });
+    void this.runTurn(agent, items, controller).finally(() => this.turnEnded(agentId));
+  }
+
+  private turnEnded(agentId: string) {
+    this.turns.delete(agentId);
+    this.schedule(agentId);
+    this.checkQuiet();
   }
 
   private async cwdFor(agent: Agent): Promise<string> {
@@ -256,7 +309,7 @@ export class Orchestrator {
         cwd,
       });
       const remaining = this.options.agentBudgetUsd - agent.costUsd;
-      const events = this.runtime.runTurn({
+      return await this.consume(agent, this.runtime.runTurn({
         agent: { ...agent },
         prompt: turnPrompt(agent, inbox),
         brief,
@@ -265,15 +318,33 @@ export class Orchestrator {
         mcpToken: this.options.mcpToken(agent.id),
         budgetUsd: Math.max(0.01, Math.min(this.options.turnBudgetUsd, remaining)),
         signal: controller.signal,
-      });
-      for await (const event of events) {
-        if (controller.signal.aborted) break; // paused or restarted: ignore the rest of this turn
-        if (this.apply(agent.id, event)) failed = true;
-      }
+      }), controller);
     } catch (error) {
       failed = true;
       store.log(agent.id, "error", (error as Error).message);
     }
+    this.finishTurn(agent, failed, controller);
+  }
+
+  /** Applies a turn's events until it ends, then settles the agent's status. */
+  private async consume(agent: Agent, events: AsyncIterable<AgentEvent>, controller: AbortController) {
+    let failed = false;
+    try {
+      for await (const event of events) {
+        if (controller.signal.aborted) break; // paused or restarted: ignore the rest of this turn
+        if (this.detached) return; // Cubicle is closing; the turn carries on without us
+        if (this.apply(agent.id, event)) failed = true;
+      }
+    } catch (error) {
+      failed = true;
+      this.store.log(agent.id, "error", (error as Error).message);
+    }
+    this.finishTurn(agent, failed, controller);
+  }
+
+  private finishTurn(agent: Agent, failed: boolean, controller: AbortController) {
+    const { store } = this;
+    if (this.detached) return;
 
     if (!store.running) return; // stop() already reset the desk
     const current = store.agent(agent.id);
@@ -312,8 +383,21 @@ export class Orchestrator {
         store.log(agentId, "error", `${event.name}: ${event.message}`);
         return false;
       case "seen":
+        this.liveSent.delete(event.messageId);
         if (store.message(event.messageId)) store.updateMessage(event.messageId, { delivery: "seen" });
         return false;
+      case "undelivered": {
+        // It reached the turn as it was closing: it starts the next one instead.
+        const sent = this.liveSent.get(event.messageId);
+        this.liveSent.delete(event.messageId);
+        if (!sent) return false;
+        const messageId = store.message(event.messageId) ? event.messageId : undefined;
+        const inbox = this.inboxes.get(agentId) ?? [];
+        inbox.push({ from: sent.from, text: sent.text, messageId });
+        this.inboxes.set(agentId, inbox);
+        if (messageId) store.updateMessage(messageId, { delivery: "waiting" });
+        return false;
+      }
       case "input_echo":
         return false;
       case "done": {

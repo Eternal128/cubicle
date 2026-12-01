@@ -134,6 +134,8 @@ export const configSchema = z
     mcpServers: mcpServers.default({}),
     /** Environment variables for every agent's Claude Code process (API keys for tests, say). */
     env: envVars.default({}),
+    /** When Cubicle closes, agents in the middle of a turn finish it; Cubicle picks them up when it starts again. */
+    keepAgentsRunning: z.boolean().default(true),
   })
   .superRefine((config, ctx) => {
     const names = (config.team ?? []).map((m, i) => (m.name ?? WORKER_NAMES[i] ?? "").toLowerCase());
@@ -174,6 +176,7 @@ export const settingsBody = z.strictObject({
   officeName: z.string().trim().max(40).optional(),
   mcpServers: mcpServers.default({}),
   env: envVars.default({}),
+  keepAgentsRunning: z.boolean().default(true),
 });
 export type Settings = z.infer<typeof settingsBody>;
 

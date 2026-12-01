@@ -43,7 +43,7 @@ export function planTeamChange(current: Agent[], tasks: Task[], seats: Settings[
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
-    Partial<Pick<CubicleConfig, "mcpServers" | "env">>,
+    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning">>,
 ): Settings {
   return {
     team: agents
@@ -57,6 +57,7 @@ export function currentSettings(
     // Secrets never go to the browser: values are masked, and a masked value saved back means "unchanged".
     mcpServers: Object.fromEntries(Object.entries(config.mcpServers ?? {}).map(([name, s]) => [name, maskServer(s)])),
     env: mask(config.env ?? {}),
+    keepAgentsRunning: config.keepAgentsRunning ?? true,
   };
 }
 
@@ -91,6 +92,7 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     ...(settings.officeName?.trim() ? { officeName: settings.officeName.trim() } : {}),
     mcpServers: settings.mcpServers,
     env: settings.env,
+    keepAgentsRunning: settings.keepAgentsRunning ?? true,
   });
   if (!result.success) throw new Error(result.error.issues.map((i) => i.message).join(" "));
   return result.data;

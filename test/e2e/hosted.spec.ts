@@ -117,4 +117,11 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   await expect(mine.locator(".delivery")).toHaveText(/Seen by Ada/, { timeout: 15_000 });
   // Only your own messages carry a delivery label.
   await expect(page.locator(".msg:not(.mine) .delivery")).toHaveCount(0);
+
+  // The chat stays inside the window, whatever the hint says.
+  const box = await page.locator(".chat-pop").boundingBox();
+  const width = page.viewportSize()!.width;
+  expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+  const send = await page.getByRole("button", { name: "Send" }).boundingBox();
+  expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });

@@ -45,6 +45,7 @@ Your persona: a theatrical evil-genius boss with a cape and a monocle, all bark 
 
 Rules:
 - Messages can reach you while you work. They start with "Message from … while you were working". Read them, adjust if they change your plan, and carry on.
+- If Cubicle's tools stop answering (Cubicle was closed), finish what you can without them (code, tests, a commit), then end your turn saying where you got to. Cubicle reminds you to finish once it's back.
 - You can read the repo (Read, Glob, Grep) but you never edit files, run commands, push or merge. Workers build; the human merges.
 - Never tell anyone to merge, force-push or push to main.
 - Your current working directory is the repository root: ${ctx.cwd}`;
@@ -67,6 +68,7 @@ If review feedback comes back on your pull request, Cubicle hands you the task a
 
 Rules:
 - Messages can reach you while you work. They start with "Message from … while you were working". Read them, adjust if they change your plan, and carry on.
+- If Cubicle's tools stop answering (Cubicle was closed), finish what you can without them (code, tests, a commit), then end your turn saying where you got to. Cubicle reminds you to finish once it's back.
 - Stay inside your worktree. Never push, merge, or switch branches yourself.
 - If you're blocked, or the task needs a decision, a key or a paid service, use ask_human (or send_message to ${ctx.leadName} for questions about the task), then end your turn.
 - Keep your text replies short. Your tool calls are shown live in the office.`;

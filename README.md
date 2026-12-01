@@ -345,7 +345,9 @@ They're saved in `.cubicle/config.json` inside your repo, which you can also edi
 
 Cubicle also **detects your stack** from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends: languages, frameworks, and your test, typecheck, lint and build commands. Every agent is told this, and Settings → Project allows those commands for workers in one click.
 
-Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`. Stop it any time with <kbd>Ctrl</kbd>+<kbd>C</kbd>: the next time you start it and click **Start team**, workers pick their tasks back up where they left off.
+Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`.
+
+**Closing Cubicle doesn't stop the work.** Press <kbd>Ctrl</kbd>+<kbd>C</kbd> (or close the terminal) while an agent is mid-turn and it finishes that turn on its own. The terminal tells you who's still working. Start Cubicle again and it picks them back up: it catches up on everything they did, and the office shows "Ada kept working while Cubicle was closed." While Cubicle is closed, agents can still code, test and commit, but they can't open PRs or message anyone. When Cubicle is back, it tells them to finish. To stop everyone instead, click **Stop team** first, or turn this off in Settings → Running.
 
 ### Troubleshooting
 

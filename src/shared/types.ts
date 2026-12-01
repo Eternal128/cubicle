@@ -116,6 +116,8 @@ export interface TeamState {
   officeName?: string | null;
   /** What the project is built with, detected from its manifest files. */
   stack?: ProjectStack | null;
+  /** Agents that kept working while Cubicle was closed, picked back up at this start. */
+  resumed?: { names: string[]; at: number } | null;
   running: boolean;
   demo: boolean;
   agents: Agent[];

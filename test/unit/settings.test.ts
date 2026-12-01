@@ -58,6 +58,7 @@ describe("settings and the config file", () => {
       officeName: "HQ",
       mcpServers: {},
       env: {},
+      keepAgentsRunning: true,
     });
   });
 

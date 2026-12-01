@@ -12,7 +12,7 @@ import { api, HOSTED_DEMO } from "../data/client.js";
 type Tab = "team" | "spending" | "project" | "tools" | "office" | "setup";
 const TABS: [Tab, string][] = [
   ["team", "Team"],
-  ["spending", "Spending and model"],
+  ["spending", "Running"],
   ["project", "Project"],
   ["tools", "Tools and keys"],
   ["office", "Office"],
@@ -144,6 +144,18 @@ export function SettingsModal({
                     }
                   />
                   <small>One Claude Code permission rule per line, like your project's test command.</small>
+                </label>
+                <label className="field field-check">
+                  <input
+                    type="checkbox"
+                    checked={form.keepAgentsRunning}
+                    onChange={(e) => update({ keepAgentsRunning: e.target.checked })}
+                  />
+                  <span>Keep agents working when Cubicle closes</span>
+                  <small>
+                    An agent in the middle of a turn finishes it even if you close Cubicle or its terminal. Start Cubicle again to see what
+                    they did. Stop team still stops everyone.
+                  </small>
                 </label>
               </>
             )}

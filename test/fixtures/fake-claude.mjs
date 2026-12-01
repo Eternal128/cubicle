@@ -7,6 +7,10 @@
 import { createInterface } from "node:readline";
 
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
+// Optional pacing, for tests that need to act at a given moment.
+const STEP_MS = Number(process.env.FAKE_STEP_MS ?? 300);
+const RESULT_DELAY_MS = Number(process.env.FAKE_RESULT_DELAY_MS ?? 0);
+const EXIT_DELAY_MS = Number(process.env.FAKE_EXIT_DELAY_MS ?? 0);
 const queue = [];
 let busy = false;
 let ended = false;
@@ -27,15 +31,16 @@ async function work() {
   };
   pickUp();
   out({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "sleep 0.3", description: "a slow step" } }] } });
-  await new Promise((r) => setTimeout(r, 300));
+  await new Promise((r) => setTimeout(r, STEP_MS));
   out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } });
   pickUp(); // anything that arrived during the step
   cost += 0.01;
   out({ type: "assistant", message: { content: [{ type: "text", text: `Handled ${seen.length}` }] } });
+  if (RESULT_DELAY_MS) await new Promise((r) => setTimeout(r, RESULT_DELAY_MS));
   out({ type: "result", subtype: "success", total_cost_usd: cost, result: seen.map((s) => s.split("\n")[0]).join(" | ") });
   busy = false;
   if (queue.length > 0) void work();
-  else if (ended) process.exit(0);
+  else if (ended) setTimeout(() => process.exit(0), EXIT_DELAY_MS);
 }
 
 for await (const line of createInterface({ input: process.stdin })) {
@@ -44,4 +49,4 @@ for await (const line of createInterface({ input: process.stdin })) {
   void work();
 }
 ended = true;
-if (!busy && queue.length === 0) process.exit(0);
+if (!busy && queue.length === 0) setTimeout(() => process.exit(0), EXIT_DELAY_MS);

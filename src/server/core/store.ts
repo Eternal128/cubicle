@@ -211,6 +211,12 @@ export class Store {
     return this.state.stack ?? null;
   }
 
+  /** Says, once, who kept working while Cubicle was closed (the office shows a banner). */
+  setResumed(names: string[]) {
+    this.state.resumed = names.length > 0 ? { names, at: Date.now() } : null;
+    this.emit({ type: "snapshot", state: this.snapshot() });
+  }
+
   setOfficeName(name: string | null) {
     this.state.officeName = name;
     this.emit({ type: "snapshot", state: this.snapshot() });

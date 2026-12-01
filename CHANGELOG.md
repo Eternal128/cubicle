@@ -7,6 +7,14 @@
 - Speech bubbles stay inside the office, keep their size while the text types out, never cover each other, and show at most three at once. The newest speaker moves; anyone already talking keeps their place.
 - On phones the office comes first and the chat opens from a button, with a count of new messages.
 
+### Agents keep working when Cubicle closes
+- Each turn runs in a small detached runner process that owns Claude Code and writes its output to `.cubicle/runs/<run>/`. Closing Cubicle (Ctrl+C, or closing the terminal) leaves agents mid-turn working; the terminal says who.
+- Starting Cubicle again picks them back up: it reads on from where it stopped (nothing read twice, nothing lost), catches up on turns that finished meanwhile, and shows "Ada kept working while Cubicle was closed."
+- Agents' tool secrets are kept in `.cubicle/secrets.json` (readable only by you), so a turn that outlives a restart can still use Cubicle's tools afterwards.
+- Pause, restart and Stop team still stop the turn. A turn is stopped after an hour whatever happens. Finished runs are deleted after a day.
+- A switch in Settings → Running: "Keep agents working when Cubicle closes" (on by default).
+- Fix: a long hint in the chat could push the chat panel off the right of the window.
+
 ### Live messages
 - Message any agent from the chat's **To** menu, not just the lead. A hint under it says what happens: a busy agent sees it after their current step, a free one starts a turn, a paused one gets it when resumed.
 - Messages reach a busy agent in the middle of its turn instead of waiting for the next one. Claude Code runs with its input open (`--input-format stream-json`) and echoes each message back when it picks it up (`--replay-user-messages`), so your message shows **Sent**, then **Seen by Ada**. A turn only ends once every message sent into it has been seen.
