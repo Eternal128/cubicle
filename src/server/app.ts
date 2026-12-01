@@ -27,6 +27,7 @@ import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
 import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
+import { agentEnv } from "./runtime/agent-env.js";
 import type { AgentRuntime } from "./runtime/types.js";
 import { GitWorkspace } from "./workspace/git.js";
 import { MemoryWorkspace } from "./workspace/memory.js";
@@ -71,6 +72,8 @@ export interface App {
   tightened: string[];
   /** The current setting: should agents mid-turn keep working when Cubicle closes? */
   keepAgentsRunning(): boolean;
+  /** Secret-looking variables in your shell that agents don't get. */
+  withheldEnv: string[];
 }
 
 export { initialState } from "./core/team.js";
@@ -136,6 +139,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         workerAllowedTools: config.workerAllowedTools,
         mcpServers: config.mcpServers,
         env: config.env,
+        passEnv: config.passEnv,
       });
 
   // A fresh secret per agent per run: only Cubicle's own Claude Code
@@ -184,7 +188,9 @@ export async function createApp(options: AppOptions): Promise<App> {
   const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root));
 
   // The desk console runs in a worker's worktree when it has one, otherwise the repo.
-  const consoles: ConsoleHost = demo ? new DemoConsoles((id) => store.agent(id)?.branch ?? null) : new Consoles();
+  const consoles: ConsoleHost = demo
+    ? new DemoConsoles((id) => store.agent(id)?.branch ?? null)
+    : new Consoles(() => ({ ...agentEnv(process.env, liveConfig.passEnv, liveConfig.env).env, ...liveConfig.env }));
   const consoleCwd = (agentId: string) => {
     const agent = store.agent(agentId);
     if (agent?.role === "worker" && workspace instanceof GitWorkspace) {
@@ -229,6 +235,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     workspace,
     resumed,
     tightened,
+    withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning,
     async close(closeOptions = {}) {
       clearInterval(sync);
