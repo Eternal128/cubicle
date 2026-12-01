@@ -264,9 +264,12 @@ Repo, TypeScript configs, Vite, Vitest, CI, git hooks, `AGENTS.md`, this plan, A
 A pixel-art office where agents walk between desks, the whiteboard, the review table and the lounge, with name tags showing what each one is doing; monitors light up while they work · task board · chat with the lead · action items · agent log drawer · cost meter · light (default) and dark themes · keyboard shortcuts.
 **Done when:** every state from §2 is visible in the UI, and screenshots look good in both themes.
 
-### Phase 3: Proof
+### Phase 3: Proof ✅
 Playwright end-to-end test of the demo · README written so a beginner gets it, with screenshots and a short GIF · all ADRs · CI green.
 **Done when:** a stranger can clone the repo, run one command and understand what they're seeing.
+
+### Hardening for 1.0 ✅
+Per-run MCP secrets, restart recovery, nudging, `cubicle doctor`, port and `gh` fallbacks, a server log, release packages, and a live test of every real-world path against GitHub (see the README's "Tested live").
 
 ### Phase 4: Wow features
 - **Session replay:** scrub a timeline of a finished session and watch the office replay it, driven by `events.jsonl`.

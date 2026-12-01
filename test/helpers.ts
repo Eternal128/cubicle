@@ -18,7 +18,8 @@ export async function demoApp(overrides: { workers?: number } = {}): Promise<App
 
 export async function mcpClient(app: App, agentId: string): Promise<Client> {
   const client = new Client({ name: "test", version: "1.0.0" });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`${app.url.replace("localhost", "127.0.0.1")}/mcp/${agentId}`)));
+  const url = new URL(`${app.url.replace("localhost", "127.0.0.1")}/mcp/${agentId}`);
+  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { Authorization: `Bearer ${app.mcpToken(agentId)}` } } }));
   return client;
 }
 

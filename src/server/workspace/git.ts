@@ -36,6 +36,8 @@ export class GitWorkspace implements Workspace {
     readonly repoName: string,
     readonly baseBranch: string,
     private readonly hasRemote: boolean,
+    private readonly originUrl: string | null,
+    private readonly hasGh: boolean,
   ) {}
 
   /** Opens the repo containing `dir`. Throws a readable error if it isn't one. */
@@ -51,7 +53,13 @@ export class GitWorkspace implements Workspace {
       throw new Error("The repo has no commits or a detached HEAD. Make a first commit, or pass a base branch in .cubicle/config.json.");
     }
     const remotes = await exec("git", ["remote"], root).catch(() => "");
-    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, remotes.split("\n").includes("origin"));
+    const hasRemote = remotes.split("\n").includes("origin");
+    const originUrl = hasRemote ? await exec("git", ["remote", "get-url", "origin"], root).catch(() => null) : null;
+    const hasGh = await exec("gh", ["auth", "status"], root).then(
+      () => true,
+      () => false,
+    );
+    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh);
     workspace.hideCubicleDir();
     return workspace;
   }
@@ -116,6 +124,12 @@ export class GitWorkspace implements Workspace {
   async openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null> {
     if (!this.hasRemote) return null;
     await exec("git", ["push", "--set-upstream", "origin", `${branch}:${branch}`], this.root);
+    if (!this.hasGh) {
+      // Pushed, but no signed-in gh to open the PR: hand back GitHub's own "open a PR" page.
+      const slug = this.originUrl ? githubRepoPath(this.originUrl) : null;
+      if (!slug) return null;
+      return { url: `https://github.com/${slug}/compare/${this.baseBranch}...${branch}?expand=1`, number: null, manual: true };
+    }
     try {
       const url = await exec(
         "gh",
@@ -137,6 +151,12 @@ export class GitWorkspace implements Workspace {
     const state = await exec("gh", ["pr", "view", url, "--json", "state", "--jq", ".state"], this.root);
     return state === "MERGED" ? "merged" : state === "CLOSED" ? "closed" : "open";
   }
+}
+
+/** "owner/repo" from a GitHub remote URL (https, ssh or scp-style), or null. */
+export function githubRepoPath(remote: string): string | null {
+  const match = /github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
+  return match ? `${match[1]}/${match[2]}` : null;
 }
 
 export function prNumber(url: string): number | null {

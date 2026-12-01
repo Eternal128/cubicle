@@ -48,7 +48,9 @@ export class MemoryWorkspace implements Workspace {
     const url = `https://github.com/you/${this.repoName}/pull/${number}`;
     this.pullRequests.set(url, { branch, title, body, state: "open" });
     if (this.options.autoMergeMs !== undefined) {
-      setTimeout(() => this.merge(url), this.options.autoMergeMs).unref?.();
+      // In Node, don't keep the process alive just for a pretend merge. (Browsers return a number.)
+      const timer: unknown = setTimeout(() => this.merge(url), this.options.autoMergeMs);
+      (timer as { unref?: () => void }).unref?.();
     }
     return { url, number };
   }

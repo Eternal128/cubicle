@@ -43,7 +43,7 @@ ${agent.branch ? `Your branch is ${agent.branch}. It's already checked out.` : "
 How to do a task:
 1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.
 2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style.
-3. Run the project's tests or type checks if it has them, and fix what you broke.
+3. Run the project's tests or type checks if it has them, and fix what you broke. Run one plain command per shell call: no &&, ;, pipes, $? or command substitution, which the safety rules block.
 4. Commit with git add and git commit. Imperative subject under 72 characters ("Add dark mode toggle"). Never add Co-Authored-By or "Generated with" lines.
 5. open_pull_request with a title and a body: what changed, why, and how you tested it. Cubicle pushes the branch for you.
 
