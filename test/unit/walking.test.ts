@@ -125,6 +125,21 @@ describe("choreography", () => {
     expect(homeFor({ ...ada, status: "idle" }, { ...state, running: false })).toEqual({ kind: "desk" });
   });
 
+  it("gives free workers their own spot in the lounge, seats first, then standing", () => {
+    const big = { ...start(), agents: initialState("acme", 8, false).agents.map((a) => ({ ...a, status: "idle" as const })) };
+    const workers = big.agents.filter((a) => a.role === "worker");
+    // Two free, far apart in the team: two different seats, not the same one.
+    const busy = big.agents.map((a) => (a.role === "worker" && a.id !== workers[0]!.id && a.id !== workers[3]!.id ? { ...a, status: "working" as const, taskId: "t" } : a));
+    const two = { ...big, agents: busy };
+    expect([homeFor(workers[0]!, two), homeFor(workers[3]!, two)]).toEqual([
+      { kind: "sofa", index: 0 },
+      { kind: "sofa", index: 1 },
+    ]);
+    // Everyone free: six spots (three seats, three standing), then they share.
+    expect(workers.map((w) => (homeFor(w, big) as { index: number }).index)).toEqual([0, 1, 2, 3, 4, 5, 0, 1]);
+    expect(places(layoutOffice(8)).sofa).toHaveLength(6);
+  });
+
   it("resolves every place to a spot", () => {
     const state = start();
     const p = places(layoutOffice(2));

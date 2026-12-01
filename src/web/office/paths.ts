@@ -31,8 +31,14 @@ export interface Places {
   leadVisit: Spot;
   tray: Spot;
   whiteboard: Spot;
+  /** The lounge: SOFA_SEATS seats, then standing spots. */
   sofa: Spot[];
 }
+
+/** Seats on the sofa; the lounge's other spots are for standing. */
+export const SOFA_SEATS = 3;
+/** Everyone the lounge holds before people share a spot. */
+export const LOUNGE_SPOTS = 6;
 
 export function places(layout: OfficeLayout): Places {
   const lead = layout.lead;
@@ -49,7 +55,10 @@ export function places(layout: OfficeLayout): Places {
 
   const sofaLeft = layout.lounge.x + 4;
   const sofaW = layout.lounge.w - 58;
-  const sofa = [0.28, 0.72, 0.5].map((f) => ({ x: sofaLeft + sofaW * f, y: layout.lounge.y + 24, aisleY: upperAisle }));
+  // Three seats on the sofa, then room to stand in front of it for a bigger team.
+  const seats = [0.28, 0.72, 0.5].map((f) => ({ x: sofaLeft + sofaW * f, y: layout.lounge.y + 24, aisleY: upperAisle }));
+  const standing = [0.1, 0.9, 0.5].map((f) => ({ x: sofaLeft + sofaW * f, y: layout.lounge.y + 52, aisleY: upperAisle }));
+  const sofa = [...seats, ...standing];
 
   const wbY = layout.whiteboard.y + layout.whiteboard.h + WALKWAY / 2;
   return {

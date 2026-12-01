@@ -9,7 +9,7 @@
 //   message A → B       → A walks over to B's desk
 //   free worker         → takes a break on the sofa until the next task
 import type { Agent, TeamState } from "../../shared/types.js";
-import type { Places, Spot } from "./paths.js";
+import { LOUNGE_SPOTS, type Places, type Spot } from "./paths.js";
 
 export type Place =
   | { kind: "desk" }
@@ -32,10 +32,12 @@ export function samePlace(a: Place, b: Place): boolean {
 /** Where an agent belongs when it has no errand: its desk, or the sofa when free. */
 export function homeFor(agent: Agent, state: TeamState): Place {
   if (agent.role === "lead" || !state.running) return { kind: "desk" };
-  const free = agent.taskId === null && (agent.status === "idle" || agent.status === "off");
-  if (!free) return { kind: "desk" };
-  const workers = state.agents.filter((a) => a.role === "worker");
-  return { kind: "sofa", index: Math.max(0, workers.findIndex((w) => w.id === agent.id)) % 3 };
+  const isFree = (a: Agent) => a.taskId === null && (a.status === "idle" || a.status === "off");
+  if (!isFree(agent)) return { kind: "desk" };
+  // Spots go in order among the people who are free right now, so two never share
+  // a seat while another is empty.
+  const free = state.agents.filter((a) => a.role === "worker").map((w) => (w.id === agent.id ? agent : w)).filter(isFree);
+  return { kind: "sofa", index: Math.max(0, free.findIndex((w) => w.id === agent.id)) % LOUNGE_SPOTS };
 }
 
 export function errandsBetween(prev: TeamState | null, next: TeamState): Errand[] {

@@ -117,17 +117,25 @@ export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number
  * the room above. Each name still opens that person's desk.
  */
 export function LoungeTag({ agents, x, y, onSelect }: { agents: Agent[]; x: number; y: number; onSelect: (id: string) => void }) {
+  // Four names fit; past that, three and a count (the rest are in the tooltip).
+  const shown = agents.length > 4 ? agents.slice(0, 3) : agents;
+  const rest = agents.slice(shown.length);
   return (
     <foreignObject x={x - 160} y={y - TOP - 28} width={320} height={24} className="tag-fo">
       <div className="tag-wrap">
         <div className="tag tag-lounge">
-          {agents.map((a, i) => (
+          {shown.map((a, i) => (
             <span key={a.id} className="tag-name lounge-name" onClick={() => onSelect(a.id)}>
               {i > 0 && <span className="lounge-sep" aria-hidden="true">·</span>}
               <span className={`status-dot s-${a.status}`} />
               {a.name}
             </span>
           ))}
+          {rest.length > 0 && (
+            <span className="tag-name lounge-more" title={rest.map((a) => a.name).join(", ")}>
+              <span className="lounge-sep" aria-hidden="true">·</span>+{rest.length} more
+            </span>
+          )}
         </div>
       </div>
     </foreignObject>
