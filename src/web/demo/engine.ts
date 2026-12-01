@@ -102,8 +102,8 @@ export const actions = {
   issues: async (): Promise<{ issues: Issue[] | null }> => ({ issues: await host.listIssues() }),
   startIssue: async (n: number): Promise<string | null> => {
     try {
-      ensureRunning();
       await host.startIssue(n);
+      ensureRunning();
       return null;
     } catch (error) {
       return (error as Error).message;

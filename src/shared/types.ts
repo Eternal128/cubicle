@@ -174,6 +174,8 @@ export interface TeamState {
   stack?: ProjectStack | null;
   /** Agents that kept working while Cubicle was closed, picked back up at this start. */
   resumed?: { names: string[]; at: number } | null;
+  /** GitHub issues the human handed to the lead that no task has linked yet. */
+  handedIssues?: number[];
   running: boolean;
   demo: boolean;
   agents: Agent[];

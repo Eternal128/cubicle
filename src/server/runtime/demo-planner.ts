@@ -320,8 +320,9 @@ function genericPlan(request: string): DemoPlan {
 
 /** A GitHub issue the human handed over, from the hand-off message Cubicle writes. */
 export function issueFrom(request: string): { number: number; title: string } | null {
-  const m = /GitHub issue #(\d+): "([^"\n]+)"/.exec(request);
-  return m ? { number: Number(m[1]), title: m[2]!.slice(0, 80) } : null;
+  const n = /GitHub issue #(\d+)\./.exec(request);
+  const title = /^> Title: (.+)$/m.exec(request);
+  return n && title ? { number: Number(n[1]), title: title[1]!.trim().slice(0, 80) } : null;
 }
 
 /** One issue, one task, one PR that closes it. */
