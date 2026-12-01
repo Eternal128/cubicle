@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Quieter office
+- No more typing clicks, footsteps or jingles for routine work. Sounds play only for what matters to you: a question for you, a message to you, a pull request ready for you, a task done, and an agent stuck.
+
 ### Auditors, and a room for every checker (bet)
 - Three new hires in Settings, each read-only like the code reviewer and adapted from an agent-skills persona: a **security auditor** (Radia) for high-risk tasks, an **accessibility auditor** (Vint) for UI work, and a **performance auditor** (Donald) for anything that could get slower.
 - Cubicle routes each task to the auditors it needs, from its words and the files it touches, in a fixed order: QA, security, accessibility, performance, then the code review. Every verdict is checked the same way as the reviewer's.
