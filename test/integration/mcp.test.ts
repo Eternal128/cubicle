@@ -50,7 +50,13 @@ describe("MCP tools", () => {
     expect(text(opened)).toContain("/pull/1");
 
     const task = app.store.task(taskId)!;
-    expect(task.status).toBe("review");
+    // The demo team has a QA tester, so a built task goes to checks, and QA has it.
+    expect(task.status).toBe("checks");
+    expect(task.checks).toEqual([
+      { gate: "qa", status: "running", note: "Margaret is testing it" },
+      { gate: "review", status: "skipped" },
+    ]);
+    expect(app.store.agent("margaret")).toMatchObject({ taskId: task.id, branch: task.branch });
     expect(task.prUrl).toMatch(/\/pull\/1$/);
     expect(app.store.agent("ada")!.taskId).toBeNull();
   });

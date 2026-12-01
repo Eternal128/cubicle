@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { configFor, currentSettings, planTeamChange } from "../../src/server/core/settings.js";
-import { initialState } from "../../src/server/core/team.js";
+import { configFor, currentSettings, planQaChange, planTeamChange } from "../../src/server/core/settings.js";
+import { initialState, makeQa } from "../../src/server/core/team.js";
 import { configSchema } from "../../src/shared/schemas.js";
 import type { Task } from "../../src/shared/types.js";
 
@@ -59,6 +59,7 @@ describe("settings and the config file", () => {
       mcpServers: {},
       env: {},
       keepAgentsRunning: true,
+      qa: { enabled: false, name: "Margaret" },
     });
   });
 
@@ -72,5 +73,24 @@ describe("settings and the config file", () => {
     expect(() => configFor({ team: [{ name: "Ada", skill: "frontend" }, { name: "ADA", skill: "docs" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, base)).toThrow(
       /Two workers are called "ada"/,
     );
+  });
+});
+
+describe("hiring and letting go of QA", () => {
+  const margaret = () => ({ ...makeQa({ name: "Margaret" }), taskId: "t1" });
+
+  it("hires QA, keeps the same QA when only the model changes, and lets QA go", () => {
+    expect(planQaChange(undefined, [], { enabled: true, name: "Margaret" })).toMatchObject({ added: true, agent: { name: "Margaret", role: "qa" } });
+    const kept = planQaChange(margaret(), [], { enabled: true, name: "Margaret", model: "opus" });
+    expect(kept).toMatchObject({ added: false, removed: null, agent: { id: "margaret", model: "opus" } });
+    expect(planQaChange(margaret(), [], { enabled: false, name: "Margaret" })).toMatchObject({ agent: null, removed: { id: "margaret" } });
+  });
+
+  it("refuses to let QA go or rename them in the middle of a check", () => {
+    const testing = [task({ status: "checks", assigneeId: "linus" })];
+    expect(() => planQaChange(margaret(), testing, { enabled: false, name: "Margaret" })).toThrow('Margaret is testing "Add search"');
+    expect(() => planQaChange(margaret(), testing, { enabled: true, name: "Hedy" })).toThrow("Let them finish");
+    // Once the check is over, it's fine.
+    expect(planQaChange(margaret(), [task({ status: "review" })], { enabled: false, name: "Margaret" }).removed?.id).toBe("margaret");
   });
 });

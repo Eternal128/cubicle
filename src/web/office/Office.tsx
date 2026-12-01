@@ -6,6 +6,7 @@ import { type PointerEvent, useEffect, useMemo, useRef, useState, type WheelEven
 import type { Task, TeamState } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
 import { layoutOffice, type OfficeLayout, type Rect, WALL } from "./layout.js";
+import { deskAgents } from "./choreography.js";
 import { places as placesFor } from "./paths.js";
 import { People } from "./People.js";
 import { Bookshelf, FloorPlant, RoundTable, Sofa, WaterCooler, Window } from "./pixel/furniture.js";
@@ -21,7 +22,7 @@ interface Props {
 
 export function Office({ state, selectedId, onSelect }: Props) {
   const lead = state.agents.find((a) => a.role === "lead");
-  const workers = state.agents.filter((a) => a.role === "worker");
+  const workers = deskAgents(state.agents); // builders, then QA
   const layout = useMemo(() => layoutOffice(workers.length), [workers.length]);
   const places = useMemo(() => placesFor(layout), [layout]);
   const { width, height } = layout;

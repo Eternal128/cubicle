@@ -56,7 +56,8 @@ function seatIn(room: Rect, inset: number): Seat {
 }
 
 export function layoutOffice(workerCount: number): OfficeLayout {
-  const count = Math.max(0, Math.min(8, Math.floor(workerCount)));
+  // Up to 8 builders plus a QA tester: a third row of desks when needed.
+  const count = Math.max(0, Math.min(12, Math.floor(workerCount)));
   const rows = Math.max(1, Math.ceil(count / COLS));
   const gridW = OFFICE_WIDTH - PAD - GRID_X;
   const cubeW = (gridW - GAP * (COLS - 1)) / COLS;

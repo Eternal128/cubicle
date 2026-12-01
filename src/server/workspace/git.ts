@@ -1,7 +1,7 @@
 // The real Workspace: one git worktree per worker under .cubicle/desks/, and
 // the gh CLI for pull requests. Every command runs with an argument list,
 // never through a shell, so task titles can't inject anything.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
@@ -241,6 +241,74 @@ export class GitWorkspace implements Workspace {
   async fileExists(path: string): Promise<boolean> {
     const full = this.inside(path.replace(/\/+$/, ""));
     return full !== null && existsSync(full);
+  }
+
+  async branchHead(branch: string): Promise<string> {
+    return exec("git", ["rev-parse", branch], this.root);
+  }
+
+  async changedBetween(from: string, to: string): Promise<FileChange[]> {
+    return parseNameStatus(await exec("git", ["diff", "--name-status", "-M", from, to], this.root));
+  }
+
+  async fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>> {
+    const ids: Record<string, string | null> = {};
+    for (const path of paths) ids[path] = await exec("git", ["rev-parse", "--verify", "--quiet", `${ref}:${path}`], this.root).catch(() => null);
+    return ids;
+  }
+
+  async diffFiles(from: string, to: string, paths: string[]): Promise<string> {
+    const out = await exec("git", ["diff", "--stat", "--patch", from, to, "--", ...paths], this.root).catch(() => "");
+    return out.length > 3000 ? `${out.slice(0, 2999)}…` : out;
+  }
+
+  async runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }> {
+    const cwd = this.deskPath(workerName);
+    const shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };
+    const group = process.platform !== "win32";
+    return new Promise((resolve) => {
+      let output = "";
+      let settled = false;
+      const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-6000));
+      // Its own process group, so a timeout ends everything the tests started (servers, workers).
+      const child = spawn(shell.cmd, shell.args, { cwd, detached: group, env: { ...process.env, CI: "1", FORCE_COLOR: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      const kill = (signal: NodeJS.Signals) => {
+        try {
+          if (group && child.pid) process.kill(-child.pid, signal);
+          else child.kill(signal);
+        } catch {
+          // Already gone.
+        }
+      };
+      const done = (exitCode: number | null, extra = "") => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        clearTimeout(hard);
+        resolve({ exitCode, output: `${output}${extra}`.trim().split("\n").slice(-40).join("\n") });
+      };
+      child.stdout.on("data", keep);
+      child.stderr.on("data", keep);
+      let hard: ReturnType<typeof setTimeout> | undefined;
+      const timer = setTimeout(() => {
+        output += `\n(Stopped after ${Math.round(timeoutMs / 60_000)} minutes.)`;
+        kill("SIGTERM");
+        hard = setTimeout(() => kill("SIGKILL"), 5_000);
+      }, timeoutMs);
+      child.on("error", (error) => done(null, `\n${error.message}`));
+      child.on("close", (code) => done(code));
+      // A process the tests left running can hold the output open, so "close" may never come.
+      child.on("exit", (code) => {
+        kill("SIGTERM");
+        setTimeout(() => done(code), 1_000);
+      });
+    });
+  }
+
+  async uncommitted(workerName: string): Promise<string[]> {
+    const out = await exec("git", ["status", "--porcelain", "--untracked-files=all"], this.deskPath(workerName));
+    // exec trims, so the first line may have lost its leading space: drop the status column by pattern.
+    return out ? out.split("\n").map((l) => l.replace(/^\s*\S{1,2}\s+/, "")) : [];
   }
 
   async changedFiles(branch: string): Promise<FileChange[]> {

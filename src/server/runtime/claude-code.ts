@@ -84,7 +84,8 @@ export interface ClaudeCodeOptions {
 
 /** The extra servers this role gets. */
 export function serversFor(role: Role, servers: Record<string, McpServer> = {}): [string, McpServer][] {
-  return Object.entries(servers).filter(([, s]) => s.for.includes(role));
+  const as = role === "lead" ? "lead" : "worker"; // QA gets the workers' servers
+  return Object.entries(servers).filter(([, s]) => s.for.includes(as));
 }
 
 /** Claude Code's MCP config for one agent: Cubicle's server with the agent's secret, plus any extra servers for its role. */
@@ -105,6 +106,7 @@ export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { 
 export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">, mcpConfigPath: string, options: ClaudeCodeOptions = {}): string[] {
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
+  // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
   const allowed = role === "lead" ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
   const denied = role === "lead" ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
 

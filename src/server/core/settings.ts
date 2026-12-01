@@ -6,7 +6,8 @@ import type { Agent, Task } from "../../shared/types.js";
 import type { AgentRuntime } from "../runtime/types.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { Store } from "./store.js";
-import { makeWorker } from "./team.js";
+import { makeQa, makeWorker } from "./team.js";
+import { QA_NAME } from "../../shared/names.js";
 import { isActive } from "./tasks.js";
 
 export interface TeamChange {
@@ -39,11 +40,30 @@ export function planTeamChange(current: Agent[], tasks: Task[], seats: Settings[
   return { workers, added: workers.filter((w) => !byId.has(w.id)), removed };
 }
 
+/**
+ * Hiring, renaming or letting go of the QA tester. Kept: its session, spend
+ * and task. Refused while it's in the middle of testing something.
+ */
+export function planQaChange(
+  current: Agent | undefined,
+  tasks: Task[],
+  qa: CubicleConfig["qa"],
+): { agent: Agent | null; added: boolean; removed: Agent | null } {
+  const wanted = qa?.enabled ? qa : null;
+  if (current && (!wanted || wanted.name.toLowerCase() !== current.id)) {
+    const task = current.taskId ? tasks.find((t) => t.id === current.taskId) : undefined;
+    if (task && task.status === "checks") throw new Error(`${current.name} is testing "${task.title}". Let them finish before changing QA.`);
+  }
+  if (!wanted) return { agent: null, added: false, removed: current ?? null };
+  if (current && wanted.name.toLowerCase() === current.id) return { agent: { ...current, model: wanted.model ?? null }, added: false, removed: null };
+  return { agent: makeQa(wanted), added: true, removed: current ?? null };
+}
+
 /** The Settings form's starting values, from the live team and the config. */
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
-    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning">>,
+    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | "qa" | "testCommand">>,
 ): Settings {
   return {
     team: agents
@@ -58,6 +78,11 @@ export function currentSettings(
     mcpServers: Object.fromEntries(Object.entries(config.mcpServers ?? {}).map(([name, s]) => [name, maskServer(s)])),
     env: mask(config.env ?? {}),
     keepAgentsRunning: config.keepAgentsRunning ?? true,
+    qa: (() => {
+      const qa = agents.find((a) => a.role === "qa");
+      return qa ? { enabled: true, name: qa.name, ...(qa.model ? { model: qa.model } : {}) } : { enabled: false, name: config.qa?.name ?? QA_NAME };
+    })(),
+    ...(config.testCommand ? { testCommand: config.testCommand } : {}),
   };
 }
 
@@ -93,6 +118,8 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     mcpServers: settings.mcpServers,
     env: settings.env,
     keepAgentsRunning: settings.keepAgentsRunning ?? true,
+    ...(settings.qa ? { qa: { enabled: settings.qa.enabled, name: settings.qa.name, ...(settings.qa.model?.trim() ? { model: settings.qa.model.trim() } : {}) } } : {}),
+    ...(settings.testCommand?.trim() ? { testCommand: settings.testCommand.trim() } : {}),
   });
   if (!result.success) throw new Error(result.error.issues.map((i) => i.message).join(" "));
   return result.data;
@@ -111,9 +138,13 @@ export function applySettings(
 ): CubicleConfig {
   const config = configFor(settings, previous); // validates names first
   const change = planTeamChange(deps.store.agents(), deps.store.tasks(), settings.team); // throws if someone busy would leave
+  const qa = planQaChange(deps.store.qa(), deps.store.tasks(), config.qa);
   for (const worker of change.removed) deps.orchestrator.forget(worker.id);
+  if (qa.removed) deps.orchestrator.forget(qa.removed.id);
+  const fresh = (a: Agent) => ({ ...a, status: deps.store.running ? ("idle" as const) : ("off" as const) });
   deps.store.replaceWorkers(
-    change.workers.map((w) => (change.added.includes(w) ? { ...w, status: deps.store.running ? "idle" : "off" } : w)),
+    change.workers.map((w) => (change.added.includes(w) ? fresh(w) : w)),
+    qa.agent && qa.added ? fresh(qa.agent) : qa.agent,
   );
   deps.orchestrator.setBudgets(config.turnBudgetUsd, config.agentBudgetUsd);
   deps.runtime.configure?.({ model: config.model, workerAllowedTools: config.workerAllowedTools, mcpServers: config.mcpServers, env: config.env });

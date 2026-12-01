@@ -48,8 +48,24 @@ export function PixelPerson({ agent, x, y, pose, facing }: Props) {
         </PixelGroup>
       )}
       <g className={b ? `frames ${pose === "walking" ? "walk" : "type"}` : undefined}>
-        <Sprite className="fa" rows={personRows(lookStyle(agent.name), look, a, costumeOf(agent.name))} palette={palette} x={left} y={top} flip={flip} />
-        {b && <Sprite className="fb" rows={personRows(lookStyle(agent.name), look, b, costumeOf(agent.name))} palette={palette} x={left} y={top} flip={flip} />}
+        <Sprite
+          className="fa"
+          rows={personRows(lookStyle(agent.name), look, a, costumeOf(agent.name))}
+          palette={palette}
+          x={left}
+          y={top}
+          flip={flip}
+        />
+        {b && (
+          <Sprite
+            className="fb"
+            rows={personRows(lookStyle(agent.name), look, b, costumeOf(agent.name))}
+            palette={palette}
+            x={left}
+            y={top}
+            flip={flip}
+          />
+        )}
       </g>
       {pose === "seated" && (
         <PixelGroup x={x - 7 * P} y={y + P}>
@@ -68,25 +84,25 @@ function Alert({ x, y, kind }: { x: number; y: number; kind: "?" | "!" }) {
   // replace its translate and send the bubble to the corner.
   return (
     <g className="alert">
-    <PixelGroup x={x + 2 * P} y={y - 13 * P}>
-      <Px x={0} y={0} w={9} h={9} c="var(--px-ink)" />
-      <Px x={1} y={1} w={7} h={7} c={fill} />
-      <Px x={2} y={9} w={2} h={1} c="var(--px-ink)" />
-      <Px x={2} y={8} w={2} h={1} c={fill} />
-      {kind === "?" ? (
-        <g fill="#fff">
-          <Px x={3} y={2} w={3} h={1} />
-          <Px x={5} y={3} w={1} h={1} />
-          <Px x={4} y={4} w={1} h={1} />
-          <Px x={4} y={6} w={1} h={1} />
-        </g>
-      ) : (
-        <g fill="#fff">
-          <Px x={4} y={2} w={1} h={3} />
-          <Px x={4} y={6} w={1} h={1} />
-        </g>
-      )}
-    </PixelGroup>
+      <PixelGroup x={x + 2 * P} y={y - 13 * P}>
+        <Px x={0} y={0} w={9} h={9} c="var(--px-ink)" />
+        <Px x={1} y={1} w={7} h={7} c={fill} />
+        <Px x={2} y={9} w={2} h={1} c="var(--px-ink)" />
+        <Px x={2} y={8} w={2} h={1} c={fill} />
+        {kind === "?" ? (
+          <g fill="#fff">
+            <Px x={3} y={2} w={3} h={1} />
+            <Px x={5} y={3} w={1} h={1} />
+            <Px x={4} y={4} w={1} h={1} />
+            <Px x={4} y={6} w={1} h={1} />
+          </g>
+        ) : (
+          <g fill="#fff">
+            <Px x={4} y={2} w={1} h={3} />
+            <Px x={4} y={6} w={1} h={1} />
+          </g>
+        )}
+      </PixelGroup>
     </g>
   );
 }
@@ -102,7 +118,13 @@ export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number
           <span className="tag-name">
             <span className={`status-dot s-${agent.status}`} />
             {agent.name}
-            {agent.role === "lead" ? <span className="tag-role">Lead</span> : agent.skill && <span className={`tag-role tag-skill skill-${agent.skill}`}>{SKILLS[agent.skill].title}</span>}
+            {agent.role === "lead" ? (
+              <span className="tag-role">Lead</span>
+            ) : agent.role === "qa" ? (
+              <span className="tag-role tag-skill skill-qa">QA</span>
+            ) : (
+              agent.skill && <span className={`tag-role tag-skill skill-${agent.skill}`}>{SKILLS[agent.skill].title}</span>
+            )}
           </span>
           {agent.paused ? <span className="tag-activity">Paused</span> : activity && <span className="tag-activity">{activity}</span>}
         </div>

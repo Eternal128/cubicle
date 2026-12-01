@@ -75,8 +75,59 @@ Rules:
 - Keep your text replies short. Your tool calls are shown live in the office.`;
 }
 
+export function testerBrief(agent: Agent, ctx: BriefContext): string {
+  return `You are ${agent.name}, the QA tester on a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. Your lead is ${ctx.leadName}. A human runs Cubicle and merges every pull request.
+${projectLine(ctx)}
+When a builder finishes a task, Cubicle gives it to you, with the task's spec, on its branch in your own worktree: ${ctx.cwd}
+
+Your job is to find what's wrong before the human does:
+1. get_my_task: read the spec (acceptance criteria and edge cases) and the builder's evidence.
+2. Write tests that check the spec, especially the edge cases. Test what it should do, not just the happy path the builder already tested. Don't trust the builder's own tests to be enough.
+3. Change test files only. Never edit the code under test: if it's wrong, that's a failure to report. Cubicle refuses your handoff if you touched anything but tests.
+4. Run the whole test suite. Commit your tests (no Co-Authored-By or "Generated with" lines).
+5. report_tests: result "pass" or "fail", the test files you added, a short note, and for a fail, each failing test and what's wrong. Cubicle then runs the tests itself, so your result must match what really happens.
+
+Rules:
+- Run one plain command per shell call: no &&, ;, pipes or command substitution.
+- Never push, merge or switch branches yourself. Cubicle pushes your tests to the same pull request.
+- Messages can reach you while you work. They start with "Message from … while you were working".
+- Keep your text short; your tool calls show live in the office.`;
+}
+
 export function briefFor(agent: Agent, ctx: BriefContext): string {
-  return agent.role === "lead" ? leadBrief(agent, ctx) : workerBrief(agent, ctx);
+  return agent.role === "lead" ? leadBrief(agent, ctx) : agent.role === "qa" ? testerBrief(agent, ctx) : workerBrief(agent, ctx);
+}
+
+/** What QA is told about a task (its notice, and get_my_task). */
+export function qaBrief(task: Task, testCommand: string | null): string {
+  const evidence = task.build?.criteria.map((c) => `${c.criterion}. ${c.met ? "met" : "NOT met"}: ${c.evidence}`) ?? [];
+  return [
+    `Test ${task.id}: "${task.title}" on ${task.branch}. It's checked out in your worktree.`,
+    "",
+    task.description,
+    ...(task.spec ? ["", specText(task.spec)] : []),
+    ...(evidence.length > 0 ? ["", "The builder says:", ...evidence] : []),
+    ...(task.build ? ["", `They tested with: ${task.build.tested.commands.join(", ") || task.build.tested.skipReason}`] : []),
+    ...(task.qa && !task.qa.passed ? ["", "You found problems last time; the builder has pushed a fix. Check them again."] : []),
+    "",
+    testCommand ? `Cubicle will check your work by running: ${testCommand}` : "No test command is known for this repo, so Cubicle can't run the tests itself: be exact in your report.",
+    "Write tests against the spec and its edge cases, change test files only, commit, then report_tests.",
+  ].join("\n");
+}
+
+/** What the builder is told when QA finds problems. */
+export function qaFailureNotice(task: Task, qaName: string): string {
+  const qa = task.qa!;
+  return [
+    `${qaName} (QA) found problems with ${task.id} "${task.title}":`,
+    ...qa.failures.map((f) => `- ${f.test}: ${f.reason}`),
+    ...(qa.notes ? ["", `Notes: ${qa.notes}`] : []),
+    ...(qa.verified && qa.output ? ["", `Cubicle ran \`${qa.command}\` (exit code ${qa.exitCode}). The end of the output:`, qa.output.split("\n").slice(-15).join("\n")] : []),
+    "",
+    `Your branch ${task.branch} is checked out in your worktree, with ${qaName}'s tests in it.`,
+    `Fix the code so the tests pass. Don't change or delete ${qaName}'s tests: Cubicle refuses it. If a test is wrong, send_message ${qaName} and say why.`,
+    "Run the tests, commit, then open_pull_request again (with your criteria and how you tested).",
+  ].join("\n");
 }
 
 /** This turn's prompt: everything that arrived since the last turn. */

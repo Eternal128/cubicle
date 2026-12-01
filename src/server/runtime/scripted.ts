@@ -51,7 +51,8 @@ export class ScriptedRuntime implements AgentRuntime {
   constructor(private readonly options: ScriptedOptions) {}
 
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
-    return this.tracked(request, request.agent.role === "lead" ? this.leadTurn(request) : this.workerTurn(request));
+    const turn = request.agent.role === "lead" ? this.leadTurn(request) : request.agent.role === "qa" ? this.qaTurn(request) : this.workerTurn(request);
+    return this.tracked(request, turn);
   }
 
   /** Like a real agent: a message that arrives mid-turn is picked up after the current step. */
@@ -59,8 +60,8 @@ export class ScriptedRuntime implements AgentRuntime {
     const box = this.mail.get(agentId);
     if (!box) return false;
     const from = /^Message from (.+?) while you were working/.exec(text)?.[1] ?? "someone";
-    // The script only chats back mid-turn. Cubicle's notices hand over work (review
-    // feedback to fix, a merged PR): they wait for a turn of their own, so nothing is dropped.
+    // The script only chats back mid-turn. Cubicle's notices hand over work (a task to
+    // test, review feedback to fix, a merged PR): they wait for a turn of their own, so nothing is dropped.
     if (from === "Cubicle") return false;
     box.push({ id: messageId, from });
     return true;
@@ -189,7 +190,7 @@ export class ScriptedRuntime implements AgentRuntime {
     }
 
     const open = store.tasks().filter((t) => t.status !== "done");
-    if (open.length > 0 && open.every((t) => t.status === "review") && /opened/i.test(prompt)) {
+    if (open.length > 0 && open.every((t) => t.status === "review") && /opened|passed its checks/i.test(prompt)) {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
@@ -271,8 +272,9 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.addressReview(agent, task, script, signal);
       return;
     }
-    if (/CI is failing on|has merge conflicts with|had merge conflicts with/.test(prompt)) {
-      yield* this.fixPullRequest(agent, task, script, /conflict/.test(prompt) ? "conflicts" : "ci", signal);
+    if (/CI is failing on|has merge conflicts with|had merge conflicts with|\(QA\) found problems with/.test(prompt)) {
+      const kind = /conflict/.test(prompt) ? "conflicts" : /\(QA\) found problems/.test(prompt) ? "qa" : "ci";
+      yield* this.fixPullRequest(agent, task, script, kind, signal);
       return;
     }
     const question = script.question ? this.questionState(agent, script.question) : "answered";
@@ -337,16 +339,25 @@ export class ScriptedRuntime implements AgentRuntime {
   }
 
   /** CI failed or the PR conflicts: fix it locally, commit, push again. */
-  private async *fixPullRequest(agent: Agent, task: Task, script: DemoTask, kind: "ci" | "conflicts", signal: AbortSignal): AsyncGenerator<AgentEvent> {
+  private async *fixPullRequest(
+    agent: Agent,
+    task: Task,
+    script: DemoTask,
+    kind: "ci" | "conflicts" | "qa",
+    signal: AbortSignal,
+  ): AsyncGenerator<AgentEvent> {
     const tools = this.options.tools();
     const file = script.files[0] ?? "src/app.ts";
-    const message = kind === "ci" ? "Fix the failing check" : "Resolve merge conflicts";
-    yield* this.say(signal, kind === "ci" ? "CI's red. Let me reproduce it locally." : "Conflicts with main. Untangling them now.");
+    const message = kind === "ci" ? "Fix the failing check" : kind === "qa" ? "Fix the case QA found" : "Resolve merge conflicts";
+    yield* this.say(
+      signal,
+      kind === "ci" ? "CI's red. Let me reproduce it locally." : kind === "qa" ? "Good catch from QA. Fixing it, and leaving their test alone." : "Conflicts with main. Untangling them now.",
+    );
     yield* this.call(signal, "Read", { file_path: file });
     yield* this.call(signal, "Edit", { file_path: file });
     yield* this.call(signal, "Bash", { description: script.test });
     await this.pause(signal);
-    this.options.workspace.commit(task.branch!, message);
+    this.options.workspace.commit(task.branch!, message, kind === "qa" ? [file] : []);
     yield* this.call(signal, "Bash", { description: `git commit -m "${message}"` });
     yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
       tools.openPullRequest(agent.id, { title: script.commit, body: `${message}.`, ...this.handoff(task, script) }),
@@ -357,6 +368,52 @@ export class ScriptedRuntime implements AgentRuntime {
   /** The build-done handoff: how it was tested, and evidence for every acceptance criterion. */
   private handoff(task: Task, script: DemoTask) {
     return { tested: { commands: [script.test] }, criteria: criteriaFor(script, task.spec?.acceptance ?? []) };
+  }
+
+  // ---- QA ----
+
+  /** Tasks the demo's QA has already found its bug in (so the fix passes). */
+  private qaFound = new Set<string>();
+
+  /** The demo's QA tester: writes edge-case tests from the spec, runs them, and reports. */
+  private async *qaTurn({ agent, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
+    const { store, workspace } = this.options;
+    const tools = this.options.tools();
+    yield this.session(agent);
+    const task = agent.taskId ? store.task(agent.taskId) : undefined;
+    if (!task?.branch) {
+      yield* this.say(signal, "Nothing to test right now. Send me a build!");
+      yield { type: "done", costUsd: COST_PER_TURN / 3, summary: null };
+      return;
+    }
+    const script = this.scriptFor(task);
+    const builderTest = script.files.at(-1) ?? "src/app.test.ts";
+    const qaTest = builderTest.replace(/(\.test|\.spec)?(\.[jt]sx?)$/, ".edge.test$2");
+    yield* this.call(signal, "mcp__cubicle__get_my_task", {});
+    yield* this.say(signal, "Testing it against the spec, edge cases first. Not the happy path.");
+    for (const file of script.files.slice(0, -1)) yield* this.call(signal, "Read", { file_path: file });
+    yield* this.call(signal, "Write", { file_path: qaTest });
+    yield* this.call(signal, "Bash", { description: script.test });
+    await this.pause(signal);
+    workspace.commit(task.branch, `Add edge-case tests for ${task.title.toLowerCase()}`, [qaTest]);
+    yield* this.call(signal, "Bash", { description: 'git commit -m "Add edge-case tests"' });
+
+    const bug = script.qaFinds && !this.qaFound.has(task.id) ? script.qaFinds : null;
+    if (bug) {
+      this.qaFound.add(task.id);
+      // What the real run shows: Cubicle runs the tests itself after the report.
+      workspace.nextRuns.set(agent.name, { exitCode: 1, output: `✗ ${bug.test}\n  ${bug.reason}\n\nTests  1 failed | 11 passed (12)` });
+      yield* this.say(signal, `Found one: ${bug.reason}`);
+      yield* this.call(signal, "mcp__cubicle__report_tests", {}, () =>
+        tools.reportTests(agent.id, { result: "fail", testsAdded: [qaTest], notes: "Edge cases from the spec.", failures: [bug] }),
+      );
+    } else {
+      yield* this.say(signal, "Every case in the spec holds up. Passing it on.");
+      yield* this.call(signal, "mcp__cubicle__report_tests", {}, () =>
+        tools.reportTests(agent.id, { result: "pass", testsAdded: [qaTest], notes: "Covered every acceptance criterion and edge case." }),
+      );
+    }
+    yield { type: "done", costUsd: COST_PER_TURN, summary: `Tested "${task.title}".` };
   }
 
   private async *build(agent: Agent, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {

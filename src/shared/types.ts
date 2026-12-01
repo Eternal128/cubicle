@@ -3,7 +3,8 @@
 
 import type { Skill } from "./skills.js";
 
-export type Role = "lead" | "worker";
+/** lead plans; workers build; qa tests what's built against its spec. */
+export type Role = "lead" | "worker" | "qa";
 
 /** What an agent is doing right now. Drives the desk light in the office. */
 export type AgentStatus =
@@ -70,6 +71,22 @@ export interface BuildReport {
   criteria: { criterion: number; met: boolean; evidence: string }[];
 }
 
+/** What QA handed back, and what Cubicle verified itself. */
+export interface QaResult {
+  passed: boolean;
+  /** The test command Cubicle ran in QA's copy of the branch, or null if none is known. */
+  command: string | null;
+  exitCode: number | null;
+  /** The last lines of the run's output. */
+  output: string;
+  /** False when Cubicle couldn't run the tests itself, so QA's word is all there is. */
+  verified: boolean;
+  testsAdded: string[];
+  notes: string;
+  failures: { test: string; reason: string }[];
+  at: number;
+}
+
 /** A check a built task goes through. */
 export type CheckGate = "qa" | "security" | "review";
 export interface CheckStep {
@@ -103,6 +120,17 @@ export interface Task {
   build?: BuildReport;
   /** The checks after building, in order. */
   checks?: CheckStep[];
+  /** QA's last run on this task: what Cubicle itself ran, and what QA found. */
+  qa?: QaResult;
+  /**
+   * Test files QA wrote or changed, with their git object id at handoff.
+   * Builders can't change or delete them (Cubicle compares on every push).
+   */
+  qaOwned?: Record<string, string>;
+  /** The branch's last commit when QA handed back, to show builders what they changed. */
+  qaHead?: string;
+  /** The branch's last commit when QA picked it up: QA's changes are everything after it. */
+  qaStart?: string;
   createdAt: number;
   updatedAt: number;
 }

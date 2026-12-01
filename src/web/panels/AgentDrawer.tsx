@@ -65,7 +65,9 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
           <p className="muted small">
             {agent.role === "lead"
               ? "Lead · plans and assigns"
-              : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
+              : agent.role === "qa"
+                ? "QA tester · writes tests against each spec and runs the suite"
+                : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
           </p>
         </div>
         <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">
@@ -107,7 +109,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         {controlNote && <p className="small muted">{controlNote}</p>}
       </div>
 
-      {agent.role === "worker" && (
+      {agent.role !== "lead" && (
         <div className="drawer-task">
           <p className="muted small">Current task</p>
           <p className="strong">{task?.title ?? "None. Free for the next one."}</p>
