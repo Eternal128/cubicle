@@ -130,6 +130,10 @@ describe("the event log", () => {
     expect(kept).toEqual([...kept].sort((a, b) => a - b));
     expect(kept.at(-1)).toBe(399);
     expect(current.length).toBeLessThanOrEqual(40);
+    // Numbered, so a clock set back can't make the newest look oldest.
+    const numbers = rotated.map((f) => Number(/events-(\d{6})-/.exec(f)![1]));
+    expect(numbers[1]).toBe(numbers[0]! + 1);
+    expect(numbers[0]).toBeGreaterThan(1); // older ones were dropped
     rmSync(dir, { recursive: true, force: true });
   });
 });

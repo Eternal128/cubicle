@@ -14,12 +14,13 @@ export const ROTATE_BYTES = 32 * 1024 * 1024;
 export const KEEP_ROTATED = 3;
 /** Appends between size checks (one append per save, at most every 250 ms). */
 const CHECK_EVERY = 40;
+/** events-000012-2026-12-01T10-45-00-123Z.jsonl */
+const ROTATED = /^events-(\d{6})-[\dTZ-]+\.jsonl$/;
 
 export class FilePersistence implements Persistence {
   private readonly statePath: string;
   private readonly eventsPath: string;
   private appends = 0;
-  private rotations = 0;
 
   constructor(
     private readonly dir: string,
@@ -48,11 +49,11 @@ export class FilePersistence implements Persistence {
     if (this.appends++ % CHECK_EVERY === 0) this.rotateIfBig();
   }
 
-  /** The rotated logs, oldest first (their names sort by time). */
+  /** The rotated logs, oldest first: each is numbered one past the last, so the order never depends on the clock. */
   rotated(): string[] {
     if (!existsSync(this.dir)) return [];
     return readdirSync(this.dir)
-      .filter((f) => /^events-[\dTZ-]+\.jsonl$/.test(f))
+      .filter((f) => ROTATED.test(f))
       .sort()
       .map((f) => join(this.dir, f));
   }
@@ -60,9 +61,11 @@ export class FilePersistence implements Persistence {
   private rotateIfBig() {
     try {
       if (statSync(this.eventsPath).size < this.limits.rotateBytes) return;
-      // The time, then a count, so names sort in order even within one millisecond.
-      const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${String(this.rotations++).padStart(4, "0")}`;
-      renameSync(this.eventsPath, join(this.dir, `events-${stamp}.jsonl`));
+      const last = this.rotated().at(-1);
+      const next = (last ? Number(ROTATED.exec(last.slice(this.dir.length + 1))![1]) : 0) + 1;
+      // The number orders them; the time is for people reading the folder.
+      const name = `events-${String(next).padStart(6, "0")}-${new Date().toISOString().replace(/[:.]/g, "-")}.jsonl`;
+      renameSync(this.eventsPath, join(this.dir, name));
       const old = this.rotated();
       for (const file of old.slice(0, Math.max(0, old.length - this.limits.keep))) unlinkSync(file);
     } catch {
