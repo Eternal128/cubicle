@@ -9,6 +9,10 @@ You answer their questions and merge what you like.
 
 ![The Cubicle office: the lead walks over to hand out tasks while two workers type at their desks](docs/screenshots/office-demo.gif)
 
+### [▶ Try the live demo](https://cubicle-rho.vercel.app)
+
+_Runs right in your browser: tell Dr. Deadline what to build and watch the team plan it, build it, and ask you questions. No sign-up, no cost._
+
 [![CI](https://github.com/Eternal128/cubicle/actions/workflows/ci.yml/badge.svg)](https://github.com/Eternal128/cubicle/actions/workflows/ci.yml)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522.12-3c873a)
@@ -86,7 +90,9 @@ Cubicle is a local app you run inside any git repository. It starts a small team
 
 ## Try the demo
 
-The demo runs a pretend team on a pretend online store. **No API key, no Claude account, no cost.** It goes through the same engine and checks as the real thing; only the "brain" is scripted.
+**The quickest way:** open the [live demo](https://cubicle-rho.vercel.app). It's the same office and engine, running in your browser.
+
+To run it on your own machine instead: the demo runs a pretend team on a pretend online store. **No API key, no Claude account, no cost.** It goes through the same engine and checks as the real thing; only the "brain" is scripted.
 
 You need [Node.js](https://nodejs.org) 22.12 or newer and Git.
 
