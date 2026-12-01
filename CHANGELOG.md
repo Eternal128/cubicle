@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Agents don't get your shell's secrets
+- Agent processes start from your shell's environment minus anything that looks secret: tokens, keys, passwords, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`, and AWS keys when you use Bedrock) are kept.
+- Cubicle says at start which variables it held back. To give agents one, add its name to `passEnv` in `.cubicle/config.json`, or set it in Settings → Environment.
+
 ### No lost work
 - When Cubicle clears a worker's desk (the task merged, or the worker moves to another branch), anything they hadn't committed is stashed first, new files included. The chat tells you how to find it (`git stash list`). If it can't be saved, the desk is left as it is.
 
