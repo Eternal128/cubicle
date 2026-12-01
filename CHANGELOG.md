@@ -7,6 +7,9 @@
 - Nothing to install first: `npx @eternal128/cubicle "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
 - A single unknown word (`cubicle doctr`) is treated as a typo, not as a request for the team.
 
+### A clearer one-line description
+- Cubicle now describes itself by what sets it apart: an AI dev team that checks its own work before you ever see it. Updated in the README, the package, the CLI help and the page's title and preview text.
+
 ### Use the team from your own Claude Code
 - `cubicle mcp` gives your own Claude Code three tools: `team_request` hands work to the team, `team_status` shows the team's questions (with their choices), tasks and pull requests, and `team_answer` passes on your decision. Connect it once with `claude mcp add cubicle -- cubicle mcp`.
 - `/mcp__cubicle__team <request>` does the same as a slash command.
@@ -28,6 +31,9 @@
 - When an agent asks you something, it can offer two to four answers to pick from, like a question in Claude Code. Its recommendation comes first and is marked. Click one, or press its number, and the agent carries on; you can still type your own answer or dismiss it.
 - Agents are told to give choices whenever there are clear options. Cubicle refuses a single option, two options with the same label, or more than one recommendation.
 - In the demo, every question the team asks comes with choices.
+
+### Quieter office
+- No more typing clicks, footsteps or jingles for routine work. Sounds play only for what matters to you: a question for you, a message to you, a pull request ready for you, a task done, and an agent stuck.
 
 ## 1.0.0
 
