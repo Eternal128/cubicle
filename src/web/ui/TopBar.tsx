@@ -1,0 +1,76 @@
+import { useState } from "react";
+import type { TeamState } from "../../shared/types.js";
+import { api } from "../data/client.js";
+import { openQuestions, totalCost } from "../data/reducer.js";
+import type { Connection } from "../data/useTeam.js";
+import { useTheme } from "./theme.js";
+import { usd } from "./time.js";
+
+export function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M16 3 28 9.5v13L16 29 4 22.5v-13z" className="logo-cube" />
+      <path d="M4 9.5 16 16l12-6.5M16 16v13" className="logo-edge" />
+      <circle cx="16" cy="11" r="2.6" className="logo-dot" />
+    </svg>
+  );
+}
+
+export function TopBar({ state, connection }: { state: TeamState; connection: Connection }) {
+  const [theme, toggleTheme] = useTheme();
+  const [busy, setBusy] = useState(false);
+  const questions = openQuestions(state).length;
+
+  const toggleTeam = async () => {
+    setBusy(true);
+    await (state.running ? api.stop() : api.start());
+    setBusy(false);
+  };
+
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <Logo />
+        <span className="wordmark">Cubicle</span>
+        <span className="repo" title="Repository">
+          {state.repoName}
+        </span>
+        {state.demo && (
+          <span className="badge-demo" title="A simulated team on a made-up repo. No API calls, no cost.">
+            Demo
+          </span>
+        )}
+      </div>
+
+      <div className="topbar-right">
+        <span className={`conn conn-${connection}`} title={connection === "live" ? "Live" : connection === "offline" ? "Disconnected" : "Connecting…"}>
+          <span className="conn-dot" />
+          {connection === "live" ? "Live" : connection === "offline" ? "Offline" : "Connecting"}
+        </span>
+        {questions > 0 && (
+          <a className="needs-you" href="#actions-title">
+            {questions} {questions === 1 ? "question" : "questions"} for you
+          </a>
+        )}
+        <span className="spend" title="Total model spend this session">
+          {usd(totalCost(state))}
+        </span>
+        <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
+          {state.running ? "Stop team" : "Start team"}
+        </button>
+        <button className="icon-btn" onClick={toggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} title="Theme (t)">
+          {theme === "dark" ? (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z" />
+            </svg>
+          )}
+        </button>
+      </div>
+    </header>
+  );
+}

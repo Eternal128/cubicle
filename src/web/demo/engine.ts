@@ -1,0 +1,72 @@
+// The hosted demo: Cubicle's real engine (store, task state machine, tool
+// host, orchestrator) running inside the visitor's browser, with the scripted
+// team and an in-memory repo. No server, no API key, nothing leaves the page.
+// This is the ports-and-adapters design paying off (docs/decisions/003).
+import { Orchestrator } from "../../server/core/orchestrator.js";
+import { Store } from "../../server/core/store.js";
+import { initialState } from "../../server/core/team.js";
+import { ToolError, ToolHost } from "../../server/core/tool-host.js";
+import { TransitionError } from "../../server/core/tasks.js";
+import { ScriptedRuntime } from "../../server/runtime/scripted.js";
+import { MemoryWorkspace } from "../../server/workspace/memory.js";
+import type { ServerEvent } from "../../shared/types.js";
+
+const STEP_MS = 900;
+const AUTO_MERGE_MS = 20_000;
+const PR_SYNC_MS = 2_000;
+
+const workspace = new MemoryWorkspace(undefined, undefined, { autoMergeMs: AUTO_MERGE_MS });
+const store = Store.load(initialState(workspace.repoName, 2, true), null);
+let tools: ToolHost | null = null;
+const runtime = new ScriptedRuntime({ store, tools: () => tools!, workspace, stepMs: STEP_MS });
+const orchestrator = new Orchestrator(store, runtime, workspace, {
+  turnBudgetUsd: 1,
+  agentBudgetUsd: 5,
+  mcpUrl: () => "",
+  mcpToken: () => "",
+});
+const host = new ToolHost(store, workspace, (agentId, from, text) => orchestrator.notify(agentId, from, text));
+tools = host;
+
+setInterval(() => {
+  if (store.tasksWithStatus("review").length > 0) void host.syncPullRequests();
+}, PR_SYNC_MS);
+
+/** Sends a snapshot, then every change. Returns an unsubscribe function. */
+export function subscribe(listener: (event: ServerEvent) => void): () => void {
+  listener({ type: "snapshot", state: store.snapshot() });
+  return store.subscribe(listener);
+}
+
+async function attempt(fn: () => unknown): Promise<string | null> {
+  try {
+    await fn();
+    return null;
+  } catch (error) {
+    if (error instanceof ToolError || error instanceof TransitionError || error instanceof Error) return error.message;
+    return "Something went wrong";
+  }
+}
+
+const ensureRunning = () => {
+  if (!store.running) orchestrator.start();
+};
+
+/** The same actions as the server's REST API. */
+export const actions = {
+  start: () => attempt(() => orchestrator.start()),
+  stop: () => attempt(() => orchestrator.stop()),
+  send: (text: string, to?: string) =>
+    attempt(() => {
+      ensureRunning();
+      host.humanMessage(text, to);
+    }),
+  answer: (id: string, answer: string) => attempt(() => host.answer(id, answer)),
+  nudge: (agentId: string) =>
+    attempt(() => {
+      ensureRunning();
+      host.nudge(agentId);
+    }),
+  markDone: (taskId: string) => attempt(() => host.markDone(taskId)),
+  syncPullRequests: () => attempt(() => host.syncPullRequests()),
+};

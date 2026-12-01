@@ -34,9 +34,10 @@ The full picture is in `docs/plan.md` §3–4. The boundaries:
 | --- | --- | --- |
 | `src/shared/` | Nothing outside `shared/` (zod is allowed) | Node built-ins, DOM, React, server or web code |
 | `src/web/` | `shared/`, React | Anything in `server/` |
-| `src/server/core/` | `shared/`, the `runtime/types.ts` and `workspace/types.ts` ports | `child_process`, `node:http`, the MCP SDK, any adapter |
+| `src/server/core/` | `shared/`, the `runtime/types.ts` and `workspace/types.ts` ports | Any Node built-in, the MCP SDK, any adapter (the core also runs in the browser) |
 | `src/server/runtime/*`, `workspace/*`, `mcp/`, `http/` | `core/`, `shared/`, their own port | Each other |
 | `src/server/app.ts` | Everything | (It is the only place that wires adapters.) |
+| `src/web/demo/` | `server/core/`, the scripted runtime and in-memory workspace | Anything that uses Node built-ins (this code runs in the browser for the hosted demo) |
 
 - **State changes only go through `core/store.ts`.** Never mutate an `Agent` or `Task` anywhere else.
 - **Task status changes only go through `core/tasks.ts`.** It's the state machine; don't bypass it.
@@ -94,5 +95,7 @@ These are product rules. Code that breaks them is a bug.
 | `npm run dev` | Server in demo mode on :4747 and the UI with hot reload on :5173 |
 | `npm run build` | Builds the UI into `dist/web` and the server into `dist/server` |
 | `npm run demo` | Runs the built app with the scripted team |
+| `npm run build:demo` | Builds the hosted demo (static, team in the browser) into `dist/demo`; Vercel deploys this |
+| `npx tsx src/server/cli.ts doctor` | Checks the machine and repo are ready for real agents |
 | `npm run typecheck` | Type-checks server and web |
 | `npm test` | Unit, integration and system tests |

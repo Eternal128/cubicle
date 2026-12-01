@@ -38,7 +38,7 @@ export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
 };
 
 export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
-  const server = new McpServer({ name: "cubicle", version: "0.1.0" });
+  const server = new McpServer({ name: "cubicle", version: "1.0.0" });
   const id = agent.id;
   const has = (tool: string) => ROLE_TOOLS[agent.role].includes(tool);
 

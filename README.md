@@ -1,0 +1,402 @@
+<div align="center">
+
+# Cubicle
+
+**Run a small team of AI coding agents on your repo, and watch them work in a pixel-art office.**
+
+A lead plans the work. Workers each get a desk, their own copy of the code and their own branch, and open pull requests.
+You answer their questions and merge what you like.
+
+![The Cubicle office: the lead walks over to hand out tasks while two workers type at their desks](docs/screenshots/office-demo.gif)
+
+[![CI](https://github.com/Eternal128/cubicle/actions/workflows/ci.yml/badge.svg)](https://github.com/Eternal128/cubicle/actions/workflows/ci.yml)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
+![Node](https://img.shields.io/badge/node-%E2%89%A522.12-3c873a)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
+Built from scratch by [James William Hanzell](https://github.com/Eternal128)
+
+</div>
+
+---
+
+## Contents
+
+1. [What is Cubicle?](#what-is-cubicle)
+2. [See it](#see-it)
+3. [Try the demo](#try-the-demo)
+4. [How it works](#how-it-works)
+5. [Why it's built this way](#why-its-built-this-way)
+6. [Architecture](#architecture)
+7. [Use it on your own repo](#use-it-on-your-own-repo)
+8. [Safety](#safety)
+9. [Tests](#tests)
+10. [What's next](#whats-next)
+11. [About me](#about-me)
+
+---
+
+## What is Cubicle?
+
+### The very simple version
+
+Imagine you're the boss of a tiny office.
+
+- **James** is your team lead. You tell him what you want: _"Add a dark mode to my website."_
+- James thinks it over, writes each job on a sticky note on the whiteboard, and walks over to hand one to each worker.
+- **Ada** and **Linus** are the workers. Each sits at their own desk with their own copy of the project, so they never bump into each other's work.
+- When a worker finishes, they put their work on the **review table** and walk to James's office to tell him.
+- If someone is stuck, they **raise their hand** (a little "?" pops up over their head) and wait for you to answer.
+- **You** look at the finished work and decide whether to keep it. Nobody else can.
+
+That's Cubicle. The workers are AI coding agents ([Claude Code](https://claude.com/claude-code)), the sticky notes are tasks, the copies of the project are git branches, and the finished work is pull requests on GitHub.
+
+### The slightly longer version
+
+Cubicle is a local app you run inside any git repository. It starts a small team of Claude Code agents and opens an office in your browser where you can watch them, live:
+
+| You see | What's really happening |
+| --- | --- |
+| James walks to the whiteboard | The lead agent created a task through Cubicle's tools |
+| James walks to Ada's desk | The task was assigned. Cubicle made Ada a git worktree on `feat/<task-name>` |
+| Ada types, her monitor lights up, her tag says "Editing src/theme.ts" | Claude Code is running in Ada's worktree, streaming what it does |
+| Ada carries a paper to the review table | Cubicle pushed her branch and opened a pull request |
+| A purple "?" over Linus | Linus asked you something. It's waiting in **Needs you** |
+| Workers relax on the sofa | They're free, and cost nothing while they wait |
+
+---
+
+## See it
+
+**Light mode is the default.** Press <kbd>t</kbd>, or click the moon, for the night office.
+
+| Day | Night |
+| --- | --- |
+| ![The office by day, with the lead walking between desks](docs/screenshots/office-light.png) | ![The office at night, with starry windows and glowing monitors](docs/screenshots/office-dark.png) |
+
+**When an agent needs you,** it stops and asks. The question shows up at the top, and their name tag turns purple.
+
+![Linus asks whether shipping estimates should count business days or calendar days](docs/screenshots/needs-you.png)
+
+**Click any desk** to see everything that agent did: what they said, every tool they used, and what each turn cost.
+
+![The activity drawer for Linus, listing each step he took](docs/screenshots/agent-drawer.png)
+
+---
+
+## Try the demo
+
+The demo runs a pretend team on a pretend online store. **No API key, no Claude account, no cost.** It goes through the same engine and checks as the real thing; only the "brain" is scripted.
+
+You need [Node.js](https://nodejs.org) 22.12 or newer and Git.
+
+```bash
+git clone https://github.com/Eternal128/cubicle.git
+cd cubicle
+npm install        # also builds the app
+npm run demo
+```
+
+Your browser opens the office. Click the suggested request in the chat, then watch James plan the work, Ada and Linus build it, and Linus stop to ask you a question.
+
+---
+
+## How it works
+
+### One request, start to finish
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant UI as Office (browser)
+    participant S as Cubicle server
+    participant L as James (lead agent)
+    participant W as Ada (worker agent)
+    participant G as git + GitHub
+
+    You->>UI: "Add a dark mode toggle"
+    UI->>S: POST /api/messages
+    S->>L: start a turn with the message
+    L->>S: create_task, assign_task (MCP tools)
+    S->>G: git worktree add .cubicle/desks/ada -b feat/add-a-dark-mode-toggle
+    S->>W: start a turn: "you have a task"
+    W->>W: read, edit, test, commit (in its own worktree)
+    W->>S: open_pull_request (MCP tool)
+    S->>G: check commits, git push, gh pr create
+    S->>L: "Ada opened PR #12"
+    S-->>UI: every step, live (Server-Sent Events)
+    You->>G: review and merge
+    S->>G: notices the merge → task Done, desk cleaned up
+```
+
+### The agent loop, in plain words
+
+Every agent has an **inbox**. It sleeps until something arrives: your message, a new task, or the answer to a question. Then Cubicle runs one **turn**:
+
+1. Put everything in the inbox into a prompt.
+2. Run Claude Code headless (`claude -p --output-format stream-json`), **resuming that agent's own session** so it remembers earlier turns.
+3. Stream every event to the office: thinking, "Editing src/theme.ts", "Running npm test", and the cost.
+4. The agent changes the world **only through Cubicle's tools** (plus its file tools, inside its own folder).
+5. When the turn ends, the agent goes idle until the next message.
+
+### The agents' tools
+
+Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint per agent. Each role only sees its own tools.
+
+| Tool | James (lead) | Workers | What it does |
+| --- | :-: | :-: | --- |
+| `list_tasks` | ✓ | ✓ | The board: every task, who has it, its PR |
+| `create_task` | ✓ | | Write up a task with a "done when" description |
+| `assign_task` | ✓ | | Give a task to a free worker. Cubicle makes their branch and wakes them. |
+| `get_my_task` | | ✓ | Read your task and branch |
+| `update_task` | | ✓ | Say you've started, with a one-line note |
+| `open_pull_request` | | ✓ | Cubicle checks your commits, pushes and opens the PR |
+| `send_message` | ✓ | ✓ | Talk to a teammate, or to you |
+| `ask_human` | ✓ | ✓ | Ask you a question and wait |
+
+Every input is checked with [zod](https://zod.dev). When something isn't allowed, the tool answers with a sentence the model can act on, like _"Ada is busy with task_3. Pick a free worker, or wait."_ The agent reads it and corrects itself.
+
+---
+
+## Why it's built this way
+
+Every big choice came from asking _"what could go wrong?"_ Each one has a short write-up in [`docs/decisions/`](docs/decisions/).
+
+| Problem | What could go wrong | What Cubicle does |
+| --- | --- | --- |
+| **Agents trip over each other** | Two agents edit the same files and wreck each other's work, or yours | Each worker gets its own **git worktree** on its own branch. Your checkout is never touched. ([ADR 001](docs/decisions/001-git-worktrees.md)) |
+| **Guessing what the AI meant** | Parsing chat text for "I'm done" breaks the moment the model words it differently | Agents act through **typed, validated MCP tools**. ([ADR 002](docs/decisions/002-agents-act-through-mcp.md)) |
+| **A demo that costs money** | Nobody tries a tool that needs an API key and a credit card | The core talks to two small interfaces, so a **scripted team** can stand in for Claude Code and an **in-memory repo** for git. Same engine, zero cost. ([ADR 003](docs/decisions/003-ports-and-adapters.md)) |
+| **Reinventing a coding agent** | Building file tools, a shell and permissions from scratch is a whole project | Cubicle **drives Claude Code headless** and resumes each agent's session. ([ADR 004](docs/decisions/004-headless-claude-code.md)) |
+| **Agents burning money while idle** | Polling loops ("anything for me?") cost tokens all day | Turns are **event-driven**: an idle agent costs nothing. ([ADR 005](docs/decisions/005-event-driven-turns.md)) |
+| **A laggy office** | The UI falls out of sync with the team | One store, **one typed event per change**, streamed over Server-Sent Events. ([ADR 006](docs/decisions/006-server-sent-events.md)) |
+| **Unreviewed code shipping** | An agent merges its own work | **There is no merge tool.** Pushing is only possible through `open_pull_request`. You merge. ([ADR 007](docs/decisions/007-never-merge.md)) |
+| **A heavy, untestable UI** | A game engine for an office view is overkill and hard to test | **Pixel art drawn as SVG**, with pure, unit-tested layout, walking routes and sprites. ([ADR 008](docs/decisions/008-svg-office.md)) |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI["Office UI<br/>React + pixel-art SVG"]
+    end
+
+    subgraph Server["Cubicle server (Node)"]
+        HTTP["http/<br/>REST + SSE"]
+        MCP["mcp/<br/>tools per role"]
+        CORE["core/<br/>store · task state machine<br/>tool host · orchestrator"]
+        RT["runtime/<br/>AgentRuntime port"]
+        WS["workspace/<br/>Workspace port"]
+    end
+
+    subgraph Adapters
+        CC["Claude Code CLI"]
+        SCR["Scripted team<br/>(demo, tests)"]
+        GIT["git worktrees + gh"]
+        MEM["In-memory repo<br/>(demo, tests)"]
+    end
+
+    UI <-->|REST + SSE| HTTP
+    HTTP --> CORE
+    MCP --> CORE
+    CORE --> RT
+    CORE --> WS
+    RT --> CC
+    RT --> SCR
+    WS --> GIT
+    WS --> MEM
+    CC -.->|calls tools| MCP
+```
+
+**Ports and adapters.** The core never touches Claude Code, git or HTTP directly. It uses two small interfaces, and `app.ts` is the only file that picks the real or demo version of each.
+
+**A task state machine.** A task can only move `backlog → assigned → in progress → review → done` (plus rework paths). Every change goes through one function, so a task can't skip review or quietly reopen.
+
+**One store.** All state lives in `core/store.ts`. Every change becomes a typed event, sent to the browser and appended to `.cubicle/events.jsonl`. That log will power session replay.
+
+### The office
+
+The office is pure fun, but it's built carefully:
+
+- **`layout.ts`** places rooms and desks for any team size, from 1 to 8 workers.
+- **`paths.ts`** defines the aisles and the corridor, and routes every walk along them. A test checks that **no walk between any two places ever crosses a wall**, for every team size.
+- **`choreography.ts`** decides who walks where from each state change: the lead to the whiteboard for a new task, a worker to the review table with a PR, free workers to the sofa.
+- **`pixel/`** holds the 12×17 characters (front, back and side, with walk and typing frames) and the furniture. Each sprite is drawn from a text grid, one character per pixel, and colours come from CSS variables, which is how the office turns to night in dark mode.
+
+### Folders
+
+```
+cubicle/
+├── src/
+│   ├── shared/          Types and zod schemas used by both server and UI
+│   ├── server/
+│   │   ├── core/        Store, task state machine, tool host, orchestrator, prompts
+│   │   ├── mcp/         The MCP server: tools per role
+│   │   ├── runtime/     Claude Code runner, stream parser, scripted demo team
+│   │   ├── workspace/   git worktrees + gh, in-memory repo, attribution checks
+│   │   ├── http/        REST, live events, localhost-only security checks
+│   │   ├── app.ts       Wires it all together
+│   │   └── cli.ts       The `cubicle` command
+│   └── web/
+│       ├── office/      The pixel-art office, people, walking, sprites
+│       ├── board/       Task board
+│       ├── panels/      Chat, Needs you, agent activity drawer
+│       └── data/        Live state over Server-Sent Events
+├── test/                unit · integration · system · e2e (Playwright)
+└── docs/
+    ├── plan.md          The plan: goals, design, phases
+    └── decisions/       Why each big choice was made
+```
+
+---
+
+## Use it on your own repo
+
+You need:
+
+| Tool | Why |
+| --- | --- |
+| Node.js 22.12+ | Runs Cubicle |
+| Git | Worktrees and branches |
+| [Claude Code](https://claude.com/claude-code), signed in | The agents' brains |
+| [GitHub CLI](https://cli.github.com) (`gh`), signed in | Opening pull requests. If your repo has no GitHub remote, finished work waits on a local branch for you to review instead. |
+
+**1. Install the `cubicle` command.** Either from a release (no build step; replace `1.0.0` with the [latest release](https://github.com/Eternal128/cubicle/releases)):
+
+```bash
+npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/eternal128-cubicle-1.0.0.tgz
+```
+
+or from a clone:
+
+```bash
+git clone https://github.com/Eternal128/cubicle.git
+cd cubicle
+npm install
+npm install -g .
+```
+
+**2. Check your setup.** In your project:
+
+```bash
+cubicle doctor
+```
+
+It checks Node, Git, the repo, Claude Code, your GitHub remote and `gh`, and says exactly how to fix anything missing.
+
+**3. Start the office** in your project folder:
+
+```bash
+cubicle
+```
+
+Then tell James what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
+
+**Settings** (optional) go in `.cubicle/config.json` inside your repo:
+
+```json
+{
+  "workers": 2,
+  "model": "sonnet",
+  "turnBudgetUsd": 1,
+  "agentBudgetUsd": 5,
+  "workerAllowedTools": ["Bash(make test:*)"]
+}
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `workers` | 2 | How many workers, 1 to 8 |
+| `model` | Claude Code's default | Which Claude model the agents use |
+| `turnBudgetUsd` | 1 | Spending cap for a single turn. Claude Code checks it between model calls, so a turn can go over by up to one call. |
+| `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. |
+| `workerAllowedTools` | none | Extra commands workers may run, like your project's test command |
+| `baseBranch` | your current branch | Where new branches start from |
+
+Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`. Stop it any time with <kbd>Ctrl</kbd>+<kbd>C</kbd>: the next time you start it and click **Start team**, workers pick their tasks back up where they left off.
+
+### Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| Cubicle won't start | Run `cubicle doctor` and fix the ✗ items. |
+| Port 4747 is busy | Cubicle tries the next free port on its own, or pass `--port`. |
+| A desk shows "Stuck" | Click the desk to see what failed, then **Nudge** the agent. |
+| A PR shows "Open PR" instead of a number | `gh` isn't signed in, so Cubicle pushed the branch and linked GitHub's "open a pull request" page. Run `gh auth login` to have PRs opened for you. |
+| A task stays "In review" after you merge | Cubicle checks GitHub every minute. Click **Check PRs** on the task board to check right away. |
+| An agent asks you to raise its budget | Raise `agentBudgetUsd` in `.cubicle/config.json` and restart Cubicle. |
+| Something else went wrong | Look in `.cubicle/cubicle.log`, and please open an issue. |
+
+---
+
+## Safety
+
+| Risk | Guard |
+| --- | --- |
+| An agent edits your own checkout | Workers only work in `.cubicle/desks/<name>`. The lead can read the repo but can't edit it. |
+| An agent runs something dangerous | Each role has a **tool allow-list**. `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied, and chained shell commands need approval, so they're refused. |
+| Another program acting as an agent | Each agent's tool endpoint needs a secret that's new every run, handed to Claude Code in a private file, never on the command line. |
+| Runaway cost | A spending cap per turn and per agent. At the cap the agent stops and raises a question. |
+| Bad branches or AI-attributed commits | `open_pull_request` refuses any branch that isn't `feat/<name>`, and any commit with an AI co-author line. |
+| Merging unreviewed code | There is no merge tool. You merge. |
+| A web page poking at Cubicle | The server only listens on `127.0.0.1` and rejects requests from other hosts or origins, which blocks DNS rebinding and cross-site requests. |
+
+---
+
+## Tests
+
+```bash
+npm test          # 124 unit, integration and system tests (about 5 seconds)
+npm run e2e       # browser tests with Playwright (after npm run build)
+npm run typecheck # server and UI
+```
+
+| Layer | What it proves |
+| --- | --- |
+| **Unit** | Task state machine, branch names, attribution detection, stream-json parsing, prompts, office layout, walking routes, sprites, UI state |
+| **Integration** | The tools work through a **real MCP client**; git worktrees work against a **real temporary repo**; the HTTP API rejects other hosts and origins |
+| **System** | A whole scripted team goes from one message to every task merged, deterministically |
+| **End to end** | In a real browser: send a request, answer the agent's question, see every PR merged, open an agent's activity, switch themes |
+| **Live** | Real Claude Code agents on a real GitHub repo (see below) |
+
+CI runs type checks, tests and the build on Node 22 and 24, and the browser tests on every pull request. Tagging a version builds, tests and smoke-tests the package before publishing a release.
+
+### Tested live
+
+Every one of these ran with real Claude Code agents against a real, private GitHub repository:
+
+| Scenario | What happened |
+| --- | --- |
+| Two workers at once | The lead split one request into two tasks and handed them out together. Both workers built in parallel, each in their own worktree. |
+| Real pull requests | Each worker committed, and Cubicle pushed the branch and opened the PR on GitHub. The PRs had clean `feat/` branches, a description and test notes, and no AI attribution lines. |
+| Asking the human | A worker used `ask_human` before writing, waited, and used the exact answer in its work. |
+| Restart mid-task | Cubicle was killed while a worker was writing a file. After a restart, the worker resumed its own session and finished the PR. No agent processes were left behind. |
+| Merge detection | After a PR was merged on GitHub, the task moved to Done, the worker's worktree was cleaned up, and the lead reported back. |
+| Spending caps | An agent over its total budget stopped and asked to have the budget raised. |
+| Safety rules | Chained shell commands and `find -exec` were refused, and the agents carried on with allowed tools instead. |
+
+---
+
+## What's next
+
+- [ ] **Session replay**: scrub a timeline and watch a finished session play back in the office, from `events.jsonl`.
+- [ ] **Hosted demo**: the scripted team running entirely in the browser, with a link right here.
+- [ ] **Docker sandboxes**: an optional runtime that runs each agent in its own container.
+- [ ] **Reviewer agent**: an optional third role that reviews each PR before it reaches you.
+- [ ] **More brains**: a Codex adapter, using the same runtime interface.
+
+---
+
+## About me
+
+I'm **James William Hanzell**. I built Cubicle to explore how a team of AI agents can work like a real team, with a lead, clear tasks, their own branches and a human who has the final say, and to make that easy to see and fun to watch. (Yes, the lead is named after me.)
+
+- GitHub: [@Eternal128](https://github.com/Eternal128)
+
+Questions, ideas or bugs: please open an issue.
+
+## License
+
+[MIT](LICENSE) © 2026 James William Hanzell

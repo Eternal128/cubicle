@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { GitWorkspace } from "../../src/server/workspace/git.js";
+import { GitWorkspace, githubRepoPath } from "../../src/server/workspace/git.js";
 
 let repo: string;
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -69,5 +69,38 @@ describe("GitWorkspace", () => {
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await GitWorkspace.open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();
+  });
+});
+
+describe("githubRepoPath", () => {
+  it.each([
+    ["https://github.com/Eternal128/cubicle.git", "Eternal128/cubicle"],
+    ["https://github.com/Eternal128/cubicle", "Eternal128/cubicle"],
+    ["git@github.com:Eternal128/cubicle.git", "Eternal128/cubicle"],
+    ["ssh://git@github.com/Eternal128/my.repo.git", "Eternal128/my.repo"],
+  ])("%s → %s", (url, slug) => expect(githubRepoPath(url)).toBe(slug));
+
+  it("returns null for other hosts", () => {
+    expect(githubRepoPath("https://gitlab.com/a/b.git")).toBeNull();
+  });
+});
+
+describe("FilePersistence", () => {
+  it("saves state and appends events, and the store restores agents' sessions from it", async () => {
+    const { FilePersistence } = await import("../../src/server/persistence.js");
+    const { Store } = await import("../../src/server/core/store.js");
+    const { initialState } = await import("../../src/server/core/team.js");
+    const dir = mkdtempSync(join(tmpdir(), "cubicle-state-"));
+    const first = Store.load(initialState("acme", 2, false), new FilePersistence(dir));
+    first.updateAgent("ada", { sessionId: "sess-1", costUsd: 0.5 });
+    first.addTask("Add tests", "Cover the cart.");
+    first.saveNow();
+
+    const second = Store.load(initialState("acme", 2, false), new FilePersistence(dir));
+    expect(second.agent("ada")).toMatchObject({ sessionId: "sess-1", costUsd: 0.5, status: "off" });
+    expect(second.tasks().map((t) => t.title)).toEqual(["Add tests"]);
+    expect(second.running).toBe(false);
+    expect(readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").length).toBeGreaterThanOrEqual(2);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
