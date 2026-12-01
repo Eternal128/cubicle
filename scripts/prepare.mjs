@@ -1,11 +1,9 @@
-// Runs on `npm install` in this repo, and when someone installs Cubicle
-// straight from GitHub (`npm install -g github:Eternal128/cubicle`), which
-// has no prebuilt dist/. Turns on the repo's git hooks if this is a clone,
-// then builds the server and the UI.
+// Runs on `npm install` in a clone of this repo: turns on the repo's git
+// hooks, then builds the server and the UI so `npm install -g .` (or
+// `npm link`) gives you a working `cubicle` command. Release tarballs
+// already contain dist/, so installing one never runs this.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-
-const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
 if (existsSync(".git") && existsSync(".githooks")) {
   try {
@@ -15,4 +13,7 @@ if (existsSync(".git") && existsSync(".githooks")) {
   }
 }
 
-execFileSync(npm, ["run", "build"], { stdio: "inherit", shell: process.platform === "win32" });
+execFileSync(process.platform === "win32" ? "npm.cmd" : "npm", ["run", "build"], {
+  stdio: "inherit",
+  shell: process.platform === "win32",
+});
