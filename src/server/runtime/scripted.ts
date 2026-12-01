@@ -58,7 +58,11 @@ export class ScriptedRuntime implements AgentRuntime {
   deliver(agentId: string, messageId: string, text: string): boolean {
     const box = this.mail.get(agentId);
     if (!box) return false;
-    box.push({ id: messageId, from: /^Message from (.+?) while you were working/.exec(text)?.[1] ?? "someone" });
+    const from = /^Message from (.+?) while you were working/.exec(text)?.[1] ?? "someone";
+    // The script only chats back mid-turn. Cubicle's notices hand over work (review
+    // feedback to fix, a merged PR): they wait for a turn of their own, so nothing is dropped.
+    if (from === "Cubicle") return false;
+    box.push({ id: messageId, from });
     return true;
   }
 
