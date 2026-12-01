@@ -209,7 +209,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   const resumed = orchestrator.reattach();
 
   const sync = setInterval(() => {
-    if (store.tasksWithStatus("review", "checks").some((t) => t.prUrl)) void tools?.syncPullRequests();
+    // Checks also settle without a PR link (no GitHub remote), so they count too.
+    if (store.tasksWithStatus("checks").length > 0 || store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
   }, syncMs);
   sync.unref();
 

@@ -78,6 +78,12 @@ export class MemoryWorkspace implements Workspace {
   readonly commitFiles = new Map<string, string[][]>();
   /** Test and demo helper: the next run in a desk exits with this code and output. */
   readonly nextRuns = new Map<string, { exitCode: number; output: string }>();
+  /** Test helper: files left uncommitted in a worker's desk. */
+  readonly dirty = new Map<string, string[]>();
+
+  async uncommitted(workerName: string): Promise<string[]> {
+    return [...(this.dirty.get(workerName) ?? [])];
+  }
 
   async branchHead(branch: string): Promise<string> {
     return `${branch}@${this.commits.get(branch)?.length ?? 0}`;

@@ -16,6 +16,7 @@ import {
   isTestPath,
   checkRoute,
   missingRules,
+  ownedAfter,
   prSection,
   removedTests,
   riskSignals,
@@ -258,6 +259,11 @@ export class ToolHost {
     if (input.result === "fail" && (input.failures ?? []).length === 0) {
       throw new ToolError("A failing result needs failures: which test, and what's wrong, so the builder can fix it.");
     }
+    // Cubicle checks and runs what's committed; anything else would be tested, then thrown away.
+    const dirty = await this.workspace.uncommitted(agent.name);
+    if (dirty.length > 0) {
+      throw new ToolError(`Commit your tests first. These aren't committed:\n${dirty.slice(0, 10).map((f) => `- ${f}`).join("\n")}`);
+    }
     const branch = task.branch;
     const head = await this.workspace.branchHead(branch);
     const qaChanges = task.qaStart ? await this.workspace.changedBetween(task.qaStart, head) : [];
@@ -279,6 +285,11 @@ export class ToolHost {
     const command = this.testCommand();
     const run = command ? await this.workspace.runInDesk(agent.name, command, 10 * 60_000) : null;
     const passed = input.result === "pass" && (run ? run.exitCode === 0 : true);
+    // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
+    const still = this.store.task(task.id);
+    if (!still || still.status !== "checks" || this.store.agent(agent.id)?.taskId !== task.id) {
+      return `${task.id} moved on while the tests ran (it's ${label(still?.status ?? "done")}), so there's nothing to record. You're free.`;
+    }
 
     if (qaChanges.length > 0) {
       try {
@@ -289,7 +300,7 @@ export class ToolHost {
     }
     const written = qaChanges.filter((c) => !c.status.startsWith("D")).map((c) => c.path);
     const ids = await this.workspace.fileIds(head, written);
-    const owned = { ...task.qaOwned, ...Object.fromEntries(Object.entries(ids).filter((e): e is [string, string] => e[1] !== null)) };
+    const owned = ownedAfter(task.qaOwned, qaChanges, ids); // deleted or renamed-away tests aren't QA's any more
     const result: QaResult = {
       passed,
       command,
@@ -327,6 +338,21 @@ export class ToolHost {
       notice: () => qaFailureNotice(task, qaName),
       leadNote: (worker) => `${qaName} found problems with "${task.title}"; ${worker} is fixing them.`,
     });
+  }
+
+  /**
+   * After Cubicle merges the base branch in, QA's test files may have new ids
+   * from the base's changes. Ownership follows them, but only for files the
+   * builder hadn't touched before the merge.
+   */
+  private async followBaseMerge(taskId: string, before: Record<string, string | null>): Promise<void> {
+    const task = this.store.task(taskId);
+    if (!task?.branch || !task.qaOwned) return;
+    const after = await this.workspace.fileIds(await this.workspace.branchHead(task.branch), Object.keys(task.qaOwned));
+    const owned = Object.fromEntries(
+      Object.entries(task.qaOwned).map(([path, id]) => [path, before[path] === id && after[path] ? after[path]! : id]),
+    );
+    this.store.updateTask(taskId, { qaOwned: owned });
   }
 
   /** Frees the QA tester from a task (its desk goes; the branch stays). */
@@ -626,8 +652,33 @@ export class ToolHost {
   /** The human marks a task done (after merging, or for local review). */
   async markDone(taskId: string): Promise<void> {
     const task = this.task(taskId);
-    this.moveTask(task, "done", { note: "Done" });
+    await this.abandonChecks(task, "Marked done before this check finished");
+    this.moveTask(task, "done", { note: "Done", ...(task.checks ? { checks: this.store.task(task.id)!.checks } : {}) });
     await this.releaseDesk(task);
+    await this.dispatchWaitingQa();
+  }
+
+  /** A task leaves its checks early (merged, closed, marked done): QA is freed, and unfinished checks are skipped. */
+  private async abandonChecks(task: Task, note: string): Promise<void> {
+    await this.releaseChecker(task);
+    if (!task.checks?.some((c) => c.status === "pending" || c.status === "running")) return;
+    const checks = task.checks.map((c) => (c.status === "pending" || c.status === "running" ? { ...c, status: "skipped" as const, note } : c));
+    this.store.updateTask(task.id, { checks });
+  }
+
+  /**
+   * Settles tasks waiting in their checks: a failure goes back to a builder who's
+   * now free, a pending check reaches a free QA, and a check whose role nobody
+   * is hired for any more is skipped. Runs on every sync, PR or not.
+   */
+  async reconcileChecks(): Promise<void> {
+    for (const task of this.store.tasksWithStatus("checks")) {
+      if (!this.store.qa() && task.checks?.some((c) => c.gate === "qa" && c.status === "pending")) {
+        const checks = task.checks.map((c) => (c.gate === "qa" && c.status === "pending" ? { ...c, status: "skipped" as const, note: "Nobody is hired for QA any more" } : c));
+        this.store.updateTask(task.id, { checks });
+        await this.advanceChecks(task.id);
+      } else await this.retryChecks(task);
+    }
   }
 
   /** When GitHub asked us to slow down, the time it's OK to ask again (0 = now). */
@@ -637,6 +688,7 @@ export class ToolHost {
 
   /** Moves review tasks forward when their PR was merged or closed on GitHub. */
   async syncPullRequests(): Promise<void> {
+    await this.reconcileChecks(); // local work: no GitHub needed
     if (this.workspace.githubPausedUntil() > Date.now()) return; // rate-limited: wait it out
     for (const task of this.store.tasksWithStatus("review", "checks")) {
       if (!task.prUrl) continue;
@@ -656,10 +708,12 @@ export class ToolHost {
         const more = unblocked.length > 0 ? ` That unblocks ${unblocked.map((t) => `${t.id} "${t.title}"`).join(", ")}: assign it to a free worker.` : "";
         this.notify(lead.id, "Cubicle", `The PR for ${task.id} "${task.title}" was merged.${more}`);
       } else if (state === "closed") {
+        await this.abandonChecks(task, "The PR was closed before this check finished");
         this.moveTask(task, "assigned", { note: "PR closed without merging" });
+        await this.dispatchWaitingQa();
         if (task.assigneeId) this.notify(this.store.lead().id, "Cubicle", `The PR for ${task.id} was closed without merging.`);
       } else if (state === "open" && task.status === "checks") {
-        await this.retryChecks(task); // QA holds the branch: GitHub feedback waits until it reaches you
+        // QA holds the branch (reconcileChecks moved it along): GitHub feedback waits until it reaches you.
       } else if (state === "open") {
         await this.checkHealth(task);
         const now = this.store.task(task.id);
@@ -713,7 +767,10 @@ export class ToolHost {
         waiting: "Merge conflicts",
         note: "Fixing merge conflicts",
         prepare: async (worker) => {
+          const owned = Object.keys(task.qaOwned ?? {});
+          const before = owned.length > 0 && task.branch ? await this.workspace.fileIds(await this.workspace.branchHead(task.branch), owned) : null;
           conflicts = (await this.workspace.mergeBase(worker.name)).conflicts;
+          if (before && conflicts.length === 0) await this.followBaseMerge(task.id, before);
         },
         notice: () => conflictsNotice(task, conflicts, "the base branch"),
         leadNote: (worker) => `The PR for "${task.title}" conflicts with the base branch; ${worker} is fixing it.`,

@@ -178,3 +178,15 @@ export function prSection(spec: TaskSpec, report: BuildReport): string {
     `Risk: **${spec.risk}**${spec.riskReasons.length > 0 ? ` (${spec.riskReasons.map((r) => RISK_LABEL[r]).join(", ")})` : ""}${spec.raisedBecause ? `. ${spec.raisedBecause}` : ""}`,
   ].join("\n");
 }
+
+/**
+ * The test files QA owns after a round: what it owned before, minus what it
+ * deleted or renamed away, plus what it wrote now (with their new ids).
+ */
+export function ownedAfter(before: Record<string, string> | undefined, changes: FileChange[], ids: Record<string, string | null>): Record<string, string> {
+  const gone = new Set(changes.flatMap((c) => (c.status.startsWith("D") ? [c.path] : c.from ? [c.from] : [])));
+  const kept = Object.entries(before ?? {}).filter(([path]) => !gone.has(path));
+  const added = Object.entries(ids).filter((e): e is [string, string] => e[1] !== null);
+  return Object.fromEntries([...kept, ...added]);
+}
+

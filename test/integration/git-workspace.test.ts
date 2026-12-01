@@ -66,6 +66,29 @@ describe("GitWorkspace", () => {
     expect(git(repo, "branch", "--list", "feat/keep-me")).toContain("feat/keep-me");
   });
 
+  it("lists a desk's uncommitted files, new ones included", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Margaret", "feat/qa");
+    expect(await ws.uncommitted("Margaret")).toEqual([]);
+    writeFileSync(join(desk.path, "README.md"), "# changed\n");
+    writeFileSync(join(desk.path, "edge.test.ts"), "test\n");
+    expect((await ws.uncommitted("Margaret")).sort()).toEqual(["README.md", "edge.test.ts"]);
+  });
+
+  it.skipIf(process.platform === "win32")("ends a test run that leaves a process behind, and one that runs too long", async () => {
+    const ws = await GitWorkspace.open(repo);
+    await ws.createDesk("Margaret", "feat/qa-run");
+    // The shell exits at once, but sleep keeps its output open: this used to wait the full 30 s.
+    const t0 = Date.now();
+    const left = await ws.runInDesk("Margaret", "sleep 30 & echo started", 60_000);
+    expect(left).toMatchObject({ exitCode: 0 });
+    expect(left.output).toContain("started");
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    const long = await ws.runInDesk("Margaret", "sleep 30", 300);
+    expect(long.output).toContain("Stopped after");
+    expect(Date.now() - t0).toBeLessThan(20_000);
+  }, 30_000);
+
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await GitWorkspace.open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();

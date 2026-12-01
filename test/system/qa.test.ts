@@ -160,4 +160,69 @@ describe("the demo team with QA", () => {
     await vi.waitFor(() => expect(store.tasks().map((t) => t.status)).toEqual(["review", "review", "review"]), { timeout: 20_000, interval: 20 });
     expect(store.qa()!.taskId).toBeNull();
   }, 30_000);
+
+  // ---- found in review ----
+
+  it("won't record a result while QA has uncommitted changes (they'd be tested, then thrown away)", async () => {
+    await builtBy("Ada", "Add theme switch");
+    ws.dirty.set("Margaret", ["src/theme.ts"]);
+    await expect(app.tools.reportTests("margaret", { result: "pass", notes: "Fine." })).rejects.toThrow(/Commit your tests first[\s\S]*src\/theme\.ts/);
+  });
+
+  it("frees QA when the PR is closed, or the task is marked done, mid-check", async () => {
+    const closed = await builtBy("Ada", "Add theme switch");
+    ws.pullRequests.get(closed.prUrl!)!.state = "closed";
+    await app.tools.syncPullRequests();
+    expect(app.store.task(closed.id)).toMatchObject({ status: "assigned" });
+    expect(app.store.task(closed.id)!.checks![0]).toMatchObject({ status: "skipped", note: "The PR was closed before this check finished" });
+    expect(app.store.agent("margaret")!.taskId).toBeNull();
+
+    const done = await builtBy("Linus", "Add dark mode");
+    expect(app.store.agent("margaret")!.taskId).toBe(done.id);
+    await app.tools.markDone(done.id);
+    expect(app.store.task(done.id)!.checks![0]).toMatchObject({ status: "skipped", note: "Marked done before this check finished" });
+    expect(app.store.agent("margaret")!.taskId).toBeNull();
+  });
+
+  it("records nothing, and opens no new PR, if the PR was merged while the tests ran", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    const prs = ws.pullRequests.size;
+    ws.runInDesk = async () => {
+      ws.merge(task.prUrl!);
+      await app.tools.syncPullRequests();
+      return { exitCode: 0, output: "ok" };
+    };
+    const reply = await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    expect(reply).toMatch(/moved on while the tests ran/);
+    expect(app.store.task(task.id)).toMatchObject({ status: "done" });
+    expect(app.store.task(task.id)!.qa).toBeUndefined();
+    expect(ws.pullRequests.size).toBe(prs);
+  });
+
+  it("skips a waiting QA check once nobody is hired for QA", async () => {
+    app.store.updateAgent("margaret", { paused: true });
+    const task = await builtBy("Ada", "Add theme switch");
+    expect(app.store.task(task.id)!.note).toMatch(/Waiting for Margaret/);
+    app.store.replaceWorkers(app.store.workers(), null); // let QA go
+    await app.tools.reconcileChecks();
+    expect(app.store.task(task.id)).toMatchObject({ status: "review" });
+    expect(app.store.task(task.id)!.checks![0]).toMatchObject({ status: "skipped", note: "Nobody is hired for QA any more" });
+  });
+
+  it("lets QA's ownership follow a clean merge of the base branch", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    ws.commit(task.branch!, "QA: edge cases", ["src/theme.edge.test.ts"]);
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Fine.", testsAdded: ["src/theme.edge.test.ts"] });
+    expect(app.store.task(task.id)).toMatchObject({ status: "review" });
+    // main changed QA's file too; Cubicle merges main in cleanly when GitHub reports a conflict.
+    ws.setHealth(task.prUrl!, { conflicts: true });
+    ws.mergeBase = async () => {
+      ws.commit(task.branch!, "Merge the base branch", ["src/theme.edge.test.ts"]);
+      return { conflicts: [] };
+    };
+    await app.tools.syncPullRequests();
+    // The builder pushes again: QA's file changed only through the merge, so it isn't refused.
+    await expect(app.tools.openPullRequest("ada", { ...handoff, title: "Add theme switch" })).resolves.toMatch(/PR #/);
+  });
 });
+

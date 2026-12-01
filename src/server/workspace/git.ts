@@ -265,25 +265,50 @@ export class GitWorkspace implements Workspace {
   async runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }> {
     const cwd = this.deskPath(workerName);
     const shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };
+    const group = process.platform !== "win32";
     return new Promise((resolve) => {
       let output = "";
+      let settled = false;
       const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-6000));
-      const child = spawn(shell.cmd, shell.args, { cwd, env: { ...process.env, CI: "1", FORCE_COLOR: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      // Its own process group, so a timeout ends everything the tests started (servers, workers).
+      const child = spawn(shell.cmd, shell.args, { cwd, detached: group, env: { ...process.env, CI: "1", FORCE_COLOR: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      const kill = (signal: NodeJS.Signals) => {
+        try {
+          if (group && child.pid) process.kill(-child.pid, signal);
+          else child.kill(signal);
+        } catch {
+          // Already gone.
+        }
+      };
+      const done = (exitCode: number | null, extra = "") => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        clearTimeout(hard);
+        resolve({ exitCode, output: `${output}${extra}`.trim().split("\n").slice(-40).join("\n") });
+      };
       child.stdout.on("data", keep);
       child.stderr.on("data", keep);
+      let hard: ReturnType<typeof setTimeout> | undefined;
       const timer = setTimeout(() => {
         output += `\n(Stopped after ${Math.round(timeoutMs / 60_000)} minutes.)`;
-        child.kill("SIGTERM");
+        kill("SIGTERM");
+        hard = setTimeout(() => kill("SIGKILL"), 5_000);
       }, timeoutMs);
-      child.on("error", (error) => {
-        clearTimeout(timer);
-        resolve({ exitCode: null, output: `${output}\n${error.message}`.trim() });
-      });
-      child.on("close", (code) => {
-        clearTimeout(timer);
-        resolve({ exitCode: code, output: output.trim().split("\n").slice(-40).join("\n") });
+      child.on("error", (error) => done(null, `\n${error.message}`));
+      child.on("close", (code) => done(code));
+      // A process the tests left running can hold the output open, so "close" may never come.
+      child.on("exit", (code) => {
+        kill("SIGTERM");
+        setTimeout(() => done(code), 1_000);
       });
     });
+  }
+
+  async uncommitted(workerName: string): Promise<string[]> {
+    const out = await exec("git", ["status", "--porcelain", "--untracked-files=all"], this.deskPath(workerName));
+    // exec trims, so the first line may have lost its leading space: drop the status column by pattern.
+    return out ? out.split("\n").map((l) => l.replace(/^\s*\S{1,2}\s+/, "")) : [];
   }
 
   async changedFiles(branch: string): Promise<FileChange[]> {

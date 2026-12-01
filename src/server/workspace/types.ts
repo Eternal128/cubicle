@@ -124,4 +124,6 @@ export interface Workspace {
    * check of QA's work. The output is cut to its last lines.
    */
   runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }>;
+  /** Files in a worker's desk that aren't committed (changed, deleted or new). */
+  uncommitted(workerName: string): Promise<string[]>;
 }
