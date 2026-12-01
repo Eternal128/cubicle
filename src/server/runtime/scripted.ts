@@ -69,8 +69,8 @@ export class ScriptedRuntime implements AgentRuntime {
     const box = this.mail.get(agentId);
     if (!box) return false;
     const from = /^Message from (.+?) while you were working/.exec(text)?.[1] ?? "someone";
-    // The script only chats back mid-turn. Cubicle's notices hand over work (a task
-    // to test, feedback to fix): they wait for a turn of their own, so nothing is dropped.
+    // The script only chats back mid-turn. Cubicle's notices hand over work (a task to
+    // test, review feedback to fix, a merged PR): they wait for a turn of their own, so nothing is dropped.
     if (from === "Cubicle") return false;
     box.push({ id: messageId, from });
     return true;
