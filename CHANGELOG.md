@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### A clearer one-line description
+- Cubicle now describes itself by what sets it apart: an AI dev team that checks its own work before you ever see it. Updated in the README, the package, the CLI help and the page's title and preview text.
+
 ### Agents don't get your shell's secrets
 - Agent processes start from your shell's environment minus anything that looks secret: tokens, keys, passwords, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`, and AWS keys when you use Bedrock) are kept.
 - Cubicle says at start which variables it held back. To give agents one, add its name to `passEnv` in `.cubicle/config.json`, or set it in Settings → Environment.

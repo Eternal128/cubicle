@@ -2,10 +2,10 @@
 
 # Cubicle
 
-**Run a small team of AI coding agents on your repo, and watch them work in a pixel-art office.**
+**An AI dev team that checks its own work, before you ever see it.**
 
-A lead plans the work. Workers each get a desk, their own copy of the code and their own branch, and open pull requests.
-You answer their questions and merge what you like.
+You approve the plan. Builders write the code. Then QA, security, accessibility and performance checkers and a code reviewer go over every change, and send it back until it's right.
+What reaches you is a pull request worth merging, and you can watch all of it happen in a pixel-art office.
 
 ![The Cubicle office: the lead walks over to hand out tasks while two workers type at their desks](docs/screenshots/office-demo.gif)
 
