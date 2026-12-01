@@ -82,7 +82,7 @@ test("Settings shows the detected stack, allows its commands, and takes environm
   await env.pressSequentially("API_KEY=abc");
   await expect(env).toHaveValue("API_KEY=abc");
   await settings.getByRole("button", { name: "Save" }).click();
-  await expect(settings.getByText(/Saved/)).toBeVisible();
+  await expect(settings.locator(".settings-foot .ok")).toHaveText(/^Saved/); // not the "Saved values show as…" help text
 
   // Reopened, the secret is masked.
   await page.keyboard.press("Escape");
