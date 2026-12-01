@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { initialState } from "../../src/server/core/team.js";
+import type { Task } from "../../src/shared/types.js";
+import { costSummary, took } from "../../src/web/data/costs.js";
+
+const task = (id: string, status: Task["status"], extra: Partial<Task>): Task => ({
+  id,
+  title: `Task ${id}`,
+  description: "",
+  status,
+  assigneeId: "ada",
+  branch: null,
+  prUrl: null,
+  note: null,
+  createdAt: 0,
+  updatedAt: 0,
+  ...extra,
+});
+
+describe("what the work cost", () => {
+  const state = initialState("shop", 2, false);
+  state.agents = state.agents.map((a) => ({ ...a, costUsd: a.id === "lead" ? 0.3 : a.id === "ada" ? 1.2 : 0.5, turns: 3 }));
+  state.tasks = [
+    task("t1", "done", { costUsd: 0.9, turns: 4, startedAt: 1_000, doneAt: 61_000 }),
+    task("t2", "done", { costUsd: 0.5, turns: 2, startedAt: 0, doneAt: 3_600_000, assigneeId: "linus" }),
+    task("t3", "in_progress", { costUsd: 0.25, turns: 1, startedAt: 100_000 }),
+    task("t4", "spec_ready", { assigneeId: null }),
+  ];
+
+  it("totals by task, most expensive first, with turns and time taken", () => {
+    const c = costSummary(state, 160_000);
+    expect(c.tasks.map((t) => [t.id, t.costUsd, t.turns, t.tookMs, t.who])).toEqual([
+      ["t1", 0.9, 4, 60_000, "Ada"],
+      ["t2", 0.5, 2, 3_600_000, "Linus"],
+      ["t3", 0.25, 1, 60_000, "Ada"], // still going: counted to now
+      ["t4", 0, 0, null, null], // never started
+    ]);
+  });
+
+  it("gives the average per merged PR, and what went to planning", () => {
+    const c = costSummary(state, 160_000);
+    expect(c.totalUsd).toBe(2);
+    expect(c.merged).toBe(2);
+    expect(c.perMergedUsd).toBe(0.7);
+    expect(c.otherUsd).toBe(0.35); // 2.00 total − 1.65 on tasks
+    expect(costSummary({ ...state, tasks: [] }, 0).perMergedUsd).toBeNull();
+  });
+
+  it("writes times the way people say them", () => {
+    expect(took(45_000)).toBe("45 s");
+    expect(took(12 * 60_000)).toBe("12 min");
+    expect(took(125 * 60_000)).toBe("2 h 5 min");
+    expect(took(120 * 60_000)).toBe("2 h");
+  });
+});
