@@ -9,7 +9,7 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
 
   // The office opens with the whole team, off for the day.
   await expect(page.getByText("Demo", { exact: true })).toBeVisible();
-  await expect(page.locator(".pixel-person")).toHaveCount(3);
+  await expect(page.locator(".pixel-person")).toHaveCount(8); // the lead, Ada, Linus, and five checkers in their rooms
   await expect(page.getByRole("button", { name: "Start team" })).toBeVisible();
 
   // Ask the lead for something, using the suggested request.
@@ -43,7 +43,21 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await card.locator(".spec summary").click();
   await expect(card.locator(".spec-criteria li")).toHaveCount(3);
   await expect(card.locator(".spec-criteria li.met").first()).toContainText("A switch in the header toggles light and dark");
-  await expect(card.locator(".checks-row")).toContainText("QA");
+  await expect(card.locator(".checks-row .c-passed")).toHaveText(["✓ QA", "✓ Accessibility", "✓ Review"]);
+  // The accessibility auditor sent it back once: the switch had no name for screen readers.
+  await expect(card.locator(".qa-line").filter({ hasText: "Accessibility:" })).toContainText("✓ approved · after 1 round of changes");
+  await expect(card.locator(".qa-line").filter({ hasText: "QA:" })).toContainText("✓ passed");
+  await expect(card.locator(".qa-line").filter({ hasText: "Review:" })).toContainText("✓ approved · 1 suggestion");
+  // QA caught the weekend bug in the shipping estimate before it reached you.
+  const shipping = page.locator(".col-done .card").filter({ hasText: "shipping estimate" });
+  await shipping.locator(".spec summary").click();
+  await expect(shipping.locator(".qa-line").filter({ hasText: "QA:" })).toContainText("Cubicle ran");
+  await expect(page.locator(".tag-skill").filter({ hasText: "QA" })).toBeVisible();
+  await expect(page.locator(".tag-skill").filter({ hasText: "Review" })).toBeVisible();
+  // The reviewer asked for one change to the cart tests before approving them.
+  const cart = page.locator(".col-done .card").filter({ hasText: "cart total" });
+  await cart.locator(".spec summary").click();
+  await expect(cart.locator(".qa-line").filter({ hasText: "Review:" })).toContainText("✓ approved · after 1 round of changes");
   await expect(page.locator(".msg").filter({ hasText: "Opened PR" }).first()).toBeVisible();
   await expect(page.locator(".spend")).not.toHaveText("$0.00");
   await page.keyboard.press("Escape");
@@ -87,6 +101,23 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   // Zoom in and back to fit.
   await page.getByRole("button", { name: "Zoom in (+)" }).click();
   await expect(page.locator("svg.office.zoomed")).toBeVisible();
+  await page.getByRole("button", { name: "Fit the office (0)" }).click();
+  await expect(page.locator("svg.office.zoomed")).toHaveCount(0);
+
+  // Drag the office with the cursor at any zoom; a drag that ends on someone doesn't open their desk.
+  const office = page.locator("svg.office");
+  const box = (await office.boundingBox())!;
+  const lounge = page.locator("svg.office .plate text").filter({ hasText: "Lounge" });
+  const before = (await lounge.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2 + 60, { steps: 8 });
+  await expect(office).toHaveClass(/dragging/);
+  await page.mouse.up();
+  const after = (await lounge.boundingBox())!;
+  expect(after.x - before.x).toBeGreaterThan(80);
+  expect(after.y - before.y).toBeGreaterThan(30);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Fit the office (0)" }).click();
   await expect(page.locator("svg.office.zoomed")).toHaveCount(0);
 });

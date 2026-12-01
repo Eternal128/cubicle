@@ -1,6 +1,8 @@
 // The whole team, end to end, with the scripted runtime: from the human's
 // first message to every task merged. Deterministic and instant.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "../../src/server/app.js";
+import { configSchema } from "../../src/shared/schemas.js";
 import type { App } from "../../src/server/app.js";
 import { DEMO_TASKS } from "../../src/server/runtime/scripted.js";
 import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
@@ -161,7 +163,8 @@ describe("a demo team", () => {
 
     // She committed a fix, replied on the PR, and pushed to the same PR.
     expect(store.task(task.id)).toMatchObject({ status: "review", prUrl: url });
-    expect(ws.commits.get(task.branch!)!.length).toBe(before + 1);
+    // Her fix, then QA's re-check of the new code (QA tests every push).
+    expect(ws.commits.get(task.branch!)!.slice(before)).toEqual(["Add a test for the empty case", `Add edge-case tests for ${task.title.toLowerCase()}`]);
     const reply = (await ws.pullRequestFeedback(url)).at(-1)!;
     expect(reply.body).toMatch(/^Thanks! Added a test[\s\S]*_Ada, via Cubicle_ <!-- cubicle:agent-reply -->$/);
     expect(ws.pullRequests.size).toBe(3);
@@ -298,4 +301,44 @@ describe("a demo team", () => {
     // The testing specialist got the testing task.
     expect(store.tasks().find((t) => t.title === "Add tests for the cart total")?.assigneeId).toBe("grace");
   });
+
+  it("doesn't drop work handed to a busy agent, paced like the hosted demo (a reviewer comments, PRs merge on their own)", async () => {
+    const paced = await createApp({
+      config: configSchema.parse({ workers: 2 }),
+      repoDir: process.cwd(),
+      demo: true,
+      port: 0,
+      webRoot: null,
+      demoStepMs: 9,
+      demoReviewMs: 60,
+      demoAutoMergeMs: 200,
+      prSyncMs: 20,
+    });
+    try {
+      const { store, tools, orchestrator } = paced;
+      orchestrator.start();
+      tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+      await vi.waitFor(() => expect(store.snapshot().actionItems.some((i) => i.answer === null)).toBe(true), { timeout: 10_000, interval: 10 });
+      tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+      // The review comment reaches Ada while she's building the third task. It must wait for her next turn, not vanish.
+      await vi.waitFor(() => expect(store.tasks().map((t) => t.status)).toEqual(["done", "done", "done"]), { timeout: 20_000, interval: 20 });
+      expect((paced.workspace as MemoryWorkspace).commits.get(store.tasks()[0]!.branch!)).toContain("Add a test for the empty case");
+    } finally {
+      await paced.close();
+    }
+  }, 30_000);
+
+  it("keeps Cubicle's hand-offs for an agent's next turn instead of slipping them into the current one", async () => {
+    await app.close();
+    app = await demoApp({ stepMs: 20 });
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await vi.waitFor(() => expect(store.lead().status).toBe("working"), { timeout: 5000, interval: 5 });
+    orchestrator.notify("lead", "Cubicle", "The PR for task_x was merged.");
+    // A person chatting mid-turn is answered live; work handed over by Cubicle waits for a turn of its own.
+    expect(store.snapshot().log.some((l) => l.text === "Message from Cubicle delivered mid-turn")).toBe(false);
+    await vi.waitFor(() => expect(store.snapshot().log.some((l) => l.agentId === "lead" && /^Turn \d+: .*from Cubicle/.test(l.text))).toBe(true), { timeout: 10_000, interval: 20 });
+  }, 20_000);
 });
+

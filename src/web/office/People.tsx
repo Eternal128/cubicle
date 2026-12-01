@@ -7,9 +7,8 @@ import type { Agent, TeamState } from "../../shared/types.js";
 import type { Facing } from "./pixel/person.js";
 import { LoungeTag, NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
-import { DialogBubble } from "./DialogBubble.js";
 import { setWalkers } from "../sound/useSounds.js";
-import { currentLines, layoutBubbles } from "./dialog.js";
+import { latestLine } from "./dialog.js";
 import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
 
 const SPEED = 150; // office units per second
@@ -163,18 +162,8 @@ export function People({
   const loungers = order.filter((a) => drawn[a.id]!.lounge).sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x);
   const shared = loungers.length >= 2 ? new Set(loungers.map((a) => a.id)) : new Set<string>();
   const sofaAt = shared.size > 0 ? { x: (drawn[loungers[0]!.id]!.x + drawn[loungers.at(-1)!.id]!.x) / 2, y: Math.min(...loungers.map((a) => drawn[a.id]!.y)) } : null;
-  const lines = currentLines(state, now);
-  // Above the name tag: the head top is 26 units up, the tag about 28 more.
-  const bubbles = layoutBubbles(
-    order.flatMap((agent) => {
-      const line = lines.get(agent.id);
-      const d = drawn[agent.id]!;
-      // People on the sofa talk from above their shared row of names, not over it.
-      const fromY = shared.has(agent.id) && sofaAt ? sofaAt.y : d.y;
-      return line ? [{ id: agent.id, x: d.x, bottom: fromY - 58, text: line.text, at: line.at }] : [];
-    }),
-    width,
-  );
+  // Who's talking: the newest speaker's name tag says so; the words go in the caption, not over their head.
+  const talking = latestLine(state, now)?.agentId ?? null;
   return (
     <g className="people">
       {order.map((agent: Agent) => {
@@ -187,7 +176,7 @@ export function People({
       })}
       {sofaAt && (
         <g className="tag-layer">
-          <LoungeTag agents={loungers} x={sofaAt.x} y={sofaAt.y} onSelect={onSelect} />
+          <LoungeTag agents={loungers} x={sofaAt.x} y={sofaAt.y} talking={talking} onSelect={onSelect} />
         </g>
       )}
       {order.map((agent: Agent) => {
@@ -199,21 +188,17 @@ export function People({
               agent={agent}
               x={d.x}
               y={d.y}
-              showActivity={d.pose === "seated" && agent.status !== "off" && !lines.has(agent.id)}
+              showActivity={d.pose === "seated" && agent.status !== "off"}
+              talking={talking === agent.id}
             />
           </g>
         );
-      })}
-      {order.map((agent: Agent) => {
-        const line = lines.get(agent.id);
-        const box = bubbles.get(agent.id);
-        return line && box ? <DialogBubble key={`say-${agent.id}`} line={line} box={box} /> : null;
       })}
     </g>
   );
 }
 
-/** A clock that ticks while bubbles might need to appear or disappear. */
+/** A clock that ticks while a line might need to appear or disappear. */
 function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
