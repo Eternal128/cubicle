@@ -121,7 +121,7 @@ export function App() {
 
         <div className="overlay overlay-top">
           {HOSTED_DEMO && bannerOpen && <DemoBanner onClose={() => setBannerOpen(false)} />}
-          <ActionItems items={questions} agents={state.agents} />
+          <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />
         </div>
 
         <Caption state={state} onSelect={select} />

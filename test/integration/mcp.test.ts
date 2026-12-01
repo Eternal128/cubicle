@@ -133,6 +133,22 @@ describe("MCP tools", () => {
     expect(text(await call(ada, "send_message", { to: "Nobody", text: "hi" }))).toMatch(/No one called/);
   });
 
+  it("holds a planned task until the human starts the plan", async () => {
+    const approving = await demoApp({ approvePlans: true });
+    const boss = await mcpClient(approving, "lead");
+    try {
+      const created = text(await call(boss, "create_task", { title: "Add a dark mode toggle", description: "Header switch.", goal: "Ship it", acceptance: ["It works"], risk: "low" }));
+      expect(created).toMatch(/The human approves the plan before work starts: create the plan's other tasks, then end your turn/);
+      const taskId = /task_\w+/.exec(created)![0];
+      const early = await call(boss, "assign_task", { taskId, workerName: "ada" });
+      expect(early.isError).toBe(true);
+      expect(text(early)).toMatch(/in a plan the human hasn't started yet\. End your turn/);
+    } finally {
+      await boss.close();
+      await approving.close();
+    }
+  });
+
   it("turns ask_human into an action item", async () => {
     await call(ada, "ask_human", { question: "Business days or calendar days?" });
     expect(app.store.snapshot().actionItems).toMatchObject([{ agentId: "ada", question: "Business days or calendar days?", answer: null }]);

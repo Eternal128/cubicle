@@ -222,6 +222,11 @@ export class Store {
     return this.state.tasks.filter((t) => statuses.includes(t.status));
   }
 
+  /** Tasks the lead can hand out now: spec checked, nothing to wait for, and in a plan the human started. */
+  assignable(): Task[] {
+    return this.state.tasks.filter((t) => t.status === "spec_ready" && !t.awaitingApproval);
+  }
+
   /** Replaces the workers (Settings changed the team). The lead stays. */
   replaceWorkers(workers: Agent[], checkers: Agent[] = this.checkers()) {
     this.state.agents = [this.lead(), ...workers.map((w) => ({ ...w })), ...checkers.map((c) => ({ ...c }))];
@@ -272,8 +277,16 @@ export class Store {
 
   // ---- action items ----
 
-  addActionItem(agentId: string, question: string, options?: Choice[]): ActionItem {
-    const item: ActionItem = { id: newId("ask"), agentId, question, ...(options ? { options: options.map((o) => ({ ...o })) } : {}), answer: null, at: Date.now() };
+  addActionItem(agentId: string, question: string, options?: Choice[], plan?: { taskIds: string[] }): ActionItem {
+    const item: ActionItem = {
+      id: newId("ask"),
+      agentId,
+      question,
+      ...(options ? { options: options.map((o) => ({ ...o })) } : {}),
+      ...(plan ? { plan: { taskIds: [...plan.taskIds] } } : {}),
+      answer: null,
+      at: Date.now(),
+    };
     this.state.actionItems.push(item);
     this.emit({ type: "action", item: { ...item } });
     return item;

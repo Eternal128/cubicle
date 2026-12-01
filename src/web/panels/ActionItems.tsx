@@ -1,11 +1,11 @@
 import { type FormEvent, useState } from "react";
-import type { ActionItem, Agent } from "../../shared/types.js";
+import type { ActionItem, Agent, Task } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
 
 /** Questions agents are waiting on. Shown first, because work is blocked until they're answered. */
-export function ActionItems({ items, agents }: { items: ActionItem[]; agents: Agent[] }) {
+export function ActionItems({ items, agents, tasks }: { items: ActionItem[]; agents: Agent[]; tasks: Task[] }) {
   if (items.length === 0) return null;
   return (
     <section className="panel actions" aria-labelledby="actions-title">
@@ -17,14 +17,19 @@ export function ActionItems({ items, agents }: { items: ActionItem[]; agents: Ag
       </header>
       <ul className="action-list">
         {items.map((item) => (
-          <ActionCard key={item.id} item={item} agent={agents.find((a) => a.id === item.agentId)} />
+          <ActionCard
+            key={item.id}
+            item={item}
+            agent={agents.find((a) => a.id === item.agentId)}
+            planned={item.plan ? item.plan.taskIds.flatMap((id) => tasks.filter((t) => t.id === id)) : []}
+          />
         ))}
       </ul>
     </section>
   );
 }
 
-function ActionCard({ item, agent }: { item: ActionItem; agent: Agent | undefined }) {
+function ActionCard({ item, agent, planned }: { item: ActionItem; agent: Agent | undefined; planned: Task[] }) {
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,13 +51,24 @@ function ActionCard({ item, agent }: { item: ActionItem; agent: Agent | undefine
       <div className="msg-head">
         <span className="who">
           <span className="chip-dot" style={{ background: agentColor(agent?.name ?? "") }} />
-          {agent?.name ?? item.agentId} asks
+          {agent?.name ?? item.agentId} {item.plan ? "has a plan" : "asks"}
         </span>
         <span className="muted small">{timeAgo(item.at)}</span>
       </div>
       <p className="question" id={`question-${item.id}`}>
         {item.question}
       </p>
+      {planned.length > 0 && (
+        // The plan itself, like Claude Code shows before you accept one: what each task is, in order.
+        <ol className="plan-tasks" aria-label="The plan">
+          {planned.map((t) => (
+            <li key={t.id}>
+              <span className="plan-title">{t.title}</span>
+              {t.spec?.goal && <span className="plan-goal">{t.spec.goal}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
       {options.length > 0 && (
         // Like a question card in Claude Code: pick an answer with one click (or its number key), or type your own below.
         <ol
@@ -92,26 +108,29 @@ function ActionCard({ item, agent }: { item: ActionItem; agent: Agent | undefine
           id={`answer-${item.id}`}
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-          placeholder={options.length > 0 ? "Or type an answer…" : "Your answer…"}
+          placeholder={item.plan ? "Or say what to change…" : options.length > 0 ? "Or type an answer…" : "Your answer…"}
           maxLength={4000}
           autoComplete="off"
         />
         <button className="btn primary" disabled={!answer.trim() || busy}>
           Answer
         </button>
-        <button
-          type="button"
-          className="btn ghost"
-          disabled={busy}
-          title="Close it without answering; the agent goes with its best judgment"
-          onClick={async () => {
-            setBusy(true);
-            setError(await api.dismiss(item.id));
-            setBusy(false);
-          }}
-        >
-          Dismiss
-        </button>
+        {!item.plan && (
+          // A plan has no Dismiss: nothing starts until it's started or changed.
+          <button
+            type="button"
+            className="btn ghost"
+            disabled={busy}
+            title="Close it without answering; the agent goes with its best judgment"
+            onClick={async () => {
+              setBusy(true);
+              setError(await api.dismiss(item.id));
+              setBusy(false);
+            }}
+          >
+            Dismiss
+          </button>
+        )}
       </form>
       {error && <p className="error small">{error}</p>}
     </li>

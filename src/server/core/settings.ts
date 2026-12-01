@@ -73,7 +73,7 @@ function checkerSetting(agent: Agent | undefined, saved: string): { enabled: boo
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
-    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | CheckerRole | "testCommand">>,
+    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | "approvePlans" | CheckerRole | "testCommand">>,
 ): Settings {
   return {
     team: agents
@@ -88,6 +88,7 @@ export function currentSettings(
     mcpServers: Object.fromEntries(Object.entries(config.mcpServers ?? {}).map(([name, s]) => [name, maskServer(s)])),
     env: mask(config.env ?? {}),
     keepAgentsRunning: config.keepAgentsRunning ?? true,
+    approvePlans: config.approvePlans ?? true,
     ...(Object.fromEntries(
       CHECKERS.map((c) => [c.role, checkerSetting(agents.find((a) => a.role === c.role), config[c.role]?.name ?? c.name)]),
     ) as Pick<Settings, CheckerRole>),
@@ -129,6 +130,7 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     mcpServers: settings.mcpServers,
     env: settings.env,
     keepAgentsRunning: settings.keepAgentsRunning ?? true,
+    approvePlans: settings.approvePlans ?? true,
     ...Object.fromEntries(CHECKERS.flatMap((c) => (settings[c.role] ? [[c.role, checkerConfig(settings[c.role])]] : []))),
     ...(settings.testCommand?.trim() ? { testCommand: settings.testCommand.trim() } : {}),
   });

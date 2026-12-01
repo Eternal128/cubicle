@@ -137,6 +137,8 @@ cubicle
 | `--demo` | The simulated team. No API key, no cost |
 | `--no-open` | Don't open the browser |
 
+Tell Dr. Deadline what you'd like built. The lead shows you its plan in **Needs you** first, like Claude Code does: click **Start** (or press <kbd>1</kbd>) to hand out the tasks, or type what to change. Nobody touches the code until you start. Questions from the team come with choices you can click.
+
 Everything else is in **Settings** in the app, and is saved to `.cubicle/config.json` in your repo.
 
 <details>
@@ -173,6 +175,7 @@ Everything else is in **Settings** in the app, and is saved to `.cubicle/config.
 | `env` | none | Environment variables for every agent, like test API keys. Shown masked in the app |
 | `passEnv` | none | Variables from your shell that agents get even though they look secret, like `["NPM_TOKEN"]` |
 | `keepAgentsRunning` | true | When you close Cubicle, agents in the middle of a turn finish it, and Cubicle picks them back up next time |
+| `approvePlans` | true | Show you each plan and wait for Start before handing out tasks |
 
 Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends (languages, frameworks, and your test, lint and build commands) and tells every agent. It keeps its state in `.cubicle/` and hides that folder from `git status` without changing your `.gitignore`.
 

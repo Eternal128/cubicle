@@ -42,9 +42,15 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
 });
-const host = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
-tools = host;
 let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
+const host = new ToolHost(
+  store,
+  workspace,
+  (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
+  undefined,
+  () => config.approvePlans,
+);
+tools = host;
 store.setStack(DEMO_STACK);
 const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 
