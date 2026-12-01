@@ -125,3 +125,33 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
+
+test("people on the sofa share one row of names, and no two name tags overlap", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Add a worker" }).click();
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Saved \(for this visit\)/)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await needsYou.getByPlaceholder("Your answer…").fill("Business days only", { timeout: 30_000 });
+  await needsYou.getByRole("button", { name: "Answer" }).click();
+  // Everyone done: the three workers end up on the sofa.
+  const lounge = page.locator(".tag-lounge");
+  await expect(lounge).toContainText(/Ada.*Grace.*Linus|Ada.*Linus.*Grace|Grace.*Ada.*Linus|Grace.*Linus.*Ada|Linus.*Ada.*Grace|Linus.*Grace.*Ada/, { timeout: 45_000 });
+
+  const tags = await page.locator("svg.office .tag").evaluateAll((els) =>
+    els.map((el) => {
+      const b = el.getBoundingClientRect();
+      return { name: el.textContent ?? "", l: b.left, t: b.top, r: b.right, b: b.bottom };
+    }),
+  );
+  const overlaps = tags.flatMap((a, i) => tags.slice(i + 1).filter((b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b).map((b) => `${a.name} × ${b.name}`));
+  expect(overlaps).toEqual([]);
+  // A name in the shared row still opens that person's desk.
+  await lounge.getByText("Grace").click();
+  await expect(page.getByRole("dialog", { name: /Grace/ })).toBeVisible();
+});

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Agent, TeamState } from "../../shared/types.js";
 import type { Facing } from "./pixel/person.js";
-import { NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
+import { LoungeTag, NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
 import { DialogBubble } from "./DialogBubble.js";
 import { setWalkers } from "../sound/useSounds.js";
@@ -156,12 +156,11 @@ export function People({
 
   // Draw back to front (by y), so people lower on screen stand in front.
   const order = state.agents.filter((a) => drawn[a.id]).sort((a, b) => drawn[a.id]!.y - drawn[b.id]!.y);
-  // People sitting side by side on the sofa: stagger their tags so they don't overlap.
+  // Two or more on the sofa share one row of names (see LoungeTag); one keeps their own tag.
+  const loungers = order.filter((a) => drawn[a.id]!.pose === "lounging").sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x);
+  const shared = loungers.length >= 2 ? new Set(loungers.map((a) => a.id)) : new Set<string>();
+  const sofaAt = shared.size > 0 ? { x: (drawn[loungers[0]!.id]!.x + drawn[loungers.at(-1)!.id]!.x) / 2, y: Math.min(...loungers.map((a) => drawn[a.id]!.y)) } : null;
   const lift = new Map<string, number>();
-  order
-    .filter((a) => drawn[a.id]!.pose === "lounging")
-    .sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x)
-    .forEach((a, i) => lift.set(a.id, (i % 2) * 22));
   const lines = currentLines(state, now);
   // Above the name tag: the head top is 26 units up, the tag about 28 more.
   const bubbles = layoutBubbles(
@@ -182,8 +181,14 @@ export function People({
           </g>
         );
       })}
+      {sofaAt && (
+        <g className="tag-layer">
+          <LoungeTag agents={loungers} x={sofaAt.x} y={sofaAt.y} onSelect={onSelect} />
+        </g>
+      )}
       {order.map((agent: Agent) => {
         const d = drawn[agent.id]!;
+        if (shared.has(agent.id)) return null;
         return (
           <g key={`tag-${agent.id}`} className="tag-layer" onClick={() => onSelect(agent.id)}>
             <NameTag
