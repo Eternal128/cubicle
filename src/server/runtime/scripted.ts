@@ -10,7 +10,7 @@ import type { Agent, Task } from "../../shared/types.js";
 import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
-import { type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS } from "./demo-planner.js";
+import { criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
 import { summarizeTool } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
@@ -161,11 +161,11 @@ export class ScriptedRuntime implements AgentRuntime {
       for (const task of fresh) {
         this.scripts.set(task.title, task);
         yield* this.call(signal, "mcp__cubicle__create_task", { title: task.title }, () =>
-          tools.createTask(agent.id, { title: task.title, description: task.description }),
+          tools.createTask(agent.id, { title: task.title, description: task.description, ...specFor(task) }),
         );
       }
       const assigned = yield* this.assignFree(agent, signal);
-      const backlog = store.tasksWithStatus("backlog").length;
+      const backlog = store.tasksWithStatus("spec_ready").length;
       const who = assigned.map(([w, t]) => `${w} has "${t}".`).join(" ");
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
@@ -177,7 +177,7 @@ export class ScriptedRuntime implements AgentRuntime {
       return;
     }
 
-    if (store.tasksWithStatus("backlog").length > 0 && store.workers().some((w) => !w.taskId)) {
+    if (store.tasksWithStatus("spec_ready").length > 0 && store.workers().some((w) => !w.taskId)) {
       yield* this.say(signal, "Ah, a free minion. Here's your next mission.");
       yield* this.assignFree(agent, signal);
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Assigned the next task." };
@@ -217,7 +217,7 @@ export class ScriptedRuntime implements AgentRuntime {
     const assigned: [string, string][] = [];
     for (const worker of store.workers()) {
       if (worker.taskId) continue;
-      const next = pickTaskFor(worker.skill, store.tasksWithStatus("backlog"));
+      const next = pickTaskFor(worker.skill, store.tasksWithStatus("spec_ready"));
       if (!next) break;
       const ok = yield* this.call(signal, "mcp__cubicle__assign_task", { taskId: next.id }, () =>
         tools.assignTask(lead.id, { taskId: next.id, workerName: worker.name }),
@@ -303,7 +303,8 @@ export class ScriptedRuntime implements AgentRuntime {
     yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
       tools.openPullRequest(agent.id, {
         title: script.commit,
-        body: `## What\n${task.description.split("\n")[0]}\n\n## How I tested it\n\`${script.test}\` passes.`,
+        body: `## What\n${task.description.split("\n")[0]}`,
+        ...this.handoff(store.task(task.id) ?? task, script),
       }),
     );
     yield* this.say(signal, "PR's up. Taking it to the review table.");
@@ -326,7 +327,7 @@ export class ScriptedRuntime implements AgentRuntime {
       tools.replyToReview(agent.id, { text: "Thanks! Added a test for the empty case; all tests pass." }),
     );
     yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
-      tools.openPullRequest(agent.id, { title: script.commit, body: "Updated after review." }),
+      tools.openPullRequest(agent.id, { title: script.commit, body: "Updated after review.", ...this.handoff(task, script) }),
     );
     yield { type: "done", costUsd: COST_PER_TURN, summary: `Addressed review feedback on "${task.title}".` };
   }
@@ -344,9 +345,14 @@ export class ScriptedRuntime implements AgentRuntime {
     this.options.workspace.commit(task.branch!, message);
     yield* this.call(signal, "Bash", { description: `git commit -m "${message}"` });
     yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
-      tools.openPullRequest(agent.id, { title: script.commit, body: `${message}.` }),
+      tools.openPullRequest(agent.id, { title: script.commit, body: `${message}.`, ...this.handoff(task, script) }),
     );
     yield { type: "done", costUsd: COST_PER_TURN, summary: `${message} on "${task.title}".` };
+  }
+
+  /** The build-done handoff: how it was tested, and evidence for every acceptance criterion. */
+  private handoff(task: Task, script: DemoTask) {
+    return { tested: { commands: [script.test] }, criteria: criteriaFor(script, task.spec?.acceptance ?? []) };
   }
 
   private async *build(agent: Agent, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {

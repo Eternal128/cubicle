@@ -38,20 +38,43 @@ const taskIds = z
   .optional()
   .describe("Ids of tasks that must be merged before this one can start (from create_task or list_tasks). Leave out if it can start now.");
 
+const RISK_REASON_KEYS = ["auth", "payments", "data", "infra", "security", "public_api"] as const;
+
+/** The spec the lead writes with every task. Cubicle checks it before the task can be assigned. */
+const specShape = {
+  goal: text(300).describe("One sentence: what this achieves, and for whom"),
+  acceptance: z
+    .array(text(200))
+    .min(1, "Give at least one acceptance criterion")
+    .max(10)
+    .describe("What 'done' means, one testable line each, like 'The toggle remembers the choice after a reload'. The builder answers each by number."),
+  edgeCases: z.array(text(200)).max(10).optional().describe("Inputs and situations to handle (empty states, errors, limits)"),
+  risk: z
+    .enum(["low", "high"])
+    .describe("high if it touches sign-in or access, payments, data or schema, infrastructure, security, or a public API; otherwise low"),
+  riskReasons: z.array(z.enum(RISK_REASON_KEYS)).max(6).optional().describe("Required when risk is high: which of these it touches"),
+  files: z.array(z.string().trim().min(1).max(200)).max(20).optional().describe("Repo-relative files the builder should start with (they must exist)"),
+  rules: z
+    .array(text(300))
+    .max(10)
+    .optional()
+    .describe("Lines quoted word for word from AGENTS.md or CLAUDE.md that apply to this task (Cubicle checks they're really there)"),
+};
+
 export const createTaskInput = {
   title: text(80).describe("Short and specific, like a PR title: 'Add a dark mode toggle'"),
-  description: text(4000).describe(
-    "What to build, where, and how to know it's done. The worker sees only this, so include everything they need.",
-  ),
+  description: text(4000).describe("Context for the builder: what to change, where, and anything they need to know."),
+  ...specShape,
   dependsOn: taskIds,
 };
 
 export const editTaskInput = {
-  taskId: z.string().describe("The backlog task to change"),
+  taskId: z.string().describe("The task to change (not started yet)"),
   title: text(80).optional().describe("A new title"),
   description: text(4000).optional().describe("A new description"),
+  ...Object.fromEntries(Object.entries(specShape).map(([k, v]) => [k, v.optional()])),
   dependsOn: taskIds,
-};
+} as const;
 
 export const assignTaskInput = {
   taskId: z.string().describe("The task id from list_tasks"),
@@ -65,7 +88,25 @@ export const updateTaskInput = {
 
 export const openPullRequestInput = {
   title: text(72).describe("Imperative mood: 'Add dark mode toggle'"),
-  body: text(8000).describe("What changed, why, and how you tested it. No AI attribution lines."),
+  body: text(8000).describe("What changed and why. No AI attribution lines. (Cubicle adds the acceptance checklist and how it was tested.)"),
+  tested: z
+    .strictObject({
+      commands: z.array(text(200)).max(10).describe("The commands you ran to test it, like 'npm test'"),
+      skipReason: text(300).optional().describe("Only if no test applies: why"),
+    })
+    .optional()
+    .describe("How you tested it. Required for tasks with a spec."),
+  criteria: z
+    .array(
+      z.strictObject({
+        criterion: z.number().int().min(1).describe("The acceptance criterion's number, from get_my_task"),
+        met: z.boolean(),
+        evidence: text(300).describe("The test, file or check that shows it, like 'theme.test.ts: remembers dark after reload'"),
+      }),
+    )
+    .max(10)
+    .optional()
+    .describe("One entry per acceptance criterion, by number. Required for tasks with a spec."),
 };
 
 export const replyToReviewInput = {

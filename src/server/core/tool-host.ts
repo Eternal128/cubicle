@@ -5,16 +5,38 @@
 // Every refusal is a ToolError with a sentence the model can act on.
 import { skillTitle } from "../../shared/skills.js";
 import { branchForTask, isValidBranch } from "../../shared/names.js";
-import type { Agent, Task } from "../../shared/types.js";
+import type { Agent, BuildReport, CheckGate, RiskReason, Task, TaskSpec } from "../../shared/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
 import { assignmentNotice } from "./prompts.js";
+import {
+  applyRiskFloor,
+  checkBuildReport,
+  checkRoute,
+  missingRules,
+  prSection,
+  removedTests,
+  riskSignals,
+  safeRepoPath,
+  specText,
+} from "./spec.js";
 import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "./pr-health.js";
 import { CUBICLE_MARKER, feedbackNotice, newFeedback } from "./review.js";
 import type { Store } from "./store.js";
 import { isActive, label, transition } from "./tasks.js";
 
 export class ToolError extends Error {}
+
+/** The spec fields of create_task and edit_task. */
+export interface SpecInput {
+  goal: string;
+  acceptance: string[];
+  edgeCases?: string[];
+  risk: "low" | "high";
+  riskReasons?: RiskReason[];
+  files?: string[];
+  rules?: string[];
+}
 
 function prSummary(pr: NonNullable<Task["pr"]>): string {
   if (pr.ready) return "ready to merge";
@@ -64,6 +86,11 @@ export class ToolHost {
     this.store.updateTask(task.id, { ...patch, status: to });
   }
 
+  /** Check roles on the team. None exist yet: QA, security and review arrive as roles you can hire. */
+  private hiredGates(): Set<CheckGate> {
+    return new Set();
+  }
+
   private currentTask(agent: Agent): Task {
     if (!agent.taskId) throw new ToolError("You don't have a task. Wait for the lead to assign one.");
     return this.task(agent.taskId);
@@ -111,28 +138,100 @@ export class ToolHost {
 
   // ---- lead ----
 
-  createTask(agentId: string, input: { title: string; description: string; dependsOn?: string[] }): string {
+  /**
+   * The lead writes a task with its spec. Cubicle checks what it can itself:
+   * high risk has reasons, listed files exist, quoted rules really are in
+   * AGENTS.md / CLAUDE.md, and anything that looks risky is high risk.
+   */
+  async createTask(agentId: string, input: SpecInput & { title: string; description: string; dependsOn?: string[] }): Promise<string> {
     this.requireRole(this.agent(agentId), "lead");
     const duplicate = this.store.tasks().find((t) => t.status !== "done" && t.title.toLowerCase() === input.title.toLowerCase());
     if (duplicate) throw new ToolError(`There's already an open task "${duplicate.title}" (${duplicate.id}).`);
     const deps = this.checkDeps(input.dependsOn ?? []);
-    const task = this.store.addTask(input.title, input.description, deps);
-    const waits = deps.length > 0 ? ` It waits for ${deps.join(", ")} to be merged before it can be assigned.` : "";
-    return `Created ${task.id}: "${task.title}". It's in the backlog; assign it with assign_task.${waits}`;
+    const { spec, raised } = await this.checkSpec(input, input.title, input.description);
+    const waiting = deps.some((id) => this.store.task(id)?.status !== "done");
+    const task = this.store.addTask(input.title, input.description, deps, spec, waiting);
+    const where = waiting ? `It's in the backlog until ${deps.join(", ")} ${deps.length === 1 ? "is" : "are"} merged.` : "Its spec is checked: assign it with assign_task.";
+    return `Created ${task.id}: "${task.title}" (${spec.risk} risk). ${where}${raised ? ` ${raised}` : ""}`;
   }
 
-  /** The lead rewrites a task that nobody has started. */
-  editTask(agentId: string, input: { taskId: string; title?: string; description?: string; dependsOn?: string[] }): string {
+  /** Checks a spec and applies the risk floor. Throws a sentence the lead can act on. */
+  private async checkSpec(input: SpecInput, title: string, description: string): Promise<{ spec: TaskSpec; raised: string | null }> {
+    const reasons = [...new Set(input.riskReasons ?? [])];
+    if (input.risk === "high" && reasons.length === 0) {
+      throw new ToolError(`High risk needs riskReasons: one or more of auth, payments, data, infra, security, public_api.`);
+    }
+    const files = [...new Set((input.files ?? []).map((f) => f.replace(/^\.\//, "")))];
+    const bad = files.filter((f) => !safeRepoPath(f));
+    if (bad.length > 0) throw new ToolError(`Files must be paths inside the repo, like src/app.ts: ${bad.join(", ")}.`);
+    const exists = await Promise.all(files.map((f) => this.workspace.fileExists(f)));
+    const missing = files.filter((_, i) => !exists[i]);
+    if (missing.length > 0) throw new ToolError(`These files don't exist in the repo: ${missing.join(", ")}. List real files, or leave files out.`);
+    const rules = input.rules ?? [];
+    if (rules.length > 0) {
+      const docs = (await Promise.all(["AGENTS.md", "CLAUDE.md"].map((f) => this.workspace.repoFile(f)))).filter((d): d is string => d !== null);
+      if (docs.length === 0) throw new ToolError("There's no AGENTS.md or CLAUDE.md in the repo to quote rules from. Leave rules out.");
+      const notFound = missingRules(rules, docs);
+      if (notFound.length > 0) {
+        throw new ToolError(`These rules aren't in AGENTS.md or CLAUDE.md: ${notFound.map((r) => `"${r}"`).join(", ")}. Quote them word for word, or leave them out.`);
+      }
+    }
+    const spec: TaskSpec = {
+      goal: input.goal,
+      acceptance: input.acceptance,
+      edgeCases: input.edgeCases ?? [],
+      risk: input.risk,
+      riskReasons: reasons,
+      files,
+      rules,
+    };
+    return applyRiskFloor(spec, riskSignals([title, description, spec.goal, ...spec.acceptance, ...spec.edgeCases], files));
+  }
+
+  /** The lead rewrites a task that nobody has started: its title, description, spec or what it waits for. */
+  async editTask(
+    agentId: string,
+    input: Partial<SpecInput> & { taskId: string; title?: string; description?: string; dependsOn?: string[] },
+  ): Promise<string> {
     this.requireRole(this.agent(agentId), "lead");
     const task = this.task(input.taskId);
-    if (task.status !== "backlog") throw new ToolError(`${task.id} is ${label(task.status)}; only backlog tasks can be edited. Send the worker a message instead.`);
+    if (task.status !== "backlog" && task.status !== "spec_ready") {
+      throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be edited. Send the builder a message instead.`);
+    }
     const deps = input.dependsOn ? this.checkDeps(input.dependsOn, task.id) : task.dependsOn;
+    const title = input.title ?? task.title;
+    const description = input.description ?? task.description;
+    const base = task.spec;
+    const touchesSpec = ["goal", "acceptance", "edgeCases", "risk", "riskReasons", "files", "rules"].some((k) => k in input && input[k as keyof typeof input] !== undefined);
+    let spec = base;
+    let raised: string | null = null;
+    if (touchesSpec || input.title || input.description) {
+      if (!base && (!input.goal || !input.acceptance || !input.risk)) {
+        throw new ToolError("This task has no spec yet: give goal, acceptance and risk.");
+      }
+      ({ spec, raised } = await this.checkSpec(
+        {
+          goal: input.goal ?? base!.goal,
+          acceptance: input.acceptance ?? base!.acceptance,
+          edgeCases: input.edgeCases ?? base?.edgeCases,
+          risk: input.risk ?? (base!.raisedBecause ? "low" : base!.risk),
+          riskReasons: input.riskReasons ?? base?.riskReasons,
+          files: input.files ?? base?.files,
+          rules: input.rules ?? base?.rules,
+        },
+        title,
+        description,
+      ));
+    }
+    const waiting = (deps ?? []).some((id) => this.store.task(id)?.status !== "done");
     this.store.updateTask(task.id, {
-      ...(input.title ? { title: input.title } : {}),
-      ...(input.description ? { description: input.description } : {}),
+      title,
+      description,
+      ...(spec ? { spec } : {}),
       dependsOn: deps && deps.length > 0 ? deps : undefined,
+      ...(waiting !== (task.status === "backlog") ? { status: waiting ? "backlog" : "spec_ready" } : {}),
     });
-    return `Updated ${task.id}.`;
+    return `Updated ${task.id}.${raised ? ` ${raised}` : ""}`;
   }
 
   private checkDeps(ids: string[], self?: string): string[] {
@@ -177,6 +276,9 @@ export class ToolHost {
         `${task.id} waits for ${blockers.map((b) => `${b.id} ("${b.title}", ${label(b.status)})`).join(" and ")} to be merged first. Assign something else for now; you'll be told when it's unblocked.`,
       );
     }
+    if (task.status !== "spec_ready" && !isActive(task.status)) {
+      throw new ToolError(`${task.id} is ${label(task.status)}; only tasks with a checked spec (spec ready) can be assigned.`);
+    }
 
     const taken = this.store.tasks().flatMap((t) => (t.branch && t.id !== task.id ? [t.branch] : []));
     const branch = task.branch ?? branchForTask(task.title, taken);
@@ -202,6 +304,7 @@ export class ToolHost {
       `Branch: ${task.branch}`,
       "",
       task.description,
+      ...(task.spec ? ["", specText(task.spec)] : []),
     ].join("\n");
   }
 
@@ -213,7 +316,10 @@ export class ToolHost {
     return `${task.id} is ${label(input.status)}.`;
   }
 
-  async openPullRequest(agentId: string, input: { title: string; body: string }): Promise<string> {
+  async openPullRequest(
+    agentId: string,
+    input: { title: string; body: string; tested?: BuildReport["tested"]; criteria?: BuildReport["criteria"] },
+  ): Promise<string> {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker");
     const task = this.currentTask(agent);
@@ -233,9 +339,35 @@ export class ToolHost {
     const bodyFlags = findAiAttribution(input.body);
     if (bodyFlags.length > 0) throw new ToolError(`Remove the AI attribution line from the PR body: ${bodyFlags[0]}`);
 
+    // The build-done handoff: every acceptance criterion answered, and how it was tested.
+    let spec = task.spec;
+    const report: BuildReport | undefined = spec
+      ? { summary: input.body, tested: input.tested ?? { commands: [] }, criteria: input.criteria ?? [] }
+      : undefined;
+    if (spec && report) {
+      const problem = checkBuildReport(spec, report);
+      if (problem) throw new ToolError(problem);
+    }
+
+    // Plain git, no judgement: tests that exist on the base branch stay.
+    const changes = await this.workspace.changedFiles(branch).catch(() => []);
+    const removed = removedTests(changes);
+    if (removed.length > 0) {
+      const base = this.workspace.baseBranch;
+      throw new ToolError(
+        `This branch removes tests that exist on ${base}:\n${removed.map((r) => `- ${r}`).join("\n")}\n` +
+          `Put them back (git restore --source=${base} -- <file>, then commit). If they really should go, ask_human first.`,
+      );
+    }
+
+    // The risk floor again, on what the branch actually touches.
+    let raised: string | null = null;
+    if (spec) ({ spec, raised } = applyRiskFloor(spec, riskSignals([], changes.map((c) => c.path))));
+    const body = spec && report ? `${input.body.trim()}\n\n${prSection(spec, report)}` : input.body;
+
     let pr;
     try {
-      pr = await this.workspace.openPullRequest(branch, input.title, input.body);
+      pr = await this.workspace.openPullRequest(branch, input.title, body);
     } catch (error) {
       throw new ToolError(`Couldn't open the pull request: ${(error as Error).message}`);
     }
@@ -246,7 +378,17 @@ export class ToolHost {
         ? `branch ${branch} (pushed; gh isn't signed in, so open the PR here: ${pr.url})`
         : `PR ${pr.number ? `#${pr.number}` : pr.url}`;
     const note = !pr ? "Ready for review on the branch" : pr.manual ? "Branch pushed; open the PR from the link" : "Pull request open";
-    this.moveTask(task, "review", { prUrl: pr?.url ?? null, note, pr: undefined }); // health is re-read for the new push
+    // Then the checks for its risk (QA, security, review), skipping roles nobody's hired.
+    const checks = spec ? checkRoute(spec.risk, this.hiredGates()) : [];
+    const next = checks.some((c) => c.status === "pending") ? "checks" : "review";
+    this.moveTask(task, next, {
+      prUrl: pr?.url ?? null,
+      note: raised ?? note,
+      pr: undefined, // health is re-read for the new push
+      ...(spec ? { spec } : {}),
+      ...(report ? { build: report } : {}),
+      ...(spec ? { checks } : {}),
+    });
     this.store.updateAgent(agent.id, { taskId: null });
     const lead = this.store.lead();
     this.store.addMessage(agent.id, lead.id, `Opened ${where} for "${task.title}".`);
@@ -321,7 +463,7 @@ export class ToolHost {
   /** Moves review tasks forward when their PR was merged or closed on GitHub. */
   async syncPullRequests(): Promise<void> {
     if (this.workspace.githubPausedUntil() > Date.now()) return; // rate-limited: wait it out
-    for (const task of this.store.tasksWithStatus("review")) {
+    for (const task of this.store.tasksWithStatus("review", "checks")) {
       if (!task.prUrl) continue;
       const state = await this.workspace.pullRequestState(task.prUrl).catch(() => null);
       if (state === "merged") {
@@ -331,6 +473,7 @@ export class ToolHost {
         const unblocked = this.store
           .tasksWithStatus("backlog")
           .filter((t) => t.dependsOn?.includes(task.id) && this.blockers(t).length === 0);
+        for (const t of unblocked) this.moveTask(t, "spec_ready", { note: `Unblocked: ${task.title} merged` });
         const more = unblocked.length > 0 ? ` That unblocks ${unblocked.map((t) => `${t.id} "${t.title}"`).join(", ")}: assign it to a free worker.` : "";
         this.notify(lead.id, "Cubicle", `The PR for ${task.id} "${task.title}" was merged.${more}`);
       } else if (state === "closed") {

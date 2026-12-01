@@ -222,12 +222,14 @@ describe("a demo team", () => {
   it("won't assign a task before the one it waits for is merged, then says it's unblocked", async () => {
     const { store, tools, orchestrator } = app;
     const ws = app.workspace as MemoryWorkspace;
-    tools.createTask("lead", { title: "Add a search box", description: "UI." });
+    await tools.createTask("lead", { title: "Add a search box", description: "UI.", goal: "Search", acceptance: ["Search works"], risk: "low" as const });
     const first = store.tasks()[0]!;
-    tools.createTask("lead", { title: "Add search filters", description: "More UI.", dependsOn: [first.id] });
+    await tools.createTask("lead", { title: "Add search filters", description: "More UI.", goal: "Search", acceptance: ["Search works"], risk: "low" as const, dependsOn: [first.id] });
     const second = store.tasks()[1]!;
-    expect(() => tools.createTask("lead", { title: "Nope", description: "x", dependsOn: ["task_missing"] })).toThrow(/No task task_missing/);
-    expect(() => tools.editTask("lead", { taskId: first.id, dependsOn: [second.id] })).toThrow(/can't wait for each other/);
+    await expect(tools.createTask("lead", { title: "Nope", description: "x", goal: "Search", acceptance: ["Search works"], risk: "low" as const, dependsOn: ["task_missing"] })).rejects.toThrow(/No task task_missing/);
+    await expect(tools.editTask("lead", { taskId: first.id, dependsOn: [second.id] })).rejects.toThrow(/can't wait for each other/);
+    expect(store.task(second.id)!.status).toBe("backlog"); // waiting
+    expect(store.task(first.id)!.status).toBe("spec_ready");
 
     await expect(tools.assignTask("lead", { taskId: second.id, workerName: "Ada" })).rejects.toThrow(/waits for .*Add a search box/);
     await tools.assignTask("lead", { taskId: first.id, workerName: "Ada" });
@@ -261,7 +263,7 @@ describe("a demo team", () => {
 
     // A paused worker's new task waits for them.
     orchestrator.pause("ada");
-    tools.createTask("lead", { title: "Add a dark mode toggle", description: "UI." });
+    await tools.createTask("lead", { title: "Add a dark mode toggle", description: "UI.", goal: "Search", acceptance: ["Search works"], risk: "low" as const });
     const task = store.tasks()[0]!;
     await tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
     await orchestrator.whenIdle();

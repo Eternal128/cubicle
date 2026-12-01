@@ -1,6 +1,6 @@
 // The real git adapter against a throwaway repo on disk.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -69,6 +69,36 @@ describe("GitWorkspace", () => {
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await GitWorkspace.open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();
+  });
+});
+
+describe("GitWorkspace: what a branch changes", () => {
+  it("lists changes against the base branch, with renames, and reads repo files safely", async () => {
+    mkdirSync(join(repo, "tests"), { recursive: true });
+    writeFileSync(join(repo, "tests", "cart.test.ts"), "test('cart', () => { expect(1).toBe(1); });\n".repeat(5));
+    writeFileSync(join(repo, "tests", "old.test.ts"), "test('old', () => {});\n");
+    writeFileSync(join(repo, "AGENTS.md"), "Never commit to main directly.\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "tests");
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/move-tests");
+    mkdirSync(join(desk.path, "src"), { recursive: true });
+    git(desk.path, "mv", "tests/cart.test.ts", "src/cart-check.ts");
+    git(desk.path, "rm", "-q", "tests/old.test.ts");
+    writeFileSync(join(desk.path, "src", "new.ts"), "export {};\n");
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Move tests");
+
+    const changes = await ws.changedFiles("feat/move-tests");
+    expect(changes).toContainEqual(expect.objectContaining({ from: "tests/cart.test.ts", path: "src/cart-check.ts" }));
+    expect(changes).toContainEqual({ status: "D", path: "tests/old.test.ts" });
+    expect(changes).toContainEqual({ status: "A", path: "src/new.ts" });
+
+    expect(await ws.repoFile("AGENTS.md")).toBe("Never commit to main directly.\n");
+    expect(await ws.repoFile("../etc/passwd")).toBeNull();
+    expect(await ws.fileExists("tests/cart.test.ts")).toBe(true); // still on the base branch
+    expect(await ws.fileExists("src/new.ts")).toBe(false); // only on the task's branch
+    expect(await ws.fileExists("/etc/passwd")).toBe(false);
   });
 });
 

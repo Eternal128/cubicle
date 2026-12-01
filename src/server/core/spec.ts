@@ -1,0 +1,180 @@
+// Specs and handoffs: the rules Cubicle checks itself, so a task only moves
+// forward on facts, never on an agent saying "looks good". Pure, so every rule
+// is unit-tested and the browser demo runs the same checks.
+import type { BuildReport, CheckGate, CheckStep, RiskReason, TaskSpec } from "../../shared/types.js";
+import type { FileChange } from "../workspace/types.js";
+
+export const RISK_REASONS: RiskReason[] = ["auth", "payments", "data", "infra", "security", "public_api"];
+
+export const RISK_LABEL: Record<RiskReason, string> = {
+  auth: "sign-in and access",
+  payments: "payments",
+  data: "data and schema",
+  infra: "infrastructure",
+  security: "security",
+  public_api: "public API",
+};
+
+// What makes a change high risk, by its words and by the files it touches.
+// Deliberately specific: "checkout" or "design tokens" alone aren't risky.
+const WORDS: [RiskReason, RegExp][] = [
+  ["auth", /\b(auth\w*|log ?ins?|sign ?ins?|sign ?ups?|passwords?|sessions?|oauth|jwt|permissions?|access control|2fa|mfa)\b/i],
+  ["payments", /\b(payments?|stripe|billing|invoices?|refunds?|subscriptions?|paypal|card details)\b/i],
+  ["data", /\b(migrations?|database schema|schema change|drop table|alter table|sql|backfill|delete (all )?user data)\b/i],
+  ["infra", /\b(deploy\w*|dockerfile|docker|kubernetes|k8s|terraform|github actions|ci pipeline|nginx|load balancer)\b/i],
+  ["security", /\b(secrets?|encrypt\w*|decrypt\w*|xss|csrf|sanitiz\w*|sql injection|api keys?|cors)\b/i],
+  ["public_api", /\b(public api|breaking change|api version\w*|webhooks?)\b/i],
+];
+const PATHS: [RiskReason, RegExp][] = [
+  ["auth", /(^|\/)(auth|login|sessions?|permissions?)([/._-]|$)/i],
+  ["payments", /(^|\/)(payments?|billing|stripe|checkout\/payment)([/._-]|$)/i],
+  ["data", /(^|\/)(migrations?|db)\/|schema\.(prisma|sql)$|\.sql$/i],
+  ["infra", /(^|\/)(\.github\/workflows\/|dockerfile|docker-compose|terraform\/|k8s\/|infra\/)/i],
+  ["security", /(^|\/)(security|crypto)([/._-]|$)|\.env(\.|$)/i],
+];
+
+export interface RiskSignal {
+  reason: RiskReason;
+  /** The word or file that set it off, for the explanation. */
+  because: string;
+}
+
+/** Why a change looks high risk, from its text and the files it lists or touches. */
+export function riskSignals(texts: string[], files: string[]): RiskSignal[] {
+  const found = new Map<RiskReason, string>();
+  for (const text of texts) {
+    for (const [reason, re] of WORDS) {
+      const m = re.exec(text);
+      if (m && !found.has(reason)) found.set(reason, `"${m[0]}"`);
+    }
+  }
+  for (const file of files) {
+    for (const [reason, re] of PATHS) if (re.test(file) && !found.has(reason)) found.set(reason, file);
+  }
+  return [...found].map(([reason, because]) => ({ reason, because }));
+}
+
+/**
+ * The risk floor: a spec (or a PR) that looks high risk is high risk,
+ * whatever the lead said. Returns the spec as it should be, with the reason
+ * when it was raised.
+ */
+export function applyRiskFloor(spec: TaskSpec, signals: RiskSignal[]): { spec: TaskSpec; raised: string | null } {
+  const missing = signals.filter((s) => !spec.riskReasons.includes(s.reason));
+  if (spec.risk === "high" && missing.length === 0) return { spec, raised: null };
+  if (spec.risk === "low" && signals.length === 0) return { spec, raised: null };
+  if (spec.risk === "high") return { spec: { ...spec, riskReasons: [...spec.riskReasons, ...missing.map((s) => s.reason)] }, raised: null };
+  const raised = `Raised to high risk: ${signals.map((s) => `${s.because} (${RISK_LABEL[s.reason]})`).join(", ")}.`;
+  return {
+    spec: { ...spec, risk: "high", riskReasons: [...new Set([...spec.riskReasons, ...signals.map((s) => s.reason)])], raisedBecause: raised },
+    raised,
+  };
+}
+
+/** Text compared loosely: case, spacing and Markdown emphasis don't matter. */
+function loose(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[*_`>#|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** A rule the lead quotes must really be in the repo's instructions. Returns the ones that aren't. */
+export function missingRules(rules: string[], docs: string[]): string[] {
+  const haystack = docs.map(loose);
+  return rules.filter((rule) => {
+    const needle = loose(rule);
+    return needle.length > 0 && !haystack.some((doc) => doc.includes(needle));
+  });
+}
+
+/** A repo-relative path that can't escape the repo. */
+export function safeRepoPath(path: string): boolean {
+  return path.length > 0 && !path.startsWith("/") && !path.split(/[\\/]/).includes("..");
+}
+
+/** Every acceptance criterion answered exactly once, with evidence. Returns what's wrong, or null. */
+export function checkBuildReport(spec: TaskSpec, report: Partial<BuildReport>): string | null {
+  const tested = report.tested;
+  if (!tested || (tested.commands.length === 0 && !tested.skipReason?.trim())) {
+    return "Say how you tested it: the commands you ran (tested.commands), or why no test applies (tested.skipReason).";
+  }
+  const criteria = report.criteria ?? [];
+  const n = spec.acceptance.length;
+  const counts = new Map<number, number>();
+  for (const c of criteria) counts.set(c.criterion, (counts.get(c.criterion) ?? 0) + 1);
+  const outOfRange = criteria.filter((c) => c.criterion < 1 || c.criterion > n).map((c) => c.criterion);
+  if (outOfRange.length > 0) return `There ${n === 1 ? "is 1 acceptance criterion" : `are ${n} acceptance criteria`}; criterion ${outOfRange[0]} doesn't exist.`;
+  const doubled = [...counts].find(([, k]) => k > 1)?.[0];
+  if (doubled !== undefined) return `Acceptance criterion ${doubled} is answered twice. Answer each one once.`;
+  const missing = spec.acceptance.map((_, i) => i + 1).filter((i) => !counts.has(i));
+  if (missing.length > 0) {
+    return `Acceptance criterion ${missing.join(", ")} ${missing.length === 1 ? "has" : "have"} no answer. For each one, say met or not met, with evidence: ${missing.map((i) => `${i}. "${spec.acceptance[i - 1]}"`).join(" ")}`;
+  }
+  const thin = criteria.find((c) => c.evidence.trim().length < 3);
+  if (thin) return `Acceptance criterion ${thin.criterion} needs evidence: a test, a file, or what you checked.`;
+  return null;
+}
+
+/**
+ * The checks a task goes through after it's built, from its risk and who's
+ * hired. Every task gets QA and review; high-risk tasks also get security.
+ * A role that isn't hired is skipped, and the card says so.
+ */
+export function checkRoute(risk: TaskSpec["risk"], hired: ReadonlySet<CheckGate>): CheckStep[] {
+  const gates: CheckGate[] = risk === "high" ? ["qa", "security", "review"] : ["qa", "review"];
+  return gates.map((gate) => ({ gate, status: hired.has(gate) ? "pending" : "skipped" }));
+}
+
+export const GATE_LABEL: Record<CheckGate, string> = { qa: "QA", security: "Security", review: "Review" };
+
+/** Test files, in the usual places and names across languages. */
+export function isTestPath(path: string): boolean {
+  return (
+    /(^|\/)(__tests__|tests?|spec|specs|e2e)\//i.test(path) ||
+    /\.(test|spec)\.[cm]?[jt]sx?$/i.test(path) ||
+    /(^|\/)test_[^/]+\.py$|_test\.(py|go)$/i.test(path) ||
+    /Tests?\.(java|kt|cs)$/.test(path)
+  );
+}
+
+/** Tests that exist on the base branch and this branch removes: deleted, or moved out of a test path. */
+export function removedTests(changes: FileChange[]): string[] {
+  return changes.flatMap((c) => {
+    if (c.status.startsWith("D") && isTestPath(c.path)) return [c.path];
+    if (c.status.startsWith("R") && c.from && isTestPath(c.from) && !isTestPath(c.path)) return [`${c.from} → ${c.path}`];
+    return [];
+  });
+}
+
+/** How the spec reads to the builder (in their assignment and get_my_task). */
+export function specText(spec: TaskSpec): string {
+  return [
+    `Goal: ${spec.goal}`,
+    `Risk: ${spec.risk}${spec.riskReasons.length > 0 ? ` (${spec.riskReasons.map((r) => RISK_LABEL[r]).join(", ")})` : ""}`,
+    "",
+    "Acceptance criteria (answer each one, by number, when you open the pull request):",
+    ...spec.acceptance.map((a, i) => `${i + 1}. ${a}`),
+    ...(spec.edgeCases.length > 0 ? ["", "Edge cases to handle:", ...spec.edgeCases.map((e) => `- ${e}`)] : []),
+    ...(spec.files.length > 0 ? ["", `Start with: ${spec.files.join(", ")}`] : []),
+    ...(spec.rules.length > 0 ? ["", "Repo rules that apply:", ...spec.rules.map((r) => `- ${r}`)] : []),
+  ].join("\n");
+}
+
+/** The spec and its evidence, for the pull request body. */
+export function prSection(spec: TaskSpec, report: BuildReport): string {
+  const byIndex = new Map(report.criteria.map((c) => [c.criterion, c]));
+  return [
+    "## Acceptance criteria",
+    ...spec.acceptance.map((a, i) => {
+      const c = byIndex.get(i + 1);
+      return `- [${c?.met ? "x" : " "}] ${a}${c ? ` — ${c.evidence.trim()}` : ""}`;
+    }),
+    "",
+    "## How it was tested",
+    report.tested.commands.length > 0 ? report.tested.commands.map((c) => `- \`${c}\``).join("\n") : `Not tested: ${report.tested.skipReason}`,
+    "",
+    `Risk: **${spec.risk}**${spec.riskReasons.length > 0 ? ` (${spec.riskReasons.map((r) => RISK_LABEL[r]).join(", ")})` : ""}${spec.raisedBecause ? `. ${spec.raisedBecause}` : ""}`,
+  ].join("\n");
+}

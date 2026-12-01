@@ -21,8 +21,8 @@ export function TaskBoard({
       <header className="section-head">
         <h2 id="board-title">Task board</h2>
         <span className="board-actions">
-          <span className="muted">One task, one branch, one pull request</span>
-          {tasks.some((t) => t.status === "review" && t.prUrl) && <CheckPrsButton />}
+          <span className="muted">Spec → build → checks → you</span>
+          {tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton />}
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="Close the task board (Esc)">
               ×
@@ -30,12 +30,16 @@ export function TaskBoard({
           )}
         </span>
       </header>
-      <div className="columns">
+      <div className="columns" style={{ gridTemplateColumns: columnSizes(tasks) }}>
         {TASK_COLUMNS.map((col) => {
           const items = tasks.filter((t) => t.status === col.status).sort((a, b) => b.updatedAt - a.updatedAt);
           return (
-            <div key={col.status} className={`column col-${col.status}`} aria-label={`${col.label}: ${items.length}`}>
-              <div className="column-head">
+            <div
+              key={col.status}
+              className={`column col-${col.status}${items.length === 0 ? " column-empty" : ""}`}
+              aria-label={`${col.label}: ${items.length}`}
+            >
+              <div className="column-head" title={col.hint}>
                 <span className="dot" />
                 {col.label}
                 <span className="count">{items.length}</span>
@@ -99,6 +103,8 @@ function TaskCard({
       <p className="card-title">{task.title}</p>
       {task.note && <p className="card-note">{task.note}</p>}
       {waitsFor.length > 0 && <p className="card-waits">Waits for {waitsFor.map((t) => `"${t!.title}"`).join(", ")}</p>}
+      {task.spec && <SpecSummary task={task} />}
+      {task.checks && task.checks.length > 0 && <Checks checks={task.checks} />}
       {task.status === "review" && task.pr && <PrBadges pr={task.pr} />}
       <div className="card-meta">
         {agent ? (
@@ -135,14 +141,112 @@ function TaskCard({
 
 /** A PR's health at a glance: ready, or what's in the way. */
 function PrBadges({ pr }: { pr: NonNullable<Task["pr"]> }) {
-  if (pr.ready) return <p className="pr-badges"><span className="badge badge-ready">Ready to merge</span></p>;
+  if (pr.ready)
+    return (
+      <p className="pr-badges">
+        <span className="badge badge-ready">Ready to merge</span>
+      </p>
+    );
   return (
     <p className="pr-badges">
       {pr.conflicts && <span className="badge badge-bad">Merge conflicts</span>}
-      {pr.checks === "failing" && <span className="badge badge-bad" title={pr.failing.join(", ")}>CI failing</span>}
+      {pr.checks === "failing" && (
+        <span className="badge badge-bad" title={pr.failing.join(", ")}>
+          CI failing
+        </span>
+      )}
       {pr.checks === "pending" && <span className="badge">CI running</span>}
       {pr.review === "changes_requested" && <span className="badge badge-bad">Changes requested</span>}
       {pr.review === "pending" && <span className="badge">Awaiting review</span>}
     </p>
   );
+}
+
+/** Risk, how many acceptance criteria are met, and the spec itself (open it to read). */
+function SpecSummary({ task }: { task: Task }) {
+  const spec = task.spec!;
+  const answers = new Map((task.build?.criteria ?? []).map((c) => [c.criterion, c]));
+  const met = task.build ? task.build.criteria.filter((c) => c.met).length : null;
+  return (
+    <details className="spec">
+      <summary>
+        <span
+          className={`risk risk-${spec.risk}`}
+          title={spec.raisedBecause ?? (spec.risk === "high" ? "High risk: gets every check" : "Low risk")}
+        >
+          {spec.risk === "high" ? "High risk" : "Low risk"}
+          {spec.raisedBecause ? " ↑" : ""}
+        </span>
+        <span className="spec-count">{met === null ? `${spec.acceptance.length} criteria` : `${met}/${spec.acceptance.length} met`}</span>
+      </summary>
+      <div className="spec-body">
+        <p className="spec-goal">{spec.goal}</p>
+        {spec.raisedBecause && <p className="spec-raised">{spec.raisedBecause}</p>}
+        <ol className="spec-criteria">
+          {spec.acceptance.map((a, i) => {
+            const answer = answers.get(i + 1);
+            return (
+              <li key={i} className={answer ? (answer.met ? "met" : "unmet") : ""}>
+                <span className="crit-mark" aria-label={answer ? (answer.met ? "Met" : "Not met") : "Not answered yet"}>
+                  {answer ? (answer.met ? "✓" : "✗") : "○"}
+                </span>
+                <span>
+                  {a}
+                  {answer && <span className="crit-evidence">{answer.evidence}</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+        {spec.edgeCases.length > 0 && (
+          <p className="spec-edges">
+            <strong>Edge cases:</strong> {spec.edgeCases.join("; ")}
+          </p>
+        )}
+        {task.build && (
+          <p className="spec-tested">
+            <strong>Tested:</strong>{" "}
+            {task.build.tested.commands.length > 0
+              ? task.build.tested.commands.map((c) => <code key={c}>{c}</code>)
+              : task.build.tested.skipReason}
+          </p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+const CHECK_MARK: Record<NonNullable<Task["checks"]>[number]["status"], string> = {
+  skipped: "–",
+  pending: "…",
+  running: "●",
+  passed: "✓",
+  failed: "✗",
+};
+const CHECK_LABEL = { qa: "QA", security: "Security", review: "Review" } as const;
+
+/** The checks after building: QA, security (high risk) and review, each with its state. */
+function Checks({ checks }: { checks: NonNullable<Task["checks"]> }) {
+  return (
+    <p className="checks-row" aria-label="Checks">
+      {checks.map((c) => (
+        <span
+          key={c.gate}
+          className={`check-chip c-${c.status}`}
+          title={
+            c.status === "skipped"
+              ? `${CHECK_LABEL[c.gate]}: skipped, nobody hired for it yet`
+              : `${CHECK_LABEL[c.gate]}: ${c.status}${c.note ? `. ${c.note}` : ""}`
+          }
+        >
+          <span aria-hidden="true">{CHECK_MARK[c.status]}</span> {CHECK_LABEL[c.gate]}
+        </span>
+      ))}
+    </p>
+  );
+}
+
+/** Columns with cards get the room; empty ones shrink to a slim rail, so seven fit without squashing cards. */
+export function columnSizes(tasks: Pick<Task, "status">[]): string {
+  return TASK_COLUMNS.map((col) => (tasks.some((t) => t.status === col.status) ? "minmax(200px, 1fr)" : "minmax(96px, 108px)")).join(" ");
 }

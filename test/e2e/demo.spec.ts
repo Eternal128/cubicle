@@ -35,6 +35,15 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   const done = page.getByLabel(/^Done: \d+$/);
   await expect(done).toHaveAttribute("aria-label", "Done: 3", { timeout: 30_000 });
   await expect(page.locator(".card .branch").first()).toContainText("feat/");
+
+  // Every task carries a checked spec, and the builder's evidence for each criterion.
+  const card = page.locator(".col-done .card").filter({ hasText: "Add a dark mode toggle" });
+  await expect(card.locator(".spec summary")).toContainText("Low risk");
+  await expect(card.locator(".spec summary")).toContainText("3/3 met");
+  await card.locator(".spec summary").click();
+  await expect(card.locator(".spec-criteria li")).toHaveCount(3);
+  await expect(card.locator(".spec-criteria li.met").first()).toContainText("A switch in the header toggles light and dark");
+  await expect(card.locator(".checks-row")).toContainText("QA");
   await expect(page.locator(".msg").filter({ hasText: "Opened PR" }).first()).toBeVisible();
   await expect(page.locator(".spend")).not.toHaveText("$0.00");
   await page.keyboard.press("Escape");

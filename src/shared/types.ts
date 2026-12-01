@@ -38,7 +38,46 @@ export interface Agent {
   turns: number;
 }
 
-export type TaskStatus = "backlog" | "assigned" | "in_progress" | "review" | "done";
+/**
+ * backlog: waiting on other tasks · spec_ready: specced, can be assigned ·
+ * checks: built, going through QA / security / review · review: ready for you.
+ */
+export type TaskStatus = "backlog" | "spec_ready" | "assigned" | "in_progress" | "checks" | "review" | "done";
+
+/** Why a task is high risk. */
+export type RiskReason = "auth" | "payments" | "data" | "infra" | "security" | "public_api";
+
+/** What the lead writes before anyone builds: checked by Cubicle when the task is created. */
+export interface TaskSpec {
+  goal: string;
+  /** What "done" means, one testable line each. The builder answers each by number. */
+  acceptance: string[];
+  edgeCases: string[];
+  risk: "low" | "high";
+  riskReasons: RiskReason[];
+  /** Files to start with (they exist in the repo). */
+  files: string[];
+  /** Lines quoted from AGENTS.md / CLAUDE.md that apply (they really are in there). */
+  rules: string[];
+  /** Set when Cubicle raised the risk itself, and why. */
+  raisedBecause?: string;
+}
+
+/** What the builder hands over with the pull request. */
+export interface BuildReport {
+  summary: string;
+  tested: { commands: string[]; skipReason?: string };
+  criteria: { criterion: number; met: boolean; evidence: string }[];
+}
+
+/** A check a built task goes through. */
+export type CheckGate = "qa" | "security" | "review";
+export interface CheckStep {
+  gate: CheckGate;
+  /** skipped: nobody hired for it. */
+  status: "skipped" | "pending" | "running" | "passed" | "failed";
+  note?: string;
+}
 
 export interface Task {
   id: string;
@@ -58,6 +97,12 @@ export interface Task {
   dependsOn?: string[];
   /** The open PR's health, from GitHub: review, checks, conflicts. */
   pr?: PrStatus;
+  /** The lead's spec (every task created since specs began has one). */
+  spec?: TaskSpec;
+  /** The builder's handoff: how each acceptance criterion was met, and how it was tested. */
+  build?: BuildReport;
+  /** The checks after building, in order. */
+  checks?: CheckStep[];
   createdAt: number;
   updatedAt: number;
 }
@@ -162,10 +207,12 @@ export type ServerEvent =
   | { type: "log"; entry: LogEntry }
   | { type: "team"; running: boolean };
 
-export const TASK_COLUMNS: { status: TaskStatus; label: string }[] = [
-  { status: "backlog", label: "Backlog" },
-  { status: "assigned", label: "Assigned" },
-  { status: "in_progress", label: "In progress" },
-  { status: "review", label: "In review" },
-  { status: "done", label: "Done" },
+export const TASK_COLUMNS: { status: TaskStatus; label: string; short: string; hint: string }[] = [
+  { status: "backlog", label: "Backlog", short: "WAITING", hint: "Waiting on another task to be merged" },
+  { status: "spec_ready", label: "Spec ready", short: "SPEC", hint: "Specced and checked, ready for a builder" },
+  { status: "assigned", label: "Assigned", short: "ASSIGNED", hint: "A builder has it" },
+  { status: "in_progress", label: "In progress", short: "DOING", hint: "Being built" },
+  { status: "checks", label: "Checks", short: "CHECKS", hint: "Built, going through QA, security and review" },
+  { status: "review", label: "Ready for you", short: "READY", hint: "Pull request open: yours to review and merge" },
+  { status: "done", label: "Done", short: "DONE", hint: "Merged" },
 ];

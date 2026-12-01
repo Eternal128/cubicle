@@ -3,7 +3,7 @@
 // set to "merge" after a delay so the demo reaches Done on its own, and the
 // demo's pretend reviewer can leave a comment on the first PR, which then
 // merges only after the author pushes a fix.
-import type { Desk, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
+import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 interface MemoryPullRequest {
   branch: string;
@@ -34,6 +34,7 @@ const later = (ms: number, fn: () => void) => {
 
 export class MemoryWorkspace implements Workspace {
   readonly name = "memory";
+  readonly baseBranch = "main";
   readonly desks = new Map<string, Desk>();
   readonly commits = new Map<string, string[]>();
   readonly pullRequests = new Map<string, MemoryPullRequest>();
@@ -155,6 +156,23 @@ export class MemoryWorkspace implements Workspace {
 
   githubPausedUntil(): number {
     return 0;
+  }
+
+  /** Test and demo helpers: the pretend repo's files, and what each branch changes. */
+  readonly files = new Map<string, string>();
+  readonly branchChanges = new Map<string, FileChange[]>();
+
+  async repoFile(path: string): Promise<string | null> {
+    return this.files.get(path) ?? null;
+  }
+
+  async fileExists(path: string): Promise<boolean> {
+    // The demo repo is pretend: any sensible path exists unless a test says otherwise.
+    return this.files.size === 0 ? !path.startsWith("/") && !path.includes("..") : this.files.has(path);
+  }
+
+  async changedFiles(branch: string): Promise<FileChange[]> {
+    return [...(this.branchChanges.get(branch) ?? [])];
   }
 
   async replyToPullRequest(url: string, body: string): Promise<void> {

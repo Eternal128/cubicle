@@ -1,0 +1,95 @@
+// Specs and handoffs through the real tool host, with the in-memory repo:
+// Cubicle, not the agents, decides whether a task can move on.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { App } from "../../src/server/app.js";
+import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
+import { demoApp } from "../helpers.js";
+
+let app: App;
+let ws: MemoryWorkspace;
+beforeEach(async () => {
+  app = await demoApp();
+  ws = app.workspace as MemoryWorkspace;
+});
+afterEach(() => app.close());
+
+const base = { description: "Context.", goal: "Let people do the thing", acceptance: ["It does the thing", "It has a test"], risk: "low" as const };
+
+describe("writing a spec", () => {
+  it("makes a checked task ready to assign", async () => {
+    const reply = await app.tools.createTask("lead", { ...base, title: "Add a dark mode toggle" });
+    expect(reply).toMatch(/^Created task_\w+: "Add a dark mode toggle" \(low risk\)\. Its spec is checked/);
+    expect(app.store.tasks()[0]).toMatchObject({ status: "spec_ready", spec: { risk: "low", acceptance: base.acceptance } });
+  });
+
+  it("raises a risky task to high risk, and says why", async () => {
+    const reply = await app.tools.createTask("lead", { ...base, title: "Add a login page" });
+    expect(reply).toMatch(/\(high risk\).*Raised to high risk: "login" \(sign-in and access\)\./);
+    expect(app.store.tasks()[0]!.spec).toMatchObject({ risk: "high", riskReasons: ["auth"] });
+  });
+
+  it("refuses high risk without reasons, missing files, and rules that aren't in AGENTS.md", async () => {
+    await expect(app.tools.createTask("lead", { ...base, title: "A", risk: "high" })).rejects.toThrow(/High risk needs riskReasons/);
+    ws.files.set("src/app.ts", "");
+    ws.files.set("AGENTS.md", "## Rules\n- Never commit to `main` directly.");
+    await expect(app.tools.createTask("lead", { ...base, title: "B", files: ["src/nope.ts"] })).rejects.toThrow(/don't exist in the repo: src\/nope.ts/);
+    await expect(app.tools.createTask("lead", { ...base, title: "C", rules: ["Use tabs"] })).rejects.toThrow(/aren't in AGENTS.md or CLAUDE.md: "Use tabs"/);
+    await expect(app.tools.createTask("lead", { ...base, title: "D", files: ["src/app.ts"], rules: ["never commit to main directly"] })).resolves.toMatch(/Created/);
+  });
+});
+
+describe("handing over a build", () => {
+  async function building() {
+    await app.tools.createTask("lead", { ...base, title: "Add a dark mode toggle" });
+    const task = app.store.tasks()[0]!;
+    await app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
+    ws.commit(app.store.task(task.id)!.branch!, "Add dark mode toggle");
+    return app.store.task(task.id)!;
+  }
+  const handoff = {
+    title: "Add dark mode toggle",
+    body: "Adds the toggle.",
+    tested: { commands: ["npm test"] },
+    criteria: [
+      { criterion: 1, met: true, evidence: "Header.tsx" },
+      { criterion: 2, met: true, evidence: "theme.test.ts" },
+    ],
+  };
+
+  it("needs every acceptance criterion answered", async () => {
+    await building();
+    await expect(app.tools.openPullRequest("ada", { ...handoff, criteria: handoff.criteria.slice(0, 1) })).rejects.toThrow(/criterion 2 has no answer/);
+  });
+
+  it("refuses a branch that deletes or moves away existing tests", async () => {
+    const task = await building();
+    ws.branchChanges.set(task.branch!, [
+      { status: "D", path: "tests/cart.test.ts" },
+      { status: "R090", from: "tests/theme.test.ts", path: "src/theme-check.ts" },
+    ]);
+    await expect(app.tools.openPullRequest("ada", handoff)).rejects.toThrow(
+      /removes tests that exist on main:\n- tests\/cart.test.ts\n- tests\/theme.test.ts → src\/theme-check.ts\nPut them back \(git restore --source=main/,
+    );
+  });
+
+  it("raises the risk when the branch touches risky files, records the handoff, and adds the checklist to the PR", async () => {
+    const task = await building();
+    ws.branchChanges.set(task.branch!, [{ status: "M", path: "src/auth/session.ts" }]);
+    await expect(app.tools.openPullRequest("ada", handoff)).resolves.toMatch(/Opened PR/);
+    const after = app.store.task(task.id)!;
+    expect(after).toMatchObject({
+      status: "review", // nobody's hired for checks yet: straight to you
+      spec: { risk: "high", riskReasons: ["auth"] },
+      build: { tested: { commands: ["npm test"] } },
+      checks: [
+        { gate: "qa", status: "skipped" },
+        { gate: "security", status: "skipped" },
+        { gate: "review", status: "skipped" },
+      ],
+    });
+    expect(after.note).toMatch(/Raised to high risk: src\/auth\/session.ts/);
+    const pr = [...ws.pullRequests.values()][0]!;
+    expect(pr.body).toContain("- [x] It does the thing — Header.tsx");
+    expect(pr.body).toContain("## How it was tested\n- `npm test`");
+  });
+});

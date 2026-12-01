@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyRiskFloor,
+  checkBuildReport,
+  checkRoute,
+  isTestPath,
+  missingRules,
+  prSection,
+  removedTests,
+  riskSignals,
+  safeRepoPath,
+  specText,
+} from "../../src/server/core/spec.js";
+import { parseNameStatus } from "../../src/server/workspace/git.js";
+import type { TaskSpec } from "../../src/shared/types.js";
+
+const spec = (over: Partial<TaskSpec> = {}): TaskSpec => ({
+  goal: "Let people pick a theme",
+  acceptance: ["A toggle in the header switches themes", "The choice survives a reload"],
+  edgeCases: [],
+  risk: "low",
+  riskReasons: [],
+  files: [],
+  rules: [],
+  ...over,
+});
+
+describe("the risk floor", () => {
+  it("spots risky work by its words and by its files", () => {
+    expect(riskSignals(["Add a login page"], []).map((s) => s.reason)).toEqual(["auth"]);
+    expect(riskSignals(["Refund an order through Stripe"], []).map((s) => s.reason)).toEqual(["payments"]);
+    expect(riskSignals([], ["db/migrations/004_add_users.sql"]).map((s) => s.reason)).toEqual(["data"]);
+    expect(riskSignals([], [".github/workflows/ci.yml"]).map((s) => s.reason)).toEqual(["infra"]);
+    expect(riskSignals([], ["src/auth/session.ts"]).map((s) => s.reason)).toEqual(["auth"]);
+  });
+
+  it("doesn't cry wolf at ordinary words", () => {
+    expect(riskSignals(["Show a shipping estimate at checkout", "Use the design tokens", "Add a dark mode toggle"], ["src/cart/total.ts"])).toEqual([]);
+  });
+
+  it("raises a low-risk spec that looks risky, and says why", () => {
+    const { spec: raised, raised: why } = applyRiskFloor(spec(), riskSignals(["Add a login page"], []));
+    expect(raised).toMatchObject({ risk: "high", riskReasons: ["auth"] });
+    expect(why).toBe('Raised to high risk: "login" (sign-in and access).');
+    expect(raised.raisedBecause).toBe(why);
+  });
+
+  it("leaves honest specs alone, and adds reasons a high-risk spec missed", () => {
+    expect(applyRiskFloor(spec(), []).raised).toBeNull();
+    const high = applyRiskFloor(spec({ risk: "high", riskReasons: ["payments"] }), riskSignals(["login"], []));
+    expect(high).toMatchObject({ raised: null, spec: { riskReasons: ["payments", "auth"] } });
+  });
+});
+
+describe("spec checks", () => {
+  it("finds quoted rules in AGENTS.md, ignoring case, spacing and Markdown", () => {
+    const agents = "## Git rules\n- **Never** commit to `main` directly.\n- Branch names are feat/<name>.";
+    expect(missingRules(["never commit to main   directly."], [agents])).toEqual([]);
+    expect(missingRules(["Always use tabs"], [agents])).toEqual(["Always use tabs"]);
+  });
+
+  it("only takes paths inside the repo", () => {
+    expect(safeRepoPath("src/app.ts")).toBe(true);
+    expect(safeRepoPath("/etc/passwd")).toBe(false);
+    expect(safeRepoPath("src/../../secrets")).toBe(false);
+  });
+});
+
+describe("the build-done handoff", () => {
+  const tested = { commands: ["npm test"] };
+  const answer = (criterion: number, evidence = "theme.test.ts passes") => ({ criterion, met: true, evidence });
+
+  it("needs every criterion answered once, with evidence, and how it was tested", () => {
+    expect(checkBuildReport(spec(), { tested, criteria: [answer(1), answer(2)] })).toBeNull();
+    expect(checkBuildReport(spec(), { tested: { commands: [] }, criteria: [answer(1), answer(2)] })).toMatch(/Say how you tested it/);
+    expect(checkBuildReport(spec(), { tested: { commands: [], skipReason: "Copy change only" }, criteria: [answer(1), answer(2)] })).toBeNull();
+    expect(checkBuildReport(spec(), { tested, criteria: [answer(1)] })).toBe(
+      'Acceptance criterion 2 has no answer. For each one, say met or not met, with evidence: 2. "The choice survives a reload"',
+    );
+    expect(checkBuildReport(spec(), { tested, criteria: [answer(1), answer(1), answer(2)] })).toMatch(/criterion 1 is answered twice/);
+    expect(checkBuildReport(spec(), { tested, criteria: [answer(1), answer(2), answer(3)] })).toMatch(/criterion 3 doesn't exist/);
+    expect(checkBuildReport(spec(), { tested, criteria: [answer(1), answer(2, " ")] })).toMatch(/criterion 2 needs evidence/);
+  });
+
+  it("puts the checklist and how it was tested in the pull request", () => {
+    const body = prSection(spec({ risk: "high", riskReasons: ["auth"], raisedBecause: "Raised to high risk: login." }), {
+      summary: "",
+      tested,
+      criteria: [answer(1, "Header.tsx"), { criterion: 2, met: false, evidence: "Not done: needs a decision" }],
+    });
+    expect(body).toContain("- [x] A toggle in the header switches themes — Header.tsx");
+    expect(body).toContain("- [ ] The choice survives a reload — Not done: needs a decision");
+    expect(body).toContain("- `npm test`");
+    expect(body).toContain("Risk: **high** (sign-in and access). Raised to high risk: login.");
+  });
+
+  it("shows the builder the criteria by number", () => {
+    expect(specText(spec({ files: ["src/Header.tsx"] }))).toMatch(/1\. A toggle in the header switches themes\n2\. The choice survives a reload[\s\S]*Start with: src\/Header.tsx/);
+  });
+});
+
+describe("checks after building", () => {
+  it("gives every task QA and review, high-risk ones security too, and skips roles nobody's hired", () => {
+    expect(checkRoute("low", new Set())).toEqual([
+      { gate: "qa", status: "skipped" },
+      { gate: "review", status: "skipped" },
+    ]);
+    expect(checkRoute("high", new Set(["qa"])).map((c) => `${c.gate}:${c.status}`)).toEqual(["qa:pending", "security:skipped", "review:skipped"]);
+  });
+});
+
+describe("the base-branch test guard", () => {
+  it("knows test files across languages", () => {
+    for (const p of ["tests/cart.test.ts", "src/__tests__/a.js", "app/spec/user_spec.rb", "src/theme.spec.tsx", "test_math.py", "pkg/math_test.go", "e2e/home.spec.ts", "src/UserTest.java"]) {
+      expect(isTestPath(p), p).toBe(true);
+    }
+    for (const p of ["src/testing-library.ts", "src/contest.ts", "README.md"]) expect(isTestPath(p), p).toBe(false);
+  });
+
+  it("flags deleted tests and tests moved out of a test path, not edits or moves within tests", () => {
+    const changes = parseNameStatus(
+      ["M\ttests/cart.test.ts", "D\ttests/old.test.ts", "R092\ttests/theme.test.ts\tsrc/theme-check.ts", "R100\ttests/a.test.ts\ttests/unit/a.test.ts", "A\tsrc/new.ts"].join("\n"),
+    );
+    expect(changes[2]).toEqual({ status: "R092", from: "tests/theme.test.ts", path: "src/theme-check.ts" });
+    expect(removedTests(changes)).toEqual(["tests/old.test.ts", "tests/theme.test.ts → src/theme-check.ts"]);
+  });
+});

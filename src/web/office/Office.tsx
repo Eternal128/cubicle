@@ -239,8 +239,10 @@ function LeadRoom({ room, name }: { room: Rect; name: string }) {
 
 const NOTE_COLORS: Record<Task["status"], string> = {
   backlog: "var(--px-note-1)",
+  spec_ready: "var(--px-note-6)",
   assigned: "var(--px-note-2)",
   in_progress: "var(--px-note-3)",
+  checks: "var(--px-note-7)",
   review: "var(--px-note-4)",
   done: "var(--px-note-5)",
 };
@@ -250,13 +252,8 @@ function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
   const w = Math.floor(box.w / P);
   const h = Math.floor(box.h / P);
   const colW = Math.floor((w - 4) / TASK_COLUMNS.length);
-  const short: Record<Task["status"], string> = {
-    backlog: "TO DO",
-    assigned: "ASSIGNED",
-    in_progress: "DOING",
-    review: "REVIEW",
-    done: "DONE",
-  };
+  // Sticky notes per row, so seven columns still fit on the board.
+  const perRow = Math.max(1, Math.floor((colW - 4) / 5));
   return (
     <g aria-hidden="true">
       <PixelGroup x={box.x} y={box.y}>
@@ -272,11 +269,11 @@ function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
           return (
             <g key={col.status}>
               {c > 0 && <Px x={x} y={3} w={1} h={h - 7} c="var(--px-board-line)" />}
-              {items.slice(0, 12).map((t, i) => (
+              {items.slice(0, perRow * 2).map((t, i) => (
                 <Px
                   key={t.id}
-                  x={x + 3 + (i % 6) * 5}
-                  y={9 + Math.floor(i / 6) * 5}
+                  x={x + 3 + (i % perRow) * 5}
+                  y={9 + Math.floor(i / perRow) * 5}
                   w={4}
                   h={4}
                   c={NOTE_COLORS[t.status]}
@@ -289,7 +286,7 @@ function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
       </PixelGroup>
       {TASK_COLUMNS.map((col, c) => (
         <text key={col.status} className="board-label" x={box.x + (2 + c * colW + 3) * P} y={box.y + 6 * P}>
-          {short[col.status]} {tasks.filter((t) => t.status === col.status).length}
+          {col.short} {tasks.filter((t) => t.status === col.status).length}
         </text>
       ))}
     </g>
