@@ -151,7 +151,8 @@ test("people on the sofa share one row of names, and no two name tags overlap", 
   );
   const overlaps = tags.flatMap((a, i) => tags.slice(i + 1).filter((b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b).map((b) => `${a.name} × ${b.name}`));
   expect(overlaps).toEqual([]);
-  // A name in the shared row still opens that person's desk.
+  // A name in the shared row still opens that person's desk, by mouse or keyboard.
+  await expect(lounge.getByRole("button", { name: "Open Grace's desk" })).toBeVisible();
   await lounge.getByText("Grace").click();
   await expect(page.getByRole("dialog", { name: /Grace/ })).toBeVisible();
 });

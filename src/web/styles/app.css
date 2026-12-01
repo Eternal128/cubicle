@@ -1973,9 +1973,20 @@ kbd {
   max-width: 316px;
   gap: 6px;
   white-space: nowrap;
+  overflow: hidden; /* a crowded sofa never spills names over the office */
 }
 .lounge-name {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
+}
+.lounge-name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .lounge-name:hover {
   text-decoration: underline;
