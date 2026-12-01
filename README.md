@@ -93,8 +93,7 @@ You need [Node.js](https://nodejs.org) 22.12 or newer and Git.
 ```bash
 git clone https://github.com/Eternal128/cubicle.git
 cd cubicle
-npm install
-npm run build
+npm install        # also builds the app
 npm run demo
 ```
 
@@ -264,12 +263,33 @@ You need:
 | [Claude Code](https://claude.com/claude-code), signed in | The agents' brains |
 | [GitHub CLI](https://cli.github.com) (`gh`), signed in | Opening pull requests. If your repo has no GitHub remote, finished work waits on a local branch for you to review instead. |
 
-From the Cubicle folder:
+**1. Install the `cubicle` command.** Either from a release (no build step; replace `1.0.0` with the [latest release](https://github.com/Eternal128/cubicle/releases)):
 
 ```bash
+npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/eternal128-cubicle-1.0.0.tgz
+```
+
+or from a clone:
+
+```bash
+git clone https://github.com/Eternal128/cubicle.git
+cd cubicle
 npm install
-npm run build
-node dist/server/cli.js --repo /path/to/your/repo
+npm install -g .
+```
+
+**2. Check your setup.** In your project:
+
+```bash
+cubicle doctor
+```
+
+It checks Node, Git, the repo, Claude Code, your GitHub remote and `gh`, and says exactly how to fix anything missing.
+
+**3. Start the office** in your project folder:
+
+```bash
+cubicle
 ```
 
 Then tell James what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
@@ -290,12 +310,24 @@ Then tell James what you'd like built. Start small: _"Add a CONTRIBUTING.md with
 | --- | --- | --- |
 | `workers` | 2 | How many workers, 1 to 8 |
 | `model` | Claude Code's default | Which Claude model the agents use |
-| `turnBudgetUsd` | 1 | Spending cap for a single turn |
-| `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you. |
+| `turnBudgetUsd` | 1 | Spending cap for a single turn. Claude Code checks it between model calls, so a turn can go over by up to one call. |
+| `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. |
 | `workerAllowedTools` | none | Extra commands workers may run, like your project's test command |
 | `baseBranch` | your current branch | Where new branches start from |
 
-Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`.
+Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`. Stop it any time with <kbd>Ctrl</kbd>+<kbd>C</kbd>: the next time you start it and click **Start team**, workers pick their tasks back up where they left off.
+
+### Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| Cubicle won't start | Run `cubicle doctor` and fix the ✗ items. |
+| Port 4747 is busy | Cubicle tries the next free port on its own, or pass `--port`. |
+| A desk shows "Stuck" | Click the desk to see what failed, then **Nudge** the agent. |
+| A PR shows "Open PR" instead of a number | `gh` isn't signed in, so Cubicle pushed the branch and linked GitHub's "open a pull request" page. Run `gh auth login` to have PRs opened for you. |
+| A task stays "In review" after you merge | Cubicle checks GitHub every minute. Click **Check PRs** on the task board to check right away. |
+| An agent asks you to raise its budget | Raise `agentBudgetUsd` in `.cubicle/config.json` and restart Cubicle. |
+| Something else went wrong | Look in `.cubicle/cubicle.log`, and please open an issue. |
 
 ---
 
@@ -304,7 +336,8 @@ Cubicle keeps its state in `.cubicle/` and hides it from `git status` without ch
 | Risk | Guard |
 | --- | --- |
 | An agent edits your own checkout | Workers only work in `.cubicle/desks/<name>`. The lead can read the repo but can't edit it. |
-| An agent runs something dangerous | Each role has a **tool allow-list**. `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. |
+| An agent runs something dangerous | Each role has a **tool allow-list**. `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied, and chained shell commands need approval, so they're refused. |
+| Another program acting as an agent | Each agent's tool endpoint needs a secret that's new every run, handed to Claude Code in a private file, never on the command line. |
 | Runaway cost | A spending cap per turn and per agent. At the cap the agent stops and raises a question. |
 | Bad branches or AI-attributed commits | `open_pull_request` refuses any branch that isn't `feat/<name>`, and any commit with an AI co-author line. |
 | Merging unreviewed code | There is no merge tool. You merge. |
@@ -315,7 +348,7 @@ Cubicle keeps its state in `.cubicle/` and hides it from `git status` without ch
 ## Tests
 
 ```bash
-npm test          # 109 unit, integration and system tests (about 5 seconds)
+npm test          # 124 unit, integration and system tests (about 5 seconds)
 npm run e2e       # browser tests with Playwright (after npm run build)
 npm run typecheck # server and UI
 ```
@@ -326,9 +359,23 @@ npm run typecheck # server and UI
 | **Integration** | The tools work through a **real MCP client**; git worktrees work against a **real temporary repo**; the HTTP API rejects other hosts and origins |
 | **System** | A whole scripted team goes from one message to every task merged, deterministically |
 | **End to end** | In a real browser: send a request, answer the agent's question, see every PR merged, open an agent's activity, switch themes |
-| **Live** | A real two-agent Claude Code team opened a real, clean commit on a throwaway repo, for about 4 cents |
+| **Live** | Real Claude Code agents on a real GitHub repo (see below) |
 
-CI runs type checks, tests and the build on Node 22 and 24, and the browser tests on every pull request.
+CI runs type checks, tests and the build on Node 22 and 24, and the browser tests on every pull request. Tagging a version builds, tests and smoke-tests the package before publishing a release.
+
+### Tested live
+
+Every one of these ran with real Claude Code agents against a real, private GitHub repository:
+
+| Scenario | What happened |
+| --- | --- |
+| Two workers at once | The lead split one request into two tasks and handed them out together. Both workers built in parallel, each in their own worktree. |
+| Real pull requests | Each worker committed, and Cubicle pushed the branch and opened the PR on GitHub. The PRs had clean `feat/` branches, a description and test notes, and no AI attribution lines. |
+| Asking the human | A worker used `ask_human` before writing, waited, and used the exact answer in its work. |
+| Restart mid-task | Cubicle was killed while a worker was writing a file. After a restart, the worker resumed its own session and finished the PR. No agent processes were left behind. |
+| Merge detection | After a PR was merged on GitHub, the task moved to Done, the worker's worktree was cleaned up, and the lead reported back. |
+| Spending caps | An agent over its total budget stopped and asked to have the budget raised. |
+| Safety rules | Chained shell commands and `find -exec` were refused, and the agents carried on with allowed tools instead. |
 
 ---
 

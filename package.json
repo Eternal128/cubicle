@@ -1,6 +1,6 @@
 {
   "name": "@eternal128/cubicle",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Run a small team of AI coding agents on your repo and watch them work in an office: a lead plans, workers build on their own branches and open pull requests.",
   "author": "James William Hanzell (https://github.com/Eternal128)",
   "license": "MIT",

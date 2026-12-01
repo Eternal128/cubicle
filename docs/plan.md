@@ -268,6 +268,9 @@ A pixel-art office where agents walk between desks, the whiteboard, the review t
 Playwright end-to-end test of the demo · README written so a beginner gets it, with screenshots and a short GIF · all ADRs · CI green.
 **Done when:** a stranger can clone the repo, run one command and understand what they're seeing.
 
+### Hardening for 1.0 ✅
+Per-run MCP secrets, restart recovery, nudging, `cubicle doctor`, port and `gh` fallbacks, a server log, release packages, and a live test of every real-world path against GitHub (see the README's "Tested live").
+
 ### Phase 4: Wow features
 - **Session replay:** scrub a timeline of a finished session and watch the office replay it, driven by `events.jsonl`.
 - **Hosted demo:** the scripted runtime running fully in the browser, deployed to Vercel, linked from the README.

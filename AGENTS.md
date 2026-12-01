@@ -94,5 +94,6 @@ These are product rules. Code that breaks them is a bug.
 | `npm run dev` | Server in demo mode on :4747 and the UI with hot reload on :5173 |
 | `npm run build` | Builds the UI into `dist/web` and the server into `dist/server` |
 | `npm run demo` | Runs the built app with the scripted team |
+| `npx tsx src/server/cli.ts doctor` | Checks the machine and repo are ready for real agents |
 | `npm run typecheck` | Type-checks server and web |
 | `npm test` | Unit, integration and system tests |
