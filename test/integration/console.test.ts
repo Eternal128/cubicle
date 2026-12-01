@@ -35,6 +35,17 @@ describe.skipIf(process.platform === "win32")("the desk console", () => {
     expect(result.lines).not.toContain("never");
   });
 
+  it("doesn't hand your shell's secrets to commands run in a desk (it holds agent-written code)", async () => {
+    process.env.CUBICLE_TEST_API_TOKEN = "hunter2";
+    try {
+      const run = consoles.start("ada", 'echo "[$CUBICLE_TEST_API_TOKEN]" "$PATH"', mkdtempSync(join(tmpdir(), "cubicle-console-")));
+      const result = await finish(run.id);
+      expect(result.lines[0]).toMatch(/^\[\] \S+/); // no secret, but PATH is there
+    } finally {
+      delete process.env.CUBICLE_TEST_API_TOKEN;
+    }
+  });
+
   it("limits how many run at once per agent", () => {
     for (let i = 0; i < 3; i++) consoles.start("linus", "sleep 5", tmpdir());
     expect(() => consoles.start("linus", "sleep 5", tmpdir())).toThrow(/already running/);

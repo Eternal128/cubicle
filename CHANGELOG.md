@@ -7,6 +7,20 @@
 - Built from `.cubicle/events.jsonl` (served at `/api/history`) or, in the demos, from memory. Read-only: back to live is one click.
 - On phones, the top bar keeps every button on screen: the "question" and "ready to merge" pills (said elsewhere) and the Demo badge make way.
 
+### Agents don't get your shell's secrets
+- Agent processes start from your shell's environment minus anything that looks secret: tokens, keys, passwords, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`, and AWS keys when you use Bedrock) are kept.
+- Cubicle says at start which variables it held back. To give agents one, add its name to `passEnv` in `.cubicle/config.json`, or set it in Settings → Environment.
+
+### No lost work
+- When Cubicle clears a worker's desk (the task merged, or the worker moves to another branch), anything they hadn't committed is stashed first, new files included. The chat tells you how to find it (`git stash list`). If it can't be saved, the desk is left as it is.
+
+### Install
+- Installing a release can't break on the `prepare` script any more: it does nothing outside a source checkout (newer npm versions flag it, and it used to run a build that can't work in an installed package).
+- The package no longer ships the hosted demo's build, which the `cubicle` command never uses.
+
+### Security
+- `.cubicle/` is now private to you (0700), and `config.json` is saved 0600: since Settings can store agents' environment variables and MCP header tokens there, other users on a shared machine could read them. Existing folders are tightened at start, with a one-line notice.
+
 ### Auditors, and a room for every checker (bet)
 - Three new hires in Settings, each read-only like the code reviewer and adapted from an agent-skills persona: a **security auditor** (Radia) for high-risk tasks, an **accessibility auditor** (Vint) for UI work, and a **performance auditor** (Donald) for anything that could get slower.
 - Cubicle routes each task to the auditors it needs, from its words and the files it touches, in a fixed order: QA, security, accessibility, performance, then the code review. Every verdict is checked the same way as the reviewer's.
