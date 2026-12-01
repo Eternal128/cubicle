@@ -156,3 +156,20 @@ for (const [width, height] of [
     await expect(page.getByRole("button", { name: /Task board/ })).toBeVisible();
   });
 }
+
+test("on a tablet with the chat opened and a PR ready, the dock stays clear of the chat", async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: /Team chat/ }).click();
+  await page.locator(".suggestion").first().click();
+  await expect(page.locator(".dock-note")).toContainText("ready for you", { timeout: 30_000 });
+  const chat = await page.locator(".chat-pop").boundingBox();
+  for (const item of await page.locator(".overlay-dock > *").all()) {
+    if (!(await item.isVisible())) continue;
+    const b = (await item.boundingBox())!;
+    expect(b.x + b.width, await item.innerText()).toBeLessThanOrEqual(chat!.x);
+  }
+  // The top overlay keeps its normal width on a landscape phone.
+  await page.setViewportSize({ width: 700, height: 390 });
+  expect((await page.locator(".overlay-top").boundingBox())!.width).toBeLessThanOrEqual(380);
+});

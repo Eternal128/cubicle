@@ -431,6 +431,9 @@ code,
   .chat-open .office-wrap {
     right: 412px;
   }
+}
+/* Wherever the chat floats beside the dock (it's full width below 761px), the dock stops before it. */
+@media (min-width: 761px) {
   .chat-open .overlay-dock {
     max-width: calc(100% - 436px);
   }
@@ -501,9 +504,9 @@ code,
   .overlay-dock .legend {
     display: none;
   }
-  /* Leave the zoom buttons uncovered. */
+  /* Leave the zoom buttons uncovered (and no wider than on a big screen). */
   .overlay-top {
-    width: calc(100% - 76px);
+    width: min(380px, calc(100% - 76px));
   }
 }
 
