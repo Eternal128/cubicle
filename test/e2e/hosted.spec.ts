@@ -125,3 +125,17 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
+
+test("you can hand the lead a GitHub issue, and its task closes it", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "From an issue" }).click();
+  const picker = page.getByRole("dialog", { name: "Start from a GitHub issue" });
+  await expect(picker).toContainText("#14");
+  await expect(picker).toContainText("good first issue");
+  await picker.getByRole("button", { name: "Hand issue #11 to Dr. Deadline" }).click();
+  await expect(picker).toBeHidden();
+  await expect(page.locator(".msg.mine")).toContainText('GitHub issue #11: "Add a Back to top button on long product lists"');
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 1 task, one PR, for issue #11" })).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("b");
+  await expect(page.locator("li.card", { hasText: "Add a Back to top button" })).toContainText("Closes issue #11");
+});

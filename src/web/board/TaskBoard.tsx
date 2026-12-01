@@ -101,6 +101,7 @@ function TaskCard({
   return (
     <li className={`card${task.pr?.ready ? " card-ready" : ""}`}>
       <p className="card-title">{task.title}</p>
+      {task.issue && <p className="card-issue">Closes issue #{task.issue}</p>}
       {task.note && <p className="card-note">{task.note}</p>}
       {waitsFor.length > 0 && <p className="card-waits">Waits for {waitsFor.map((t) => `"${t!.title}"`).join(", ")}</p>}
       {task.spec && <SpecSummary task={task} />}

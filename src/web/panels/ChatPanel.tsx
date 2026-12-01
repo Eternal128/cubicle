@@ -3,6 +3,7 @@ import type { Agent, Message, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { clock } from "../ui/time.js";
+import { IssuePicker } from "./IssuePicker.js";
 
 const DEMO_PROMPTS = ["Polish the store before launch: dark mode, a shipping estimate at checkout, and tests for the cart total."];
 const REAL_PROMPTS = [
@@ -26,6 +27,7 @@ export function ChatPanel({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [picking, setPicking] = useState(false);
   const listRef = useRef<HTMLOListElement>(null);
   const byId = new Map(state.agents.map((a) => [a.id, a]));
 
@@ -59,13 +61,17 @@ export function ChatPanel({
     <section className="panel chat" aria-labelledby="chat-title">
       <header className="section-head">
         <h2 id="chat-title">Team chat</h2>
-        <span className="muted">Talk to anyone on the team</span>
+        <button className="btn small chat-issues" onClick={() => setPicking((p) => !p)} aria-expanded={picking}>
+          From an issue
+        </button>
         {onClose && (
           <button className="icon-btn" onClick={onClose} aria-label="Hide the chat (c)">
             –
           </button>
         )}
       </header>
+
+      {picking && <IssuePicker leadName={lead?.name ?? "the lead"} onClose={() => setPicking(false)} />}
 
       <ol className="messages" ref={listRef} aria-live="polite">
         {state.messages.length === 0 ? (

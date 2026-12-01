@@ -1966,3 +1966,78 @@ kbd {
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 40%, transparent);
 }
+
+/* ---- Start from a GitHub issue ---- */
+.chat-issues {
+  margin-left: auto;
+}
+.issue-picker {
+  margin: 10px 0 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  display: grid;
+  gap: 8px;
+  max-height: 50%;
+  overflow-y: auto;
+}
+.issue-picker .section-head {
+  margin: 0;
+}
+.issue-picker h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.issue-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.issue-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.issue-main {
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.issue-num {
+  font-family: var(--mono);
+  color: var(--ink-3);
+}
+.issue-title {
+  font-weight: 600;
+}
+.issue-labels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.issue-label {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.issue-note {
+  margin: 0;
+}
+.card-issue {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-family: var(--mono);
+  color: var(--ink-3);
+}
