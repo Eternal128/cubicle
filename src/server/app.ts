@@ -5,13 +5,13 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { LEAD_NAME, WORKER_NAMES } from "../shared/names.js";
 import type { CubicleConfig } from "../shared/schemas.js";
-import type { Agent, TeamState } from "../shared/types.js";
 import { Orchestrator } from "./core/orchestrator.js";
 import { Store } from "./core/store.js";
+import { initialState } from "./core/team.js";
 import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
+import { FilePersistence } from "./persistence.js";
 import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
 import type { AgentRuntime } from "./runtime/types.js";
@@ -48,25 +48,7 @@ export interface App {
   close(): Promise<void>;
 }
 
-function makeAgent(id: string, name: string, role: Agent["role"]): Agent {
-  return { id, name, role, status: "off", activity: null, taskId: null, branch: null, sessionId: null, costUsd: 0, turns: 0 };
-}
-
-export function initialState(repoName: string, workers: number, demo: boolean): TeamState {
-  return {
-    repoName,
-    running: false,
-    demo,
-    agents: [
-      makeAgent("lead", LEAD_NAME, "lead"),
-      ...WORKER_NAMES.slice(0, workers).map((name) => makeAgent(name.toLowerCase(), name, "worker")),
-    ],
-    tasks: [],
-    messages: [],
-    actionItems: [],
-    log: [],
-  };
-}
+export { initialState } from "./core/team.js";
 
 /** Listens on `port`, or the next free one (up to 20 tries) if it's taken. 0 picks any. */
 export async function listenOnFreePort(server: Server, port: number): Promise<void> {
@@ -98,8 +80,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     ? new MemoryWorkspace(undefined, undefined, { autoMergeMs: options.demoAutoMergeMs })
     : await GitWorkspace.open(options.repoDir, config.baseBranch);
 
-  const files = demo ? null : { state: join(workspace.root, ".cubicle", "state.json"), events: join(workspace.root, ".cubicle", "events.jsonl") };
-  const store = Store.load(initialState(workspace.repoName, config.workers, demo), files);
+  const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
+  const store = Store.load(initialState(workspace.repoName, config.workers, demo), persistence);
 
   // Late-bound so runtime and tools can reference each other through the orchestrator.
   let tools: ToolHost | null = null;

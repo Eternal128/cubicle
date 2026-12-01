@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 // End-to-end test of the built app in demo mode: a real browser, the real
-// server, the scripted team. Run `npm run build` first.
+// server, the scripted team. Run `npm run build` and `npm run build:demo` first.
 const PORT = 4790;
 
 export default defineConfig({
@@ -16,10 +16,18 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     trace: "retain-on-failure",
   },
-  webServer: {
-    command: `node dist/server/cli.js --demo --no-open --port ${PORT}`,
-    url: `http://localhost:${PORT}/api/state`,
-    reuseExistingServer: false,
-    env: { CUBICLE_DEMO_STEP_MS: "120", CUBICLE_DEMO_MERGE_MS: "3000" },
-  },
+  webServer: [
+    {
+      command: `node dist/server/cli.js --demo --no-open --port ${PORT}`,
+      url: `http://localhost:${PORT}/api/state`,
+      reuseExistingServer: false,
+      env: { CUBICLE_DEMO_STEP_MS: "120", CUBICLE_DEMO_MERGE_MS: "3000" },
+    },
+    {
+      // The hosted demo (what Vercel serves): static files, team in the browser.
+      command: "npx vite preview --outDir ../../dist/demo --port 4791 --strictPort",
+      url: "http://localhost:4791/",
+      reuseExistingServer: false,
+    },
+  ],
 });
