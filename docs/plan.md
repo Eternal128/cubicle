@@ -71,7 +71,8 @@ Cubicle runs an MCP server at `/mcp/<agentId>`. Each agent only sees the tools f
 | `assign_task` | ✓ | | Give a backlog task to an idle worker. Cubicle creates the worker's branch and wakes it up. |
 | `get_my_task` | | ✓ | The worker's current task, branch and instructions |
 | `update_task` | | ✓ | Move the task to `in_progress` and leave a short note |
-| `open_pull_request` | | ✓ | Cubicle checks the branch and commits, pushes, and opens the PR with `gh` |
+| `open_pull_request` | | ✓ | Cubicle checks the branch and commits, pushes, and opens the PR with `gh` (or updates the open one) |
+| `reply_to_review` | | ✓ | Post a reply on the task's PR to the review feedback (signed, never with AI attribution) |
 | `send_message` | ✓ | ✓ | Message another agent, or the human |
 | `ask_human` | ✓ | ✓ | Create an action item and wait for the answer |
 
@@ -229,6 +230,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 006 | **SSE for live updates** | One-way server → browser is all the UI needs. Simpler than WebSockets, and it reconnects on its own. |
 | 007 | **Never merge, never push to main** | You are the review gate. Cubicle checks branches and commit messages before every push. |
 | 008 | **Pixel-art office in SVG, no game engine** | Crisp, themeable (day and night), clickable and tiny; layout, walking routes and sprites are all unit-tested. |
+| 009 | **Review feedback goes back to the author** | The agent who wrote the code fixes it, replies and updates the same PR; its own replies are marked so they never loop. |
 
 ---
 

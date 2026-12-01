@@ -15,6 +15,7 @@ import {
   createTaskInput,
   openPullRequestInput,
   sendMessageInput,
+  replyToReviewInput,
   updateTaskInput,
 } from "../../shared/schemas.js";
 import type { Agent } from "../../shared/types.js";
@@ -34,7 +35,7 @@ async function respond(fn: () => string | Promise<string>): Promise<ToolResult> 
 /** The tool names each role gets. Exported for tests and docs. */
 export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
   lead: ["list_tasks", "create_task", "assign_task", "send_message", "ask_human"],
-  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "send_message", "ask_human"],
+  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human"],
 };
 
 export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
@@ -110,6 +111,18 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
         inputSchema: openPullRequestInput,
       },
       (input) => respond(() => tools.openPullRequest(id, input)),
+    );
+  }
+
+  if (has("reply_to_review")) {
+    server.registerTool(
+      "reply_to_review",
+      {
+        description:
+          "After review feedback: post a short reply on your pull request saying what you changed, and anything you disagreed with and why.",
+        inputSchema: replyToReviewInput,
+      },
+      (input) => respond(() => tools.replyToReview(id, input)),
     );
   }
 

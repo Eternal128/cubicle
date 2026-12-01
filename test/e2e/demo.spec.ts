@@ -28,7 +28,8 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await needsYou.getByRole("button", { name: "Answer" }).click();
   await expect(needsYou).toBeHidden();
 
-  // Every task reaches review with a pull request, then Done once "merged".
+  // Every task reaches review with a pull request, then Done once "merged"
+  // (the first only after its author answers the reviewer's comment).
   const done = page.getByLabel(/^Done: \d+$/);
   await expect(done).toHaveAttribute("aria-label", "Done: 3", { timeout: 30_000 });
   await expect(page.locator(".card .branch").first()).toContainText("feat/");
@@ -40,6 +41,8 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   const drawer = page.getByRole("dialog", { name: "Ada" });
   await expect(drawer).toBeVisible();
   await expect(drawer.locator(".log-entry").filter({ hasText: "Opening a pull request" }).first()).toBeVisible();
+  // A reviewer commented on her first PR; she fixed it and replied before it merged.
+  await expect(drawer.locator(".log-entry").filter({ hasText: "Replying to the review" }).first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
 });

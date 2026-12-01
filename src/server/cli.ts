@@ -100,6 +100,7 @@ async function main() {
     // Demo pacing; the browser test speeds these up.
     demoStepMs: envNumber("CUBICLE_DEMO_STEP_MS"),
     demoAutoMergeMs: demo ? (envNumber("CUBICLE_DEMO_MERGE_MS") ?? 25_000) : undefined,
+    demoReviewMs: demo ? (envNumber("CUBICLE_DEMO_REVIEW_MS") ?? 6_000) : undefined,
   });
 
   const team = app.store.agents().map((a) => a.name).join(", ");

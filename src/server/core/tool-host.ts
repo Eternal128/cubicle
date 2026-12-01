@@ -8,6 +8,7 @@ import type { Agent, Task } from "../../shared/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
 import { assignmentNotice } from "./prompts.js";
+import { CUBICLE_MARKER, feedbackNotice, newFeedback } from "./review.js";
 import type { Store } from "./store.js";
 import { isActive, label, transition } from "./tasks.js";
 
@@ -204,6 +205,25 @@ export class ToolHost {
     return `Opened ${where}${pr ? `: ${pr.url}` : ""}. The task is in review and you're free.`;
   }
 
+  /** A worker replies on its PR to the review feedback it got. */
+  async replyToReview(agentId: string, input: { text: string }): Promise<string> {
+    const agent = this.agent(agentId);
+    this.requireRole(agent, "worker");
+    // Their current task, or (after open_pull_request freed them) their latest PR.
+    const task =
+      (agent.taskId ? this.store.task(agent.taskId) : undefined) ??
+      [...this.store.tasks()].filter((t) => t.assigneeId === agent.id && t.prUrl).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (!task?.prUrl || !/\/pull\/\d+/.test(task.prUrl)) throw new ToolError("You don't have an open pull request to reply on.");
+    const flagged = findAiAttribution(input.text);
+    if (flagged.length > 0) throw new ToolError(`Remove the AI attribution line from your reply: ${flagged[0]}`);
+    try {
+      await this.workspace.replyToPullRequest(task.prUrl, `${input.text.trim()}\n\n_${agent.name}, via Cubicle_ ${CUBICLE_MARKER}`);
+    } catch (error) {
+      throw new ToolError(`Couldn't post the reply: ${(error as Error).message}`);
+    }
+    return "Replied on the pull request.";
+  }
+
   // ---- human (from the UI) ----
 
   humanMessage(text: string, toId?: string): void {
@@ -247,8 +267,46 @@ export class ToolHost {
       } else if (state === "closed") {
         this.moveTask(task, "assigned", { note: "PR closed without merging" });
         if (task.assigneeId) this.notify(this.store.lead().id, "Cubicle", `The PR for ${task.id} was closed without merging.`);
+      } else if (state === "open") {
+        await this.collectFeedback(task);
       }
     }
+  }
+
+  /**
+   * The review-comment loop: new feedback on an open PR goes back to the
+   * worker who wrote it, with the branch checked out and up to date. If they're
+   * busy with another task, it waits (unhandled) until they're free.
+   */
+  private async collectFeedback(task: Task): Promise<void> {
+    if (!task.prUrl || !/\/pull\/\d+/.test(task.prUrl)) return; // no real PR yet (local branch or manual link)
+    const items = await this.workspace.pullRequestFeedback(task.prUrl).catch(() => null);
+    if (!items) return;
+    const { fresh, seen } = newFeedback(task, items);
+    if (fresh.length === 0) {
+      if (seen.length !== (task.reviewSeen ?? []).length) this.store.updateTask(task.id, { reviewSeen: seen });
+      return;
+    }
+
+    const worker = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
+    if (!worker || !task.branch) return;
+    if (worker.taskId && worker.taskId !== task.id) {
+      const note = `Review feedback waiting for ${worker.name}`;
+      if (task.note !== note) this.store.updateTask(task.id, { note });
+      return; // handled once they're free
+    }
+
+    try {
+      await this.workspace.createDesk(worker.name, task.branch);
+    } catch (error) {
+      this.store.log(worker.id, "error", `Couldn't set up the desk for review feedback: ${(error as Error).message}`);
+      return;
+    }
+    const who = [...new Set(fresh.map((i) => i.author))].join(", ");
+    this.moveTask(task, "in_progress", { note: `Addressing review feedback from ${who}`, reviewSeen: seen });
+    this.store.updateAgent(worker.id, { taskId: task.id, branch: task.branch });
+    this.notify(worker.id, "Cubicle", feedbackNotice(task, fresh));
+    this.notify(this.store.lead().id, "Cubicle", `Review feedback from ${who} on "${task.title}" went back to ${worker.name}.`);
   }
 
   private async releaseDesk(task: Task) {

@@ -32,6 +32,8 @@ export interface AppOptions {
   demoStepMs?: number;
   /** Demo: merge PRs automatically after this long, so tasks reach Done. */
   demoAutoMergeMs?: number;
+  /** Demo: a pretend reviewer comments on the first PR this long after it opens. */
+  demoReviewMs?: number;
   /** How often to check open PRs on GitHub. */
   prSyncMs?: number;
   claudeCommand?: string;
@@ -77,7 +79,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const { config, demo } = options;
 
   const workspace: Workspace = demo
-    ? new MemoryWorkspace(undefined, undefined, { autoMergeMs: options.demoAutoMergeMs })
+    ? new MemoryWorkspace(undefined, undefined, { autoMergeMs: options.demoAutoMergeMs, reviewFirstPrMs: options.demoReviewMs })
     : await GitWorkspace.open(options.repoDir, config.baseBranch);
 
   const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));

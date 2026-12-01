@@ -10,6 +10,7 @@ export type Cue =
   | "scheme" // the lead hands a worker a mission
   | "question" // an agent needs you
   | "pr" // a pull request opened
+  | "review" // review feedback came back
   | "done" // a task finished
   | "error"; // an agent got stuck
 
@@ -35,6 +36,7 @@ export function cuesBetween(prev: TeamState | null, next: TeamState): Cue[] {
     if (!before) cues.add("note");
     else if (before.status !== task.status) {
       if (task.status === "review") cues.add("pr");
+      if (task.status === "in_progress" && before.status === "review") cues.add("review");
       if (task.status === "done") cues.add("done");
     }
   }
@@ -45,7 +47,7 @@ export function cuesBetween(prev: TeamState | null, next: TeamState): Cue[] {
   }
 
   // The most important sound wins when several happen at once.
-  const priority: Cue[] = ["question", "done", "pr", "error", "message", "scheme", "start", "note", "chat"];
+  const priority: Cue[] = ["question", "review", "done", "pr", "error", "message", "scheme", "start", "note", "chat"];
   return priority.filter((c) => cues.has(c)).slice(0, 2);
 }
 

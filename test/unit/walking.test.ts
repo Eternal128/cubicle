@@ -98,6 +98,14 @@ describe("choreography", () => {
     ]);
   });
 
+  it("sends a worker back to the review tray when feedback comes in", () => {
+    const before = start();
+    before.tasks = [{ id: "a", title: "A", description: "", status: "review", assigneeId: "ada", branch: "feat/a", prUrl: "https://github.com/o/r/pull/1", note: null, createdAt: 1, updatedAt: 1 }];
+    const after = structuredClone(before);
+    after.tasks[0]!.status = "in_progress";
+    expect(errandsBetween(before, after)).toEqual([{ agentId: "ada", to: { kind: "tray" }, dwellMs: 1000 }]);
+  });
+
   it("doesn't walk anyone over for messages to or from the human", () => {
     const before = start();
     const after = structuredClone(before);

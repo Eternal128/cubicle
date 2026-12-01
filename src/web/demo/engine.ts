@@ -15,9 +15,10 @@ import type { ServerEvent } from "../../shared/types.js";
 const fast = typeof location !== "undefined" && new URLSearchParams(location.search).get("speed") === "fast";
 const STEP_MS = fast ? 120 : 900;
 const AUTO_MERGE_MS = fast ? 3_000 : 20_000;
+const REVIEW_MS = fast ? 800 : 6_000;
 const PR_SYNC_MS = 2_000;
 
-const workspace = new MemoryWorkspace(undefined, undefined, { autoMergeMs: AUTO_MERGE_MS });
+const workspace = new MemoryWorkspace(undefined, undefined, { autoMergeMs: AUTO_MERGE_MS, reviewFirstPrMs: REVIEW_MS });
 const store = Store.load(initialState(workspace.repoName, 2, true), null);
 let tools: ToolHost | null = null;
 const runtime = new ScriptedRuntime({ store, tools: () => tools!, workspace, stepMs: STEP_MS });

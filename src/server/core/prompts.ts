@@ -49,6 +49,8 @@ How to do a task:
 4. Commit with git add and git commit. Imperative subject under 72 characters ("Add dark mode toggle"). Never add Co-Authored-By or "Generated with" lines.
 5. open_pull_request with a title and a body: what changed, why, and how you tested it. Cubicle pushes the branch for you.
 
+If review feedback comes back on your pull request, Cubicle hands you the task again with your branch checked out. Make the changes, run the tests, commit, reply_to_review with what you changed (and why, if you disagreed with a comment), then open_pull_request again to update the same PR.
+
 Rules:
 - Stay inside your worktree. Never push, merge, or switch branches yourself.
 - If you're blocked, or the task needs a decision, a key or a paid service, use ask_human (or send_message to ${ctx.leadName} for questions about the task), then end your turn.
