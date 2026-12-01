@@ -21,6 +21,8 @@ const server = {
   send: (text: string, to?: string) => post("/api/messages", { text, ...(to ? { to } : {}) }),
   answer: (id: string, answer: string) => post(`/api/actions/${id}/answer`, { answer }),
   nudge: (agentId: string) => post(`/api/agents/${agentId}/nudge`),
+  control: (agentId: string, action: "pause" | "resume" | "restart") => post(`/api/agents/${agentId}/${action}`),
+  dismiss: (id: string) => post(`/api/actions/${id}/dismiss`),
   markDone: (taskId: string) => post(`/api/tasks/${taskId}/done`),
   syncPullRequests: () => post("/api/tasks/sync"),
 };
@@ -36,6 +38,8 @@ const browser: typeof server = {
   send: async (text, to) => (await engine()).actions.send(text, to),
   answer: async (id, answer) => (await engine()).actions.answer(id, answer),
   nudge: async (agentId) => (await engine()).actions.nudge(agentId),
+  control: async (agentId, action) => (await engine()).actions.control(agentId, action),
+  dismiss: async (id) => (await engine()).actions.dismiss(id),
   markDone: async (taskId) => (await engine()).actions.markDone(taskId),
   syncPullRequests: async () => (await engine()).actions.syncPullRequests(),
 };

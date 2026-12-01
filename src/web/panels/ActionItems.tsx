@@ -63,6 +63,19 @@ function ActionCard({ item, agent }: { item: ActionItem; agent: Agent | undefine
         <button className="btn primary" disabled={!answer.trim() || busy}>
           Answer
         </button>
+        <button
+          type="button"
+          className="btn ghost"
+          disabled={busy}
+          title="Close it without answering; the agent goes with its best judgment"
+          onClick={async () => {
+            setBusy(true);
+            setError(await api.dismiss(item.id));
+            setBusy(false);
+          }}
+        >
+          Dismiss
+        </button>
       </form>
       {error && <p className="error small">{error}</p>}
     </li>

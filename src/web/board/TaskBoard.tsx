@@ -42,7 +42,13 @@ export function TaskBoard({
               </div>
               <ol className="cards">
                 {items.map((task) => (
-                  <TaskCard key={task.id} task={task} agent={agents.find((a) => a.id === task.assigneeId)} onSelectAgent={onSelectAgent} />
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    tasks={tasks}
+                    agent={agents.find((a) => a.id === task.assigneeId)}
+                    onSelectAgent={onSelectAgent}
+                  />
                 ))}
                 {items.length === 0 && <li className="empty-col">Nothing here</li>}
               </ol>
@@ -73,14 +79,27 @@ function CheckPrsButton() {
   );
 }
 
-function TaskCard({ task, agent, onSelectAgent }: { task: Task; agent: Agent | undefined; onSelectAgent: (id: string) => void }) {
+function TaskCard({
+  task,
+  tasks,
+  agent,
+  onSelectAgent,
+}: {
+  task: Task;
+  tasks: Task[];
+  agent: Agent | undefined;
+  onSelectAgent: (id: string) => void;
+}) {
   const [error, setError] = useState<string | null>(null);
   const prNumber = task.prUrl ? /\/pull\/(\d+)/.exec(task.prUrl)?.[1] : null;
+  const waitsFor = (task.dependsOn ?? []).map((id) => tasks.find((t) => t.id === id)).filter((t) => t && t.status !== "done");
 
   return (
-    <li className="card">
+    <li className={`card${task.pr?.ready ? " card-ready" : ""}`}>
       <p className="card-title">{task.title}</p>
       {task.note && <p className="card-note">{task.note}</p>}
+      {waitsFor.length > 0 && <p className="card-waits">Waits for {waitsFor.map((t) => `"${t!.title}"`).join(", ")}</p>}
+      {task.status === "review" && task.pr && <PrBadges pr={task.pr} />}
       <div className="card-meta">
         {agent ? (
           <button className="chip" onClick={() => onSelectAgent(agent.id)} title={`Open ${agent.name}'s activity`}>
@@ -111,5 +130,19 @@ function TaskCard({ task, agent, onSelectAgent }: { task: Task; agent: Agent | u
       </div>
       {error && <p className="error small">{error}</p>}
     </li>
+  );
+}
+
+/** A PR's health at a glance: ready, or what's in the way. */
+function PrBadges({ pr }: { pr: NonNullable<Task["pr"]> }) {
+  if (pr.ready) return <p className="pr-badges"><span className="badge badge-ready">Ready to merge</span></p>;
+  return (
+    <p className="pr-badges">
+      {pr.conflicts && <span className="badge badge-bad">Merge conflicts</span>}
+      {pr.checks === "failing" && <span className="badge badge-bad" title={pr.failing.join(", ")}>CI failing</span>}
+      {pr.checks === "pending" && <span className="badge">CI running</span>}
+      {pr.review === "changes_requested" && <span className="badge badge-bad">Changes requested</span>}
+      {pr.review === "pending" && <span className="badge">Awaiting review</span>}
+    </p>
   );
 }

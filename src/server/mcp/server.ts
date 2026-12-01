@@ -13,6 +13,7 @@ import {
   askHumanInput,
   assignTaskInput,
   createTaskInput,
+  editTaskInput,
   openPullRequestInput,
   sendMessageInput,
   replyToReviewInput,
@@ -34,7 +35,7 @@ async function respond(fn: () => string | Promise<string>): Promise<ToolResult> 
 
 /** The tool names each role gets. Exported for tests and docs. */
 export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
-  lead: ["list_tasks", "create_task", "assign_task", "send_message", "ask_human"],
+  lead: ["list_tasks", "create_task", "edit_task", "assign_task", "send_message", "ask_human"],
   worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human"],
 };
 
@@ -70,6 +71,14 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
       "create_task",
       { description: "Add a task to the backlog. One task = one branch = one pull request.", inputSchema: createTaskInput },
       (input) => respond(() => tools.createTask(id, input)),
+    );
+  }
+
+  if (has("edit_task")) {
+    server.registerTool(
+      "edit_task",
+      { description: "Change a backlog task's title, description or what it waits for, before anyone starts it.", inputSchema: editTaskInput },
+      (input) => respond(() => tools.editTask(id, input)),
     );
   }
 

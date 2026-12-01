@@ -3,7 +3,7 @@
 // set to "merge" after a delay so the demo reaches Done on its own, and the
 // demo's pretend reviewer can leave a comment on the first PR, which then
 // merges only after the author pushes a fix.
-import type { Desk, PullRequest, PullRequestState, ReviewItem, Workspace } from "./types.js";
+import type { Desk, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 interface MemoryPullRequest {
   branch: string;
@@ -13,6 +13,7 @@ interface MemoryPullRequest {
   feedback: ReviewItem[];
   /** Waiting for the author to push a fix before it can merge. */
   awaitingFix: boolean;
+  health: PullRequestHealth;
 }
 
 export interface MemoryWorkspaceOptions {
@@ -75,8 +76,10 @@ export class MemoryWorkspace implements Workspace {
     if (existing) {
       const [url, pr] = existing;
       // The author pushed again: if a fix was pending, it can merge now.
+      pr.health = { ...pr.health, checks: "passing", failing: [], conflicts: false };
       if (pr.awaitingFix) {
         pr.awaitingFix = false;
+        pr.health.review = "approved";
         this.scheduleMerge(url);
       }
       return { url, number: Number(url.split("/").pop()) };
@@ -85,7 +88,15 @@ export class MemoryWorkspace implements Workspace {
     const number = this.nextPr++;
     const url = `https://github.com/you/${this.repoName}/pull/${number}`;
     const reviewed = number === 1 && this.options.reviewFirstPrMs !== undefined;
-    this.pullRequests.set(url, { branch, title, body, state: "open", feedback: [], awaitingFix: reviewed });
+    this.pullRequests.set(url, {
+      branch,
+      title,
+      body,
+      state: "open",
+      feedback: [],
+      awaitingFix: reviewed,
+      health: { review: reviewed ? "pending" : "approved", checks: "passing", failing: [], conflicts: false },
+    });
     if (reviewed) {
       later(this.options.reviewFirstPrMs!, () =>
         this.addFeedback(url, { author: "reviewer", bot: false, kind: "inline", body: DEMO_REVIEW_COMMENT, path: "tests", line: 1 }),
@@ -118,6 +129,32 @@ export class MemoryWorkspace implements Workspace {
 
   async pullRequestFeedback(url: string): Promise<ReviewItem[]> {
     return [...(this.pullRequests.get(url)?.feedback ?? [])];
+  }
+
+  /** Test and demo helper: GitHub reports new checks or conflicts on a PR. */
+  setHealth(url: string, health: Partial<PullRequestHealth>) {
+    const pr = this.pullRequests.get(url);
+    if (pr) pr.health = { ...pr.health, ...health };
+  }
+
+  async pullRequestHealth(url: string): Promise<PullRequestHealth> {
+    const pr = this.pullRequests.get(url);
+    return pr ? { ...pr.health, failing: [...pr.health.failing] } : { review: "none", checks: "none", failing: [], conflicts: false };
+  }
+
+  /** Conflicting files the next mergeBase reports, per worker (tests). */
+  readonly conflictsOnMerge = new Map<string, string[]>();
+
+  async mergeBase(workerName: string): Promise<{ conflicts: string[] }> {
+    const conflicts = this.conflictsOnMerge.get(workerName) ?? [];
+    this.conflictsOnMerge.delete(workerName);
+    const desk = this.desks.get(workerName);
+    if (desk && conflicts.length === 0) this.commit(desk.branch, "Merge the base branch");
+    return { conflicts };
+  }
+
+  githubPausedUntil(): number {
+    return 0;
   }
 
   async replyToPullRequest(url: string, body: string): Promise<void> {

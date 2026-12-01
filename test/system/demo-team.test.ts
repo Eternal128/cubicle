@@ -186,4 +186,100 @@ describe("a demo team", () => {
     expect(store.task(adaTask.id)).toMatchObject({ status: "review", note: "Review feedback waiting for Linus" });
     expect(store.agent("linus")!.taskId).toBe(linusTask.id);
   });
+
+  it("sends failing CI and merge conflicts back to the author, once each", async () => {
+    const { store, tools, orchestrator } = app;
+    const ws = app.workspace as MemoryWorkspace;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+
+    const task = store.tasks().find((t) => t.assigneeId === "linus" && t.status === "review")!;
+    await tools.syncPullRequests();
+    expect(store.task(task.id)!.pr).toMatchObject({ checks: "passing", ready: true });
+
+    ws.setHealth(task.prUrl!, { checks: "failing", failing: ["test (22)"] });
+    await tools.syncPullRequests();
+    expect(store.task(task.id)).toMatchObject({ status: "in_progress", note: "Fixing CI: test (22)" });
+    await orchestrator.whenIdle();
+    expect(store.task(task.id)).toMatchObject({ status: "review" });
+    expect(ws.commits.get(task.branch!)).toContain("Fix the failing check");
+
+    ws.setHealth(task.prUrl!, { conflicts: true });
+    ws.conflictsOnMerge.set("Linus", ["src/checkout/shipping.ts"]);
+    await tools.syncPullRequests();
+    expect(store.task(task.id)).toMatchObject({ status: "in_progress", note: "Fixing merge conflicts" });
+    const notice = store.snapshot().log.filter((l) => l.agentId === "linus" && l.kind === "system").at(-1);
+    expect(notice?.text).toMatch(/from Cubicle/);
+    await orchestrator.whenIdle();
+    expect(store.task(task.id)!.status).toBe("review");
+    await tools.syncPullRequests();
+    expect(store.task(task.id)!.pr).toMatchObject({ conflicts: false, ready: true });
+  });
+
+  it("won't assign a task before the one it waits for is merged, then says it's unblocked", async () => {
+    const { store, tools, orchestrator } = app;
+    const ws = app.workspace as MemoryWorkspace;
+    tools.createTask("lead", { title: "Add a search box", description: "UI." });
+    const first = store.tasks()[0]!;
+    tools.createTask("lead", { title: "Add search filters", description: "More UI.", dependsOn: [first.id] });
+    const second = store.tasks()[1]!;
+    expect(() => tools.createTask("lead", { title: "Nope", description: "x", dependsOn: ["task_missing"] })).toThrow(/No task task_missing/);
+    expect(() => tools.editTask("lead", { taskId: first.id, dependsOn: [second.id] })).toThrow(/can't wait for each other/);
+
+    await expect(tools.assignTask("lead", { taskId: second.id, workerName: "Ada" })).rejects.toThrow(/waits for .*Add a search box/);
+    await tools.assignTask("lead", { taskId: first.id, workerName: "Ada" });
+    orchestrator.start();
+    await orchestrator.whenIdle();
+    expect(store.task(first.id)!.status).toBe("review");
+
+    ws.merge(store.task(first.id)!.prUrl!);
+    await tools.syncPullRequests();
+    expect(store.task(first.id)!.status).toBe("done");
+    await orchestrator.whenIdle();
+    expect(store.task(second.id)!.status).not.toBe("backlog"); // the lead heard it was unblocked and assigned it
+  });
+
+  it("pauses, resumes and restarts one agent", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    orchestrator.pause("ada");
+    expect(store.agent("ada")).toMatchObject({ paused: true, status: "off" });
+    tools.humanMessage("Hi Ada", "ada");
+    await orchestrator.whenIdle();
+    expect(orchestrator.pendingMail("ada")).toBe(1); // waits while paused
+    orchestrator.resume("ada");
+    await orchestrator.whenIdle();
+    expect(orchestrator.pendingMail("ada")).toBe(0);
+    expect(store.agent("ada")!.paused).toBe(false);
+
+    store.updateAgent("ada", { sessionId: "old-session" });
+    orchestrator.restart("ada");
+    expect(store.agent("ada")!.sessionId).toBeNull();
+
+    // A paused worker's new task waits for them.
+    orchestrator.pause("ada");
+    tools.createTask("lead", { title: "Add a dark mode toggle", description: "UI." });
+    const task = store.tasks()[0]!;
+    await tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
+    await orchestrator.whenIdle();
+    expect(store.task(task.id)!.status).toBe("assigned");
+    orchestrator.resume("ada");
+    await orchestrator.whenIdle();
+    expect(store.task(task.id)!.status).toBe("review");
+  });
+
+  it("lets the human dismiss a question, and tells the agent", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    const question = store.snapshot().actionItems.find((i) => i.answer === null)!;
+    tools.dismiss(question.id);
+    expect(store.snapshot().actionItems.find((i) => i.id === question.id)).toMatchObject({ dismissed: true, answer: "" });
+    expect(() => tools.dismiss(question.id)).toThrow(/Already answered/);
+    await orchestrator.whenIdle();
+  });
 });

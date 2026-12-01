@@ -232,6 +232,10 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.addressReview(agent, task, script, signal);
       return;
     }
+    if (/CI is failing on|has merge conflicts with|had merge conflicts with/.test(prompt)) {
+      yield* this.fixPullRequest(agent, task, script, /conflict/.test(prompt) ? "conflicts" : "ci", signal);
+      return;
+    }
     const question = script.question ? this.questionState(agent, script.question) : "answered";
 
     if (question === "waiting") {
@@ -290,6 +294,24 @@ export class ScriptedRuntime implements AgentRuntime {
       tools.openPullRequest(agent.id, { title: script.commit, body: "Updated after review." }),
     );
     yield { type: "done", costUsd: COST_PER_TURN, summary: `Addressed review feedback on "${task.title}".` };
+  }
+
+  /** CI failed or the PR conflicts: fix it locally, commit, push again. */
+  private async *fixPullRequest(agent: Agent, task: Task, script: DemoTask, kind: "ci" | "conflicts", signal: AbortSignal): AsyncGenerator<AgentEvent> {
+    const tools = this.options.tools();
+    const file = script.files[0] ?? "src/app.ts";
+    const message = kind === "ci" ? "Fix the failing check" : "Resolve merge conflicts";
+    yield* this.say(signal, kind === "ci" ? "CI's red. Let me reproduce it locally." : "Conflicts with main. Untangling them now.");
+    yield* this.call(signal, "Read", { file_path: file });
+    yield* this.call(signal, "Edit", { file_path: file });
+    yield* this.call(signal, "Bash", { description: script.test });
+    await this.pause(signal);
+    this.options.workspace.commit(task.branch!, message);
+    yield* this.call(signal, "Bash", { description: `git commit -m "${message}"` });
+    yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
+      tools.openPullRequest(agent.id, { title: script.commit, body: `${message}.` }),
+    );
+    yield { type: "done", costUsd: COST_PER_TURN, summary: `${message} on "${task.title}".` };
   }
 
   private async *build(agent: Agent, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {

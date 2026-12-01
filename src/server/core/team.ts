@@ -12,6 +12,7 @@ function makeAgent(id: string, name: string, role: Agent["role"], skill: Agent["
     role,
     skill,
     model,
+    paused: false,
     status: "off",
     activity: null,
     taskId: null,

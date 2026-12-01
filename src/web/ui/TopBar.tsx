@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
-import { openQuestions, totalCost } from "../data/reducer.js";
+import { openQuestions, readyToMerge, totalCost } from "../data/reducer.js";
 import type { Connection } from "../data/useTeam.js";
 import { useMuted } from "../sound/useSounds.js";
 import { useTheme } from "./theme.js";
@@ -17,11 +17,12 @@ export function Logo() {
   );
 }
 
-export function TopBar({ state, connection }: { state: TeamState; connection: Connection }) {
+export function TopBar({ state, connection, onOpenBoard }: { state: TeamState; connection: Connection; onOpenBoard?: () => void }) {
   const [theme, toggleTheme] = useTheme();
   const [muted, toggleSound] = useMuted();
   const [busy, setBusy] = useState(false);
   const questions = openQuestions(state).length;
+  const ready = readyToMerge(state).length;
 
   const toggleTeam = async () => {
     setBusy(true);
@@ -53,6 +54,11 @@ export function TopBar({ state, connection }: { state: TeamState; connection: Co
           <a className="needs-you" href="#actions-title">
             {questions} {questions === 1 ? "question" : "questions"} for you
           </a>
+        )}
+        {ready > 0 && (
+          <button className="ready-pill" onClick={onOpenBoard} title="Approved, green and conflict-free: yours to merge on GitHub">
+            {ready} ready to merge
+          </button>
         )}
         <span className="spend" title="Total model spend this session">
           {usd(totalCost(state))}

@@ -30,7 +30,7 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
 
   // Every task reaches review with a pull request, then Done once "merged"
   // (the first only after its author answers the reviewer's comment).
-  // The task board pops up over the office.
+  // The task board pops up over the office; merged PRs were "ready to merge" first.
   await page.getByRole("button", { name: /Task board/ }).click();
   const done = page.getByLabel(/^Done: \d+$/);
   await expect(done).toHaveAttribute("aria-label", "Done: 3", { timeout: 30_000 });
@@ -56,8 +56,30 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await expect(drawer.locator(".log-entry").filter({ hasText: "Opening a pull request" }).first()).toBeVisible();
   // A reviewer commented on her first PR; she fixed it and replied before it merged.
   await expect(drawer.locator(".log-entry").filter({ hasText: "Replying to the review" }).first()).toBeVisible();
+  // Pause and resume one agent, and message her directly.
+  await drawer.getByRole("button", { name: "Pause" }).click();
+  await expect(drawer.getByText("Paused", { exact: true })).toBeVisible();
+  await drawer.getByRole("button", { name: "Resume" }).click();
+  await drawer.getByPlaceholder("Message Ada…").fill("Nice work on dark mode!");
+  await drawer.getByRole("button", { name: "Send" }).click();
+  await expect(drawer.getByText("Sent to Ada.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
+
+  // The activity feed has the whole team's timeline; ? lists the shortcuts.
+  await page.locator("body").press("a");
+  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await expect(page.locator(".feed-item").first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.locator("body").press("?");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Zoom in and back to fit.
+  await page.getByRole("button", { name: "Zoom in (+)" }).click();
+  await expect(page.locator("svg.office.zoomed")).toBeVisible();
+  await page.getByRole("button", { name: "Fit the office (0)" }).click();
+  await expect(page.locator("svg.office.zoomed")).toHaveCount(0);
 });
 
 test("light by default, dark on demand, remembered after a reload", async ({ page }) => {

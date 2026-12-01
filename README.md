@@ -160,7 +160,8 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | Tool | Dr. Deadline (lead) | Workers | What it does |
 | --- | :-: | :-: | --- |
 | `list_tasks` | ✓ | ✓ | The board: every task, who has it, its PR |
-| `create_task` | ✓ | | Write up a task with a "done when" description |
+| `create_task` | ✓ | | Write up a task with a "done when" description, and what it waits for |
+| `edit_task` | ✓ | | Fix a task nobody has started yet |
 | `assign_task` | ✓ | | Give a task to a free worker. Cubicle makes their branch and wakes them. |
 | `get_my_task` | | ✓ | Read your task and branch |
 | `update_task` | | ✓ | Say you've started, with a one-line note |
@@ -392,6 +393,7 @@ Every one of these ran with real Claude Code agents against a real, private GitH
 | Asking the human | A worker used `ask_human` before writing, waited, and used the exact answer in its work. |
 | Restart mid-task | Cubicle was killed while a worker was writing a file. After a restart, the worker resumed its own session and finished the PR. No agent processes were left behind. |
 | Review comments | A review comment left on a real PR went back to the worker who wrote it. She added the test it asked for, committed, replied on the PR and pushed to the same PR. Her own reply didn't send the task round again. |
+| Pause and restart | Pausing an agent mid-turn stopped it there; its messages waited until it was resumed. Restarting gave it a clean session on the same task and branch. |
 | Merge detection | After a PR was merged on GitHub, the task moved to Done, the worker's worktree was cleaned up, and the lead reported back. |
 | Spending caps | An agent over its total budget stopped and asked to have the budget raised. |
 | Safety rules | Chained shell commands and `find -exec` were refused, and the agents carried on with allowed tools instead. |

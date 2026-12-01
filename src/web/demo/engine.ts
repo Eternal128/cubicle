@@ -70,6 +70,9 @@ export const actions = {
       ensureRunning();
       host.nudge(agentId);
     }),
+  control: (agentId: string, action: "pause" | "resume" | "restart") =>
+    attempt(() => (action === "pause" ? orchestrator.pause(agentId) : action === "resume" ? orchestrator.resume(agentId) : orchestrator.restart(agentId))),
+  dismiss: (id: string) => attempt(() => host.dismiss(id)),
   markDone: (taskId: string) => attempt(() => host.markDone(taskId)),
   syncPullRequests: () => attempt(() => host.syncPullRequests()),
 };

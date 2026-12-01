@@ -5,9 +5,14 @@ import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
-import type { Desk, PullRequest, PullRequestState, ReviewItem, Workspace } from "./types.js";
+import type { Desk, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
+
+// GitHub's rate limit: after a "slow down", don't call it again for a while,
+// doubling the wait each time it happens again (5 minutes, up to an hour).
+let pausedUntil = 0;
+let pauseMs = 5 * 60_000;
 
 export class CommandError extends Error {
   constructor(
@@ -21,10 +26,16 @@ export class CommandError extends Error {
 async function exec(cmd: string, args: string[], cwd: string): Promise<string> {
   try {
     const { stdout } = await run(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+    if (cmd === "gh") pauseMs = 5 * 60_000;
     return stdout.trim();
   } catch (error) {
     const e = error as { stderr?: string; message: string };
-    throw new CommandError(`${cmd} ${args[0] ?? ""}`, e.stderr ?? e.message);
+    const stderr = e.stderr ?? e.message;
+    if (cmd === "gh" && /rate limit|secondary rate|abuse detection/i.test(stderr)) {
+      pausedUntil = Date.now() + pauseMs;
+      pauseMs = Math.min(pauseMs * 2, 60 * 60_000);
+    }
+    throw new CommandError(`${cmd} ${args[0] ?? ""}`, stderr);
   }
 }
 
@@ -186,6 +197,63 @@ export class GitWorkspace implements Workspace {
   async replyToPullRequest(url: string, body: string): Promise<void> {
     await exec("gh", ["pr", "comment", url, "--body", body], this.root);
   }
+
+  async pullRequestHealth(url: string): Promise<PullRequestHealth> {
+    const out = await exec("gh", ["pr", "view", url, "--json", "reviewDecision,mergeable,statusCheckRollup"], this.root);
+    return parseHealth(JSON.parse(out) as unknown);
+  }
+
+  async mergeBase(workerName: string): Promise<{ conflicts: string[] }> {
+    const path = this.deskPath(workerName);
+    const base = this.hasRemote ? `origin/${this.baseBranch}` : this.baseBranch;
+    if (this.hasRemote) await exec("git", ["fetch", "--quiet", "origin", this.baseBranch], path);
+    try {
+      await exec("git", ["merge", "--no-edit", base], path);
+      return { conflicts: [] };
+    } catch (error) {
+      const unmerged = await exec("git", ["diff", "--name-only", "--diff-filter=U"], path).catch(() => "");
+      const conflicts = unmerged.split("\n").filter(Boolean);
+      if (conflicts.length === 0) throw error; // failed for another reason
+      return { conflicts };
+    }
+  }
+
+  githubPausedUntil(): number {
+    return pausedUntil > Date.now() ? pausedUntil : 0;
+  }
+}
+
+interface GhCheck {
+  name?: string;
+  context?: string;
+  status?: string;
+  conclusion?: string;
+  state?: string;
+}
+
+/** `gh pr view --json reviewDecision,mergeable,statusCheckRollup` → PR health. */
+export function parseHealth(json: unknown): PullRequestHealth {
+  const data = (json ?? {}) as { reviewDecision?: string; mergeable?: string; statusCheckRollup?: GhCheck[] | null };
+  const review =
+    data.reviewDecision === "APPROVED"
+      ? "approved"
+      : data.reviewDecision === "CHANGES_REQUESTED"
+        ? "changes_requested"
+        : data.reviewDecision === "REVIEW_REQUIRED"
+          ? "pending"
+          : "none";
+  const checks = Array.isArray(data.statusCheckRollup) ? data.statusCheckRollup : [];
+  const failed = (c: GhCheck) =>
+    ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(c.conclusion ?? "") ||
+    ["FAILURE", "ERROR"].includes(c.state ?? "");
+  const running = (c: GhCheck) => (c.status !== undefined && c.status !== "COMPLETED") || c.state === "PENDING" || c.state === "EXPECTED";
+  const failing = checks.filter(failed).map((c) => c.name ?? c.context ?? "a check");
+  return {
+    review,
+    checks: checks.length === 0 ? "none" : failing.length > 0 ? "failing" : checks.some(running) ? "pending" : "passing",
+    failing: [...new Set(failing)],
+    conflicts: data.mergeable === "CONFLICTING",
+  };
 }
 
 /** "owner/repo" from a GitHub remote URL (https, ssh or scp-style), or null. */

@@ -41,6 +41,11 @@ export function totalCost(state: TeamState): number {
   return state.agents.reduce((sum, a) => sum + a.costUsd, 0);
 }
 
+/** Pull requests with nothing blocking them: approved (or no review needed), green, no conflicts. */
+export function readyToMerge(state: TeamState) {
+  return state.tasks.filter((t) => t.status === "review" && t.pr?.ready);
+}
+
 export function openQuestions(state: TeamState) {
   return state.actionItems.filter((i) => i.answer === null);
 }

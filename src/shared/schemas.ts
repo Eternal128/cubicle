@@ -28,11 +28,25 @@ export const markDoneBody = z.strictObject({
 // ---- MCP tool inputs (agent → server) ----
 // Plain shapes (not z.object) because the MCP SDK takes a raw shape.
 
+const taskIds = z
+  .array(z.string().max(40))
+  .max(10)
+  .optional()
+  .describe("Ids of tasks that must be merged before this one can start (from create_task or list_tasks). Leave out if it can start now.");
+
 export const createTaskInput = {
   title: text(80).describe("Short and specific, like a PR title: 'Add a dark mode toggle'"),
   description: text(4000).describe(
     "What to build, where, and how to know it's done. The worker sees only this, so include everything they need.",
   ),
+  dependsOn: taskIds,
+};
+
+export const editTaskInput = {
+  taskId: z.string().describe("The backlog task to change"),
+  title: text(80).optional().describe("A new title"),
+  description: text(4000).optional().describe("A new description"),
+  dependsOn: taskIds,
 };
 
 export const assignTaskInput = {

@@ -136,6 +136,25 @@ export function createHttpServer(deps: HttpDeps): Server {
     },
     {
       method: "POST",
+      pattern: /^\/api\/agents\/([\w-]+)\/(pause|resume|restart)$/,
+      handle: (_req, res, [id, action]) => {
+        if (!store.agent(id!)) throw new HttpError(404, `No agent ${id}.`);
+        if (action === "pause") orchestrator.pause(id!);
+        else if (action === "resume") orchestrator.resume(id!);
+        else orchestrator.restart(id!);
+        send(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/actions\/([\w-]+)\/dismiss$/,
+      handle: (_req, res, [id]) => {
+        tools.dismiss(id!);
+        send(res, 200, { ok: true });
+      },
+    },
+    {
+      method: "POST",
       pattern: /^\/api\/agents\/([\w-]+)\/nudge$/,
       handle: (_req, res, [id]) => {
         if (!store.running) orchestrator.start();
@@ -155,6 +174,11 @@ export function createHttpServer(deps: HttpDeps): Server {
       method: "POST",
       pattern: /^\/api\/tasks\/sync$/,
       handle: async (_req, res) => {
+        const until = tools.githubPausedUntil();
+        if (until > Date.now()) {
+          const at = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          throw new HttpError(429, `GitHub asked Cubicle to slow down. It checks again at ${at}.`);
+        }
         await tools.syncPullRequests();
         send(res, 200, { ok: true });
       },
