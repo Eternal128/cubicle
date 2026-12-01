@@ -22,10 +22,12 @@ Please don't open a public issue. Use GitHub's private reporting instead: **Secu
 
 - **Allowed commands run on your machine.** Workers may run your tests and `npm install`, which can run package install scripts. Use Cubicle on code and dependencies you trust. Docker sandboxing is on the roadmap.
 - **Prompt injection from the repo.** An agent reads your files; text in them could try to steer it. The allow-list and the review gate limit what it can do, and you review every PR.
-- **Local users with your permissions.** Anyone who can act as your user on this machine can already read `.cubicle/` and run commands as you.
+- **Local users with your permissions.** Anyone who can act as your user on this machine can already read `.cubicle/` and run commands as you. Other users on the machine can't. On Windows, file modes don't apply: `.cubicle/` gets your folder's permissions.
 
 ## Files Cubicle writes
 
+- `.cubicle/` itself is readable only by you (mode 0700), checked and tightened every time Cubicle starts. The terminal says so if it had to tighten anything.
+- `.cubicle/config.json` holds your settings, including any environment variables and MCP server headers you gave agents (API keys, tokens). It's readable only by you (mode 0600).
 - `.cubicle/` itself is private: readable only by you (mode 0700). Cubicle makes it so at every start, and says so if it had to.
 - `.cubicle/config.json` can hold secrets (the environment variables and MCP header tokens set in Settings). It's saved readable only by you (0600).
 
