@@ -105,6 +105,17 @@ export interface Task {
   checks?: CheckStep[];
   createdAt: number;
   updatedAt: number;
+  /** The GitHub issue this task resolves: its pull request closes it. */
+  issue?: number;
+}
+
+/** An open GitHub issue you can hand to the team. */
+export interface Issue {
+  number: number;
+  title: string;
+  body: string;
+  labels: string[];
+  url: string;
 }
 
 /** How an open pull request is doing. */

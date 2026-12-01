@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
+import type { Issue } from "../../shared/types.js";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
@@ -127,6 +128,27 @@ export class GitWorkspace implements Workspace {
       await exec("git", ["merge", "--ff-only", "--quiet", `origin/${branch}`], path);
     } catch {
       // Not pushed yet, or diverged: leave the desk as it is.
+    }
+  }
+
+  async listIssues(): Promise<Issue[] | null> {
+    if (!this.hasGh || !this.originUrl || !githubRepoPath(this.originUrl)) return null;
+    try {
+      const out = await exec("gh", ["issue", "list", "--state", "open", "--limit", "30", "--json", ISSUE_FIELDS], this.root);
+      return parseIssues(out);
+    } catch {
+      return null;
+    }
+  }
+
+  async issue(number: number): Promise<Issue | null> {
+    if (!this.hasGh || !Number.isInteger(number) || number < 1) return null;
+    try {
+      const out = await exec("gh", ["issue", "view", String(number), "--json", `${ISSUE_FIELDS},state`], this.root);
+      const raw = JSON.parse(out) as { state?: string };
+      return raw.state === "OPEN" ? (parseIssues(`[${out}]`)?.[0] ?? null) : null;
+    } catch {
+      return null;
     }
   }
 
@@ -344,4 +366,22 @@ export function parseFeedback(reviews: unknown, inline: unknown, comments: unkno
 export function prNumber(url: string): number | null {
   const match = /\/pull\/(\d+)/.exec(url);
   return match ? Number(match[1]) : null;
+}
+
+const ISSUE_FIELDS = "number,title,body,labels,url";
+
+/** gh's issue JSON, checked field by field: anything malformed is left out. */
+export function parseIssues(json: string): Issue[] | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(raw)) return null;
+  return raw.flatMap((r: Record<string, unknown>) => {
+    if (typeof r.number !== "number" || typeof r.title !== "string" || typeof r.url !== "string") return [];
+    const labels = Array.isArray(r.labels) ? r.labels.flatMap((l: { name?: unknown }) => (typeof l?.name === "string" ? [l.name] : [])) : [];
+    return [{ number: r.number, title: r.title, body: typeof r.body === "string" ? r.body : "", labels, url: r.url }];
+  });
 }
