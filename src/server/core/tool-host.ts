@@ -6,7 +6,7 @@
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch } from "../../shared/names.js";
-import type { Agent, BuildReport, CheckGate, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
+import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
 import { assignmentNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice } from "./prompts.js";
@@ -158,9 +158,16 @@ export class ToolHost {
     return `Sent to ${to.name}.`;
   }
 
-  askHuman(agentId: string, input: { question: string }): string {
+  askHuman(agentId: string, input: { question: string; options?: Choice[] }): string {
     const agent = this.agent(agentId);
-    this.store.addActionItem(agent.id, input.question);
+    const options = input.options;
+    if (options) {
+      const labels = options.map((o) => o.label.toLowerCase());
+      const twice = labels.find((l, i) => labels.indexOf(l) !== i);
+      if (twice) throw new ToolError(`Two options are both "${twice}". Give each option its own answer.`);
+      if (options.filter((o) => o.recommended).length > 1) throw new ToolError("Recommend at most one option.");
+    }
+    this.store.addActionItem(agent.id, input.question, options);
     return "Asked. The answer will arrive in a later turn. End your turn now unless you have other work you can do without it.";
   }
 

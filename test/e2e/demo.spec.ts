@@ -24,7 +24,9 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await expect(page.getByText("1 question for you")).toBeVisible();
   await expect(page.locator(".tag-waiting")).toContainText("Linus");
 
-  await needsYou.getByPlaceholder("Your answer…").fill("Business days only");
+  // There are choices to click, but typing your own answer still works.
+  await expect(needsYou.getByRole("button", { name: /Business days only/ })).toBeVisible();
+  await needsYou.getByPlaceholder("Or type an answer…").fill("Business days only");
   await needsYou.getByRole("button", { name: "Answer" }).click();
   await expect(needsYou).toBeHidden();
 

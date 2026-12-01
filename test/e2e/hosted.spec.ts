@@ -21,8 +21,11 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
 
   const needsYou = page.getByRole("region", { name: /Needs you/ });
   await expect(needsYou).toContainText("business days", { timeout: 30_000 });
-  await needsYou.getByPlaceholder("Your answer…").fill("Business days only");
-  await needsYou.getByRole("button", { name: "Answer" }).click();
+  // The question comes with choices, like Claude Code's: one click answers it.
+  const choices = needsYou.getByRole("list", { name: /business days/ });
+  await expect(choices.getByRole("button")).toHaveCount(2);
+  await expect(choices.getByRole("button").first()).toContainText("Recommended");
+  await choices.getByRole("button", { name: /^Business days only/ }).click();
   await expect(needsYou).toBeHidden();
 
   expect(apiCalls).toEqual([]);

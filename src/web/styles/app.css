@@ -971,6 +971,87 @@ code,
   gap: 8px;
 }
 
+/* Choices with a question, like a question card in Claude Code: one click answers. */
+.choices {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.choice:hover:not(:disabled),
+.choice:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.choice:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.choice-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 6px;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 650;
+}
+.choice.recommended .choice-num {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.choice-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-weight: 600;
+}
+.choice-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 18px;
+}
+.choice-desc {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
 /* ---------- Board ---------- */
 
 /* Seven columns, the whole path; scrolls sideways rather than squashing cards. */

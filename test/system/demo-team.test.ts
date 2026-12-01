@@ -33,6 +33,7 @@ describe("a demo team", () => {
     // Linus stopped to ask about shipping days.
     const question = store.snapshot().actionItems.find((i) => i.answer === null);
     expect(question).toMatchObject({ agentId: "linus" });
+    expect(question!.options?.map((o) => o.label)).toEqual(["Business days only", "Calendar days"]); // choices to click, his pick first
     expect(store.agent("linus")!.status).toBe("waiting");
 
     // Ada finished, so the lead gave her the third task, and she finished that too.

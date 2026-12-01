@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Questions with choices
+- When an agent asks you something, it can offer two to four answers to pick from, like a question in Claude Code. Its recommendation comes first and is marked. Click one, or press its number, and the agent carries on; you can still type your own answer or dismiss it.
+- Agents are told to give choices whenever there are clear options. Cubicle refuses a single option, two options with the same label, or more than one recommendation.
+- In the demo, every question the team asks comes with choices.
+
 ### Auditors, and a room for every checker (bet)
 - Three new hires in Settings, each read-only like the code reviewer and adapted from an agent-skills persona: a **security auditor** (Radia) for high-risk tasks, an **accessibility auditor** (Vint) for UI work, and a **performance auditor** (Donald) for anything that could get slower.
 - Cubicle routes each task to the auditors it needs, from its words and the files it touches, in a fixed order: QA, security, accessibility, performance, then the code review. Every verdict is checked the same way as the reviewer's.

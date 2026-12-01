@@ -29,14 +29,17 @@ function ActionCard({ item, agent }: { item: ActionItem; agent: Agent | undefine
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!answer.trim()) return;
+  const send = async (text: string) => {
     setBusy(true);
-    const problem = await api.answer(item.id, answer.trim());
+    const problem = await api.answer(item.id, text);
     setBusy(false);
     setError(problem);
   };
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (answer.trim()) await send(answer.trim());
+  };
+  const options = item.options ?? [];
 
   return (
     <li className="action">
@@ -47,7 +50,40 @@ function ActionCard({ item, agent }: { item: ActionItem; agent: Agent | undefine
         </span>
         <span className="muted small">{timeAgo(item.at)}</span>
       </div>
-      <p className="question">{item.question}</p>
+      <p className="question" id={`question-${item.id}`}>
+        {item.question}
+      </p>
+      {options.length > 0 && (
+        // Like a question card in Claude Code: pick an answer with one click (or its number key), or type your own below.
+        <ol
+          className="choices"
+          aria-labelledby={`question-${item.id}`}
+          onKeyDown={(e) => {
+            const picked = options[Number(e.key) - 1];
+            if (picked && !busy) {
+              e.preventDefault();
+              void send(picked.label);
+            }
+          }}
+        >
+          {options.map((o, i) => (
+            <li key={o.label}>
+              <button type="button" className={`choice${o.recommended ? " recommended" : ""}`} disabled={busy} onClick={() => void send(o.label)}>
+                <span className="choice-num" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <span className="choice-text">
+                  <span className="choice-label">
+                    {o.label}
+                    {o.recommended && <span className="choice-tag">Recommended</span>}
+                  </span>
+                  {o.description && <span className="choice-desc">{o.description}</span>}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
       <form className="answer" onSubmit={submit}>
         <label className="sr-only" htmlFor={`answer-${item.id}`}>
           Your answer to {agent?.name}
@@ -56,7 +92,7 @@ function ActionCard({ item, agent }: { item: ActionItem; agent: Agent | undefine
           id={`answer-${item.id}`}
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-          placeholder="Your answer…"
+          placeholder={options.length > 0 ? "Or type an answer…" : "Your answer…"}
           maxLength={4000}
           autoComplete="off"
         />

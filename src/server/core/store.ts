@@ -1,6 +1,7 @@
 import type {
   ActionItem,
   Agent,
+  Choice,
   LogEntry,
   Message,
   Party,
@@ -271,8 +272,8 @@ export class Store {
 
   // ---- action items ----
 
-  addActionItem(agentId: string, question: string): ActionItem {
-    const item: ActionItem = { id: newId("ask"), agentId, question, answer: null, at: Date.now() };
+  addActionItem(agentId: string, question: string, options?: Choice[]): ActionItem {
+    const item: ActionItem = { id: newId("ask"), agentId, question, ...(options ? { options: options.map((o) => ({ ...o })) } : {}), answer: null, at: Date.now() };
     this.state.actionItems.push(item);
     this.emit({ type: "action", item: { ...item } });
     return item;

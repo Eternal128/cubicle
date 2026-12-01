@@ -153,7 +153,19 @@ export const sendMessageInput = {
 };
 
 export const askHumanInput = {
-  question: text(1000).describe("One clear question. Include the options if there are any. Use this for decisions, keys and approvals."),
+  question: text(1000).describe("One clear question. Use this for decisions, keys and approvals."),
+  options: z
+    .array(
+      z.strictObject({
+        label: text(60).describe("The answer, short: 'Business days only'"),
+        description: z.string().trim().max(200).optional().describe("What picking it means, in a line"),
+        recommended: z.boolean().optional().describe("true on your pick (at most one)"),
+      }),
+    )
+    .min(2, "Give at least two options, or none.")
+    .max(4, "At most four options; the human can always type their own answer.")
+    .optional()
+    .describe("When the answer is one of a few choices, list them (2-4), your recommendation first: the human answers with one click. Leave out for open questions."),
 };
 
 // ---- Config (.cubicle/config.json) ----

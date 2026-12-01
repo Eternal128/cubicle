@@ -137,4 +137,22 @@ describe("MCP tools", () => {
     await call(ada, "ask_human", { question: "Business days or calendar days?" });
     expect(app.store.snapshot().actionItems).toMatchObject([{ agentId: "ada", question: "Business days or calendar days?", answer: null }]);
   });
+
+  it("lets ask_human offer choices to click, and refuses ones that can't be told apart", async () => {
+    const options = [
+      { label: "Business days", description: "Skip weekends", recommended: true },
+      { label: "Calendar days", description: "Count every day" },
+    ];
+    expect((await call(ada, "ask_human", { question: "Which days count?", options })).isError).toBeFalsy();
+    expect(app.store.snapshot().actionItems).toMatchObject([{ question: "Which days count?", options }]);
+
+    const one = await call(ada, "ask_human", { question: "Ship it?", options: [{ label: "Yes" }] });
+    expect(one.isError).toBe(true);
+    expect(text(one)).toMatch(/at least two options, or none/);
+    const same = await call(ada, "ask_human", { question: "Ship it?", options: [{ label: "Yes" }, { label: "yes" }] });
+    expect(text(same)).toMatch(/Two options are both "yes"/);
+    const twoPicks = await call(ada, "ask_human", { question: "Ship it?", options: [{ label: "Yes", recommended: true }, { label: "No", recommended: true }] });
+    expect(text(twoPicks)).toMatch(/Recommend at most one option/);
+    expect(app.store.snapshot().actionItems).toHaveLength(1);
+  });
 });
