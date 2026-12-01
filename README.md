@@ -48,7 +48,7 @@ Imagine you're the boss of a tiny office.
 
 - **Dr. Deadline** is your team lead: a theatrical evil-genius boss with a purple cape and a gold monocle (all bark, no bite). You tell him what you want: _"Add a dark mode to my website."_
 - Dr. Deadline thinks it over, writes each job on a sticky note on the whiteboard, and walks over to hand one to each worker.
-- **Ada** and **Linus** are the workers. Each sits at their own desk with their own copy of the project, so they never bump into each other's work.
+- **Ada** and **Linus** are the workers, and each has a specialty: Ada is the frontend person, Linus the backend person (add more workers and you get a tester, a DevOps engineer and a docs writer). Dr. Deadline gives each job to whoever it suits. Each sits at their own desk with their own copy of the project, so they never bump into each other's work.
 - When a worker finishes, they put their work on the **review table** and walk to Dr. Deadline's office to tell him.
 - If you (or a review bot) leave a comment on the work, the worker who made it **walks back to the review table, picks it up, fixes it** and writes you a reply.
 - If someone is stuck, they **raise their hand** (a little "?" pops up over their head) and wait for you to answer.
@@ -318,13 +318,15 @@ Then tell Dr. Deadline what you'd like built. Start small: _"Add a CONTRIBUTING.
   "model": "sonnet",
   "turnBudgetUsd": 1,
   "agentBudgetUsd": 5,
-  "workerAllowedTools": ["Bash(make test:*)"]
+  "workerAllowedTools": ["Bash(make test:*)"],
+  "team": [{ "name": "Ada", "skill": "frontend" }, { "name": "Sam", "skill": "testing", "model": "opus" }]
 }
 ```
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `workers` | 2 | How many workers, 1 to 8 |
+| `team` | Ada (frontend), Linus (backend), Grace (testing), Alan (DevOps), Barbara (docs), … | Name, specialty and model for each worker. When set, its length is the team size. Specialties: `frontend`, `backend`, `testing`, `devops`, `docs`. |
 | `model` | Claude Code's default | Which Claude model the agents use |
 | `turnBudgetUsd` | 1 | Spending cap for a single turn. Claude Code checks it between model calls, so a turn can go over by up to one call. |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. |

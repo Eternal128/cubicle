@@ -103,7 +103,7 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     request.budgetUsd.toFixed(2),
     "--settings",
     SETTINGS,
-    ...(options.model ? ["--model", options.model] : []),
+    ...(request.agent.model || options.model ? ["--model", (request.agent.model || options.model)!] : []),
     ...(request.agent.sessionId ? ["--resume", request.agent.sessionId] : []),
   ];
 }

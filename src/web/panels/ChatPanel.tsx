@@ -13,7 +13,15 @@ const REAL_PROMPTS = [
   "Add unit tests for the most important untested module.",
 ];
 
-export function ChatPanel({ state, inputRef }: { state: TeamState; inputRef: RefObject<HTMLTextAreaElement | null> }) {
+export function ChatPanel({
+  state,
+  inputRef,
+  onClose,
+}: {
+  state: TeamState;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  onClose?: () => void;
+}) {
   const lead = state.agents.find((a) => a.role === "lead");
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +60,11 @@ export function ChatPanel({ state, inputRef }: { state: TeamState; inputRef: Ref
       <header className="section-head">
         <h2 id="chat-title">Team chat</h2>
         <span className="muted">You talk to {lead?.name ?? "the lead"}</span>
+        {onClose && (
+          <button className="icon-btn" onClick={onClose} aria-label="Hide the chat (c)">
+            –
+          </button>
+        )}
       </header>
 
       <ol className="messages" ref={listRef} aria-live="polite">

@@ -34,7 +34,9 @@ test("the hosted demo plans what you actually ask for, with speech bubbles and a
   await page.getByRole("button", { name: "Send" }).click();
 
   await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks, one PR each, for an online store" })).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("b"); // the task board, by keyboard
   await expect(page.locator(".card-title").filter({ hasText: "Build the product listing page" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator(".dialog").first()).toBeVisible();
 
   const mute = page.getByRole("button", { name: "Mute sound" });

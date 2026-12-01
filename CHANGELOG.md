@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### The office, full screen
+- The office fills the screen, on one continuous floor. The team chat pops out over it (press <kbd>c</kbd> to hide or show it, <kbd>/</kbd> to type), and the task board slides up from the bottom (<kbd>b</kbd>). "Needs you" questions float at the top left.
+- Speech bubbles stay inside the office, keep their size while the text types out, never cover each other, and show at most three at once. The newest speaker moves; anyone already talking keeps their place.
+- On phones the office comes first and the chat opens from a button, with a count of new messages.
+
+### Specialists
+- Each worker has a specialty (frontend, backend, testing, DevOps or docs), shown on their name tag. The lead sends each task to the free specialist it suits; the worker's brief says where they're strongest.
+- `team` in `.cubicle/config.json` names each worker and sets their specialty and model.
+
 ### Review-comment loop
 - Review feedback on an open PR (a person's review or comment, or a line comment from a person or a bot like CodeRabbit) goes back to the worker who wrote it, with their branch checked out and up to date.
 - The worker fixes it, runs the tests, replies on the PR with the new `reply_to_review` tool, and pushes to the same PR. The task goes back to review.

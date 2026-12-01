@@ -1,3 +1,4 @@
+import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../data/client.js";
 import { initials } from "../../shared/names.js";
@@ -33,7 +34,9 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         <div>
           <h2 id="drawer-title">{agent.name}</h2>
           <p className="muted small">
-            {agent.role === "lead" ? "Lead · plans and assigns" : "Worker · builds on their own branch"}
+            {agent.role === "lead"
+              ? "Lead · plans and assigns"
+              : `${skillTitle(agent.skill)} specialist · ${agent.skill ? SKILLS[agent.skill].focus : "builds on their own branch"}`}
           </p>
         </div>
         <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">

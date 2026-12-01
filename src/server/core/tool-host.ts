@@ -3,6 +3,7 @@
 // and the scripted demo calls it directly, so both go through the same checks.
 //
 // Every refusal is a ToolError with a sentence the model can act on.
+import { skillTitle } from "../../shared/skills.js";
 import { branchForTask, isValidBranch } from "../../shared/names.js";
 import type { Agent, Task } from "../../shared/types.js";
 import type { Workspace } from "../workspace/types.js";
@@ -69,7 +70,7 @@ export class ToolHost {
     const name = (id: string | null) => (id ? (this.store.agent(id)?.name ?? id) : "nobody");
     const workers = this.store
       .workers()
-      .map((w) => `${w.name}: ${w.taskId ? `on ${w.taskId}` : "free"}`)
+      .map((w) => `${w.name} (${skillTitle(w.skill)}): ${w.taskId ? `on ${w.taskId}` : "free"}`)
       .join(", ");
     return [
       ...tasks.map(

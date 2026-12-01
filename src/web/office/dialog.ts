@@ -44,44 +44,73 @@ export function currentLines(state: TeamState, now: number): Map<string, Line> {
 
 export interface PlacedBubble {
   id: string;
+  /** The speaker's x: the tail points here. */
   x: number;
-  /** Where the bubble's bottom (its tail) sits. */
+  /** Where the bubble's bottom (its tail) would sit, just above the speaker's name tag. */
   bottom: number;
   text: string;
+  /** When the line was said: older bubbles keep their place, newer ones move. */
+  at: number;
 }
 
-const BUBBLE_W = 220;
-const CHARS_PER_LINE = 30;
+export interface BubbleBox {
+  /** The bubble's centre, kept inside the office. */
+  cx: number;
+  bottom: number;
+  /** Where the tail sits, relative to the bubble's centre. */
+  tail: number;
+}
+
+export const BUBBLE_W = 220;
+const PAD_X = 20; // padding and border, left and right
+const CHAR_W = 6.4; // the pixel font at 11.5px, on average
+const LINE_H = 15;
+const GAP = 6;
+const EDGE = 6;
+/** More than this many people talking at once is noise: only the newest lines show. */
+export const MAX_BUBBLES = 3;
+
+/** Roughly how wide a bubble is, in office units. */
+export function bubbleWidth(text: string): number {
+  return Math.min(BUBBLE_W, Math.ceil(PAD_X + text.length * CHAR_W));
+}
 
 /** Roughly how tall a bubble is, in office units. */
 export function bubbleHeight(text: string): number {
-  return 16 + Math.max(1, Math.ceil(text.length / CHARS_PER_LINE)) * 15;
+  const lines = Math.max(1, Math.ceil((text.length * CHAR_W) / (BUBBLE_W - PAD_X)));
+  return 16 + lines * LINE_H;
 }
 
 /**
- * Lifts bubbles that would overlap a neighbour's, so two people talking side
- * by side never hide each other's words. Lower bubbles (people nearer the
- * front) keep their place; ones behind them move up. Returns id → bottom.
+ * Places every bubble: inside the office (nudged in from the edges, with the
+ * tail still pointing at the speaker), never overlapping another, and stable
+ * (a bubble already up keeps its place; a newer one moves out of its way).
+ * Only the newest few show, and one that can't fit is left out.
  */
-export function stackBubbles(bubbles: PlacedBubble[]): Map<string, number> {
-  const placed: { id: string; left: number; right: number; top: number; bottom: number }[] = [];
-  const result = new Map<string, number>();
-  for (const b of [...bubbles].sort((a, c) => c.bottom - a.bottom || a.x - c.x)) {
+export function layoutBubbles(bubbles: PlacedBubble[], officeWidth: number): Map<string, BubbleBox> {
+  const placed: { left: number; right: number; top: number; bottom: number }[] = [];
+  const result = new Map<string, BubbleBox>();
+  const newest = [...bubbles].sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)).slice(0, MAX_BUBBLES);
+  for (const b of newest.reverse()) {
+    const w = bubbleWidth(b.text);
     const h = bubbleHeight(b.text);
+    const cx = Math.min(Math.max(b.x, EDGE + w / 2), officeWidth - EDGE - w / 2);
     let bottom = b.bottom;
     for (let moved = true; moved; ) {
       moved = false;
       for (const p of placed) {
-        const overlapsX = b.x - BUBBLE_W / 2 < p.right && b.x + BUBBLE_W / 2 > p.left;
-        const overlapsY = bottom - h < p.bottom && bottom > p.top;
+        const overlapsX = cx - w / 2 < p.right + GAP && cx + w / 2 > p.left - GAP;
+        const overlapsY = bottom - h < p.bottom + GAP && bottom > p.top - GAP;
         if (overlapsX && overlapsY) {
-          bottom = p.top - 6;
+          bottom = p.top - GAP;
           moved = true;
         }
       }
     }
-    placed.push({ id: b.id, left: b.x - BUBBLE_W / 2, right: b.x + BUBBLE_W / 2, top: bottom - h, bottom });
-    result.set(b.id, bottom);
+    if (bottom - h < EDGE) continue; // no room left above: skip it rather than cover someone else's
+    const reach = w / 2 - 10;
+    result.set(b.id, { cx, bottom, tail: Math.min(Math.max(b.x - cx, -reach), reach) });
+    placed.push({ left: cx - w / 2, right: cx + w / 2, top: bottom - h, bottom });
   }
   return result;
 }

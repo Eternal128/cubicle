@@ -5,6 +5,7 @@
 //
 // It calls the same ToolHost as real agents (via MCP), so the demo exercises
 // the real checks: the state machine, branch rules, trailer checks and all.
+import { pickTaskFor } from "../../shared/skills.js";
 import type { Agent, Task } from "../../shared/types.js";
 import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
@@ -181,7 +182,7 @@ export class ScriptedRuntime implements AgentRuntime {
     const assigned: [string, string][] = [];
     for (const worker of store.workers()) {
       if (worker.taskId) continue;
-      const next = store.tasksWithStatus("backlog")[0];
+      const next = pickTaskFor(worker.skill, store.tasksWithStatus("backlog"));
       if (!next) break;
       const ok = yield* this.call(signal, "mcp__cubicle__assign_task", { taskId: next.id }, () =>
         tools.assignTask(lead.id, { taskId: next.id, workerName: worker.name }),

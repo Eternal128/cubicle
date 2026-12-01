@@ -1,6 +1,7 @@
 // One person in the office: their sprite in the right pose and direction,
 // a two-frame animation (walking, typing), the chair when seated, a "?" or "!"
 // when they need you, and a name tag that follows them around.
+import { SKILLS } from "../../../shared/skills.js";
 import type { Agent } from "../../../shared/types.js";
 import { Chair } from "./furniture.js";
 import { type Facing, type Frame, lookFor, PERSON_H, PERSON_W, paletteFor, personRows } from "./person.js";
@@ -101,7 +102,7 @@ export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number
           <span className="tag-name">
             <span className={`status-dot s-${agent.status}`} />
             {agent.name}
-            {agent.role === "lead" && <span className="tag-role">Lead</span>}
+            {agent.role === "lead" ? <span className="tag-role">Lead</span> : agent.skill && <span className={`tag-role tag-skill skill-${agent.skill}`}>{SKILLS[agent.skill].title}</span>}
           </span>
           {activity && <span className="tag-activity">{activity}</span>}
         </div>
