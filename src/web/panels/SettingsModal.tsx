@@ -2,6 +2,7 @@
 // set spending caps, name the office, and check the machine is ready. Saving
 // applies at once and writes .cubicle/config.json.
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { CHECKERS } from "../../shared/checkers.js";
 import { MAX_WORKERS, WORKER_NAMES } from "../../shared/names.js";
 import { type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
 import { SKILL_KEYS, SKILLS } from "../../shared/skills.js";
@@ -90,7 +91,25 @@ export function SettingsModal({
           <p className="muted">{error ?? "Loading…"}</p>
         ) : (
           <form onSubmit={save} className="settings-form">
-            {tab === "team" && <TeamEditor team={form.team} onChange={(team) => update({ team })} />}
+            {tab === "team" && (
+              <>
+                <TeamEditor team={form.team} onChange={(team) => update({ team })} />
+                <p className="muted small checkers-intro">
+                  Checkers see every build before it reaches you, in this order. Each one you hire gets a room in the office.
+                </p>
+                {CHECKERS.map((c) => (
+                  <CheckerEditor
+                    key={c.role}
+                    value={form[c.role]}
+                    onChange={(value) => update({ [c.role]: value } as Partial<Settings>)}
+                    hire={`Hire ${c.a}`}
+                    tag={c.tag}
+                    who={c.title}
+                    help={c.when}
+                  />
+                ))}
+              </>
+            )}
             {tab === "spending" && (
               <>
                 <label className="field">
@@ -535,5 +554,50 @@ function EnvEditor({ env, onChange }: { env: Record<string, string>; onChange: (
         leave them to keep them. Stored in .cubicle/config.json, which git ignores.
       </small>
     </label>
+  );
+}
+
+/** Hiring a checker (the QA tester or the reviewer): they see every build before it reaches you. */
+function CheckerEditor({
+  value,
+  onChange,
+  hire,
+  tag,
+  who,
+  help,
+}: {
+  value: Settings["qa"];
+  onChange: (value: Settings["qa"]) => void;
+  hire: string;
+  tag: string;
+  who: string;
+  help: string;
+}) {
+  return (
+    <div className="qa-editor">
+      <label className="field field-check">
+        <input type="checkbox" checked={value.enabled} onChange={(e) => onChange({ ...value, enabled: e.target.checked })} />
+        <span>{hire}</span>
+        <small>{help}</small>
+      </label>
+      {value.enabled && (
+        <div className="team-row qa-row">
+          <input value={value.name} maxLength={16} onChange={(e) => onChange({ ...value, name: e.target.value })} aria-label={`${who}'s name`} />
+          <span className={`qa-role role-${tag.toLowerCase()}`}>{tag}</span>
+          <select
+            value={value.model ?? ""}
+            onChange={(e) => onChange({ ...value, model: e.target.value || undefined })}
+            aria-label={`${who}'s model`}
+          >
+            {MODELS.map((model) => (
+              <option key={model} value={model}>
+                {model || "Team model"}
+              </option>
+            ))}
+          </select>
+          <span />
+        </div>
+      )}
+    </div>
   );
 }

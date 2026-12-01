@@ -112,4 +112,30 @@ export interface Workspace {
 
   /** What a branch changes compared with the base branch, renames detected. */
   changedFiles(branch: string): Promise<FileChange[]>;
+
+  /** The branch's latest commit (an id to compare against later). */
+  branchHead(branch: string): Promise<string>;
+
+  /** What changed between two commits, renames detected (QA's commits, say). */
+  changedBetween(from: string, to: string): Promise<FileChange[]>;
+
+  /** Git's object id for each file at a commit or branch; null where the file doesn't exist. */
+  fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>>;
+
+  /** The diff of some files between two commits or branches, for quoting in a refusal. */
+  diffFiles(from: string, to: string, paths: string[]): Promise<string>;
+
+  /**
+   * The whole change a branch makes against the base branch, as a patch, cut
+   * at `maxChars`: what the reviewer reads. Returns whether it was cut.
+   */
+  branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
+
+  /**
+   * Runs a command in a worker's desk and reports how it went: Cubicle's own
+   * check of QA's work. The output is cut to its last lines.
+   */
+  runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }>;
+  /** Files in a worker's desk that aren't committed (changed, deleted or new). */
+  uncommitted(workerName: string): Promise<string[]>;
 }

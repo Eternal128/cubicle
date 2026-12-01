@@ -18,6 +18,12 @@ interface MemoryPullRequest {
 
 export interface MemoryWorkspaceOptions {
   autoMergeMs?: number;
+  /**
+   * Demo: whether a PR may be "merged" yet. Like a person, the pretend
+   * merger waits until the task is ready for review (past QA), checking again
+   * every autoMergeMs.
+   */
+  readyToMerge?: (url: string) => boolean;
   hasRemote?: boolean;
   /** Demo: a reviewer comments on the first PR this long after it opens. */
   reviewFirstPrMs?: number;
@@ -72,8 +78,61 @@ export class MemoryWorkspace implements Workspace {
   }
 
   /** Test and demo helper: records a commit on a branch. */
-  commit(branch: string, message: string) {
+  commit(branch: string, message: string, files: string[] = []) {
     this.commits.set(branch, [...(this.commits.get(branch) ?? []), message]);
+    this.commitFiles.set(branch, [...(this.commitFiles.get(branch) ?? []), files]);
+  }
+
+  /** The files each pretend commit touched, per branch (in order, like commits). */
+  readonly commitFiles = new Map<string, string[][]>();
+  /** Test and demo helper: the next run in a desk exits with this code and output. */
+  readonly nextRuns = new Map<string, { exitCode: number; output: string }>();
+  /** Test helper: files left uncommitted in a worker's desk. */
+  readonly dirty = new Map<string, string[]>();
+
+  async uncommitted(workerName: string): Promise<string[]> {
+    return [...(this.dirty.get(workerName) ?? [])];
+  }
+
+  async branchHead(branch: string): Promise<string> {
+    return `${branch}@${this.commits.get(branch)?.length ?? 0}`;
+  }
+
+  async changedBetween(from: string, to: string): Promise<FileChange[]> {
+    const [branch = "", start = "0"] = from.split("@");
+    const end = to.includes("@") ? Number(to.split("@")[1]) : (this.commitFiles.get(branch)?.length ?? 0);
+    const files = (this.commitFiles.get(branch) ?? []).slice(Number(start), end).flat();
+    return [...new Set(files)].map((path) => ({ status: "M", path }));
+  }
+
+  async fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>> {
+    const branch = ref.split("@")[0] ?? ref;
+    const upTo = ref.includes("@") ? Number(ref.split("@")[1]) : undefined;
+    const history = (this.commitFiles.get(branch) ?? []).slice(0, upTo);
+    const ids: Record<string, string | null> = {};
+    for (const path of paths) {
+      // "!path" in a pretend commit means the file was deleted.
+      const last = history.map((files, i) => (files.includes(path) || files.includes(`!${path}`) ? i : -1)).filter((i) => i >= 0).pop();
+      ids[path] = last === undefined || history[last]!.includes(`!${path}`) ? null : `${branch}#${last}:${path}`;
+    }
+    return ids;
+  }
+
+  async diffFiles(from: string, to: string, paths: string[]): Promise<string> {
+    return paths.map((p) => `--- ${from}:${p}\n+++ ${to}:${p}\n(changed)`).join("\n");
+  }
+
+  async branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
+    const files = [...new Set((this.commitFiles.get(branch) ?? []).flat().filter((f) => !f.startsWith("!")))];
+    const changes = this.branchChanges.get(branch)?.map((c) => c.path) ?? [];
+    const patch = [...new Set([...changes, ...files])].map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ (demo) @@\n+…`).join("\n");
+    return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
+  }
+
+  async runInDesk(workerName: string): Promise<{ exitCode: number | null; output: string }> {
+    const scripted = this.nextRuns.get(workerName);
+    this.nextRuns.delete(workerName);
+    return scripted ?? { exitCode: 0, output: " ✓ all tests passed (demo)" };
   }
 
   async branchCommits(branch: string): Promise<string[]> {
@@ -85,13 +144,9 @@ export class MemoryWorkspace implements Workspace {
     const existing = [...this.pullRequests].find(([, pr]) => pr.branch === branch && pr.state === "open");
     if (existing) {
       const [url, pr] = existing;
-      // The author pushed again: if a fix was pending, it can merge now.
+      // The author pushed again. Checks pass; a pending review waits for the author to answer it (see replyToPullRequest),
+      // since a push for something else (a check's changes) doesn't answer the reviewer.
       pr.health = { ...pr.health, checks: "passing", failing: [], conflicts: false };
-      if (pr.awaitingFix) {
-        pr.awaitingFix = false;
-        pr.health.review = "approved";
-        this.scheduleMerge(url);
-      }
       return { url, number: Number(url.split("/").pop()) };
     }
 
@@ -118,7 +173,13 @@ export class MemoryWorkspace implements Workspace {
   }
 
   private scheduleMerge(url: string) {
-    if (this.options.autoMergeMs !== undefined) later(this.options.autoMergeMs, () => this.merge(url));
+    const ms = this.options.autoMergeMs;
+    if (ms === undefined) return;
+    later(ms, () => {
+      if (this.pullRequests.get(url)?.state !== "open") return;
+      if (this.options.readyToMerge && !this.options.readyToMerge(url)) this.scheduleMerge(url);
+      else this.merge(url);
+    });
   }
 
   /** Test and demo helper: a reviewer leaves feedback. */
@@ -186,5 +247,12 @@ export class MemoryWorkspace implements Workspace {
 
   async replyToPullRequest(url: string, body: string): Promise<void> {
     this.addFeedback(url, { author: "you", bot: false, kind: "comment", body });
+    // The author answered the reviewer's comment (after pushing the fix): the reviewer approves, and it can merge.
+    const pr = this.pullRequests.get(url);
+    if (pr?.awaitingFix && pr.feedback.some((f) => f.author === "reviewer")) {
+      pr.awaitingFix = false;
+      pr.health.review = "approved";
+      this.scheduleMerge(url);
+    }
   }
 }

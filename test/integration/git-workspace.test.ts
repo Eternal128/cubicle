@@ -146,6 +146,28 @@ describe("GitWorkspace", () => {
     await expect(ws.createDesk("Ada", "feat/elsewhere")).rejects.toThrow(/couldn't be saved/);
     expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/stuck");
   });
+  it("lists a desk's uncommitted files, new ones included", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Margaret", "feat/qa");
+    expect(await ws.uncommitted("Margaret")).toEqual([]);
+    writeFileSync(join(desk.path, "README.md"), "# changed\n");
+    writeFileSync(join(desk.path, "edge.test.ts"), "test\n");
+    expect((await ws.uncommitted("Margaret")).sort()).toEqual(["README.md", "edge.test.ts"]);
+  });
+
+  it.skipIf(process.platform === "win32")("ends a test run that leaves a process behind, and one that runs too long", async () => {
+    const ws = await GitWorkspace.open(repo);
+    await ws.createDesk("Margaret", "feat/qa-run");
+    // The shell exits at once, but sleep keeps its output open: this used to wait the full 30 s.
+    const t0 = Date.now();
+    const left = await ws.runInDesk("Margaret", "sleep 30 & echo started", 60_000);
+    expect(left).toMatchObject({ exitCode: 0 });
+    expect(left.output).toContain("started");
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    const long = await ws.runInDesk("Margaret", "sleep 30", 300);
+    expect(long.output).toContain("Stopped after");
+    expect(Date.now() - t0).toBeLessThan(20_000);
+  }, 30_000);
 
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await GitWorkspace.open(repo);
@@ -180,6 +202,50 @@ describe("GitWorkspace: what a branch changes", () => {
     expect(await ws.fileExists("tests/cart.test.ts")).toBe(true); // still on the base branch
     expect(await ws.fileExists("src/new.ts")).toBe(false); // only on the task's branch
     expect(await ws.fileExists("/etc/passwd")).toBe(false);
+  });
+});
+
+describe("GitWorkspace: what QA needs", () => {
+  it("follows QA's commits, identifies files, diffs them and runs a command in a desk", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Margaret", "feat/qa-check");
+    const start = await ws.branchHead("feat/qa-check");
+    mkdirSync(join(desk.path, "tests"), { recursive: true });
+    writeFileSync(join(desk.path, "tests", "edge.test.js"), "process.exit(1);\n");
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add edge tests");
+    const head = await ws.branchHead("feat/qa-check");
+    expect(head).not.toBe(start);
+    expect(await ws.changedBetween(start, head)).toEqual([{ status: "A", path: "tests/edge.test.js" }]);
+
+    const ids = await ws.fileIds(head, ["tests/edge.test.js", "nope.js"]);
+    expect(ids["tests/edge.test.js"]).toMatch(/^[0-9a-f]{40}$/);
+    expect(ids["nope.js"]).toBeNull();
+
+    writeFileSync(join(desk.path, "tests", "edge.test.js"), "process.exit(0);\n");
+    git(desk.path, "commit", "-q", "-am", "Loosen it");
+    expect(await ws.diffFiles(head, "feat/qa-check", ["tests/edge.test.js"])).toMatch(/-process.exit\(1\);\n\+process.exit\(0\);/);
+
+    expect(await ws.runInDesk("Margaret", "node tests/edge.test.js", 30_000)).toEqual({ exitCode: 0, output: "" });
+    expect((await ws.runInDesk("Margaret", "node -e \"console.log('boom'); process.exit(3)\"", 30_000)).exitCode).toBe(3);
+  });
+});
+
+describe("GitWorkspace: what the reviewer reads", () => {
+  it("gives the branch's whole change against the base branch, and says when it was cut", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/review-me");
+    writeFileSync(join(desk.path, "theme.js"), "export const theme = 'dark';\n");
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add theme");
+    git(repo, "commit", "-q", "--allow-empty", "-m", "Main moves on"); // not part of the branch's change
+
+    const { patch, cut } = await ws.branchDiff("feat/review-me", 40_000);
+    expect(cut).toBe(false);
+    expect(patch).toMatch(/theme\.js \| 1 \+/);
+    expect(patch).toContain("diff --git a/theme.js b/theme.js");
+    expect(patch).toContain("+export const theme = 'dark';");
+    expect(await ws.branchDiff("feat/review-me", 40)).toEqual({ patch: patch.slice(0, 40), cut: true });
   });
 });
 
