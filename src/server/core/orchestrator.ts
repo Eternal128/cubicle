@@ -17,6 +17,11 @@ export interface OrchestratorOptions {
   mcpUrl: (agentId: string) => string;
   /** Secret for an agent's MCP endpoint. */
   mcpToken: (agentId: string) => string;
+  /**
+   * After each turn ends, once its process is done with its working copy:
+   * the place to hand an agent work that would swap its worktree mid-turn.
+   */
+  afterTurn?: (agentId: string) => void | Promise<void>;
 }
 
 const BUBBLE_MAX = 80;
@@ -236,6 +241,7 @@ export class Orchestrator {
   private isQuiet(): boolean {
     return (
       this.turns.size === 0 &&
+      this.settling === 0 &&
       [...this.inboxes].every(([id, inbox]) => inbox.length === 0 || !this.store.running || this.store.agent(id)?.paused === true)
     );
   }
@@ -278,14 +284,32 @@ export class Orchestrator {
 
   private turnEnded(agentId: string) {
     this.turns.delete(agentId);
-    this.schedule(agentId);
-    this.checkQuiet();
+    const after = this.options.afterTurn;
+    if (!after || this.detached) {
+      this.schedule(agentId);
+      this.checkQuiet();
+      return;
+    }
+    // Not quiet until the after-turn work is done: it can hand out more work.
+    this.settling++;
+    void Promise.resolve()
+      .then(() => after(agentId))
+      .catch((error: unknown) => this.store.log(agentId, "error", `After the turn: ${(error as Error).message}`))
+      .finally(() => {
+        this.settling--;
+        this.schedule(agentId);
+        this.checkQuiet();
+      });
   }
+
+  /** After-turn work still running. */
+  private settling = 0;
 
   private async cwdFor(agent: Agent): Promise<string> {
     if (agent.role === "lead") return this.workspace.root;
     if (agent.branch) {
       const desk = await this.workspace.createDesk(agent.name, agent.branch);
+      if (desk.saved) this.store.addMessage("Cubicle", "human", desk.saved);
       return desk.path;
     }
     return this.workspace.lobbyPath(agent.name);
