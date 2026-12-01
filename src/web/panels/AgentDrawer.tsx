@@ -1,5 +1,5 @@
 import { SKILLS, skillTitle } from "../../shared/skills.js";
-import { useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../data/client.js";
 import { initials } from "../../shared/names.js";
 import type { TeamState } from "../../shared/types.js";
@@ -15,6 +15,9 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
   const logRef = useRef<HTMLOListElement>(null);
   const entries = state.log.filter((e) => e.agentId === agentId);
   const [nudgeNote, setNudgeNote] = useState<string | null>(null);
+  const [controlNote, setControlNote] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sendNote, setSendNote] = useState<string | null>(null);
 
   useEffect(() => closeRef.current?.focus(), [agentId]);
   useEffect(() => {
@@ -24,6 +27,25 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
 
   if (!agent) return null;
   const task = agent.taskId ? state.tasks.find((t) => t.id === agent.taskId) : undefined;
+
+  const control = async (action: "pause" | "resume" | "restart") => {
+    const problem = await api.control(agent.id, action);
+    setControlNote(
+      problem ??
+        (action === "pause"
+          ? `${agent.name} is paused. Messages wait until you resume.`
+          : action === "resume"
+            ? `${agent.name} is back.`
+            : `${agent.name} starts fresh: same task and branch, a clean memory.`),
+    );
+  };
+  const sendDirect = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!draft.trim()) return;
+    const problem = await api.send(draft.trim(), agent.id);
+    setSendNote(problem ?? `Sent to ${agent.name}.`);
+    if (!problem) setDraft("");
+  };
 
   return (
     <aside className="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title">
@@ -48,7 +70,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         <div>
           <dt>Status</dt>
           <dd>
-            <span className={`status-dot s-${agent.status}`} /> {STATUS_LABEL[agent.status]}
+            <span className={`status-dot s-${agent.paused ? "off" : agent.status}`} /> {agent.paused ? "Paused" : STATUS_LABEL[agent.status]}
           </dd>
         </div>
         <div>
@@ -60,6 +82,22 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
           <dd>{agent.turns}</dd>
         </div>
       </dl>
+
+      <div className="drawer-controls" role="group" aria-label={`Control ${agent.name}`}>
+        {agent.paused ? (
+          <button className="btn small primary" onClick={() => void control("resume")}>
+            Resume
+          </button>
+        ) : (
+          <button className="btn small" onClick={() => void control("pause")} title="Stop this agent's turn; its messages wait">
+            Pause
+          </button>
+        )}
+        <button className="btn small" onClick={() => void control("restart")} title="Stop and start again with a fresh Claude Code session">
+          Restart
+        </button>
+        {controlNote && <p className="small muted">{controlNote}</p>}
+      </div>
 
       {agent.role === "worker" && (
         <div className="drawer-task">
@@ -83,6 +121,24 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
           {nudgeNote && <p className="small muted">{nudgeNote}</p>}
         </div>
       )}
+
+      <form className="drawer-send" onSubmit={sendDirect}>
+        <label className="sr-only" htmlFor="direct-message">
+          Message {agent.name}
+        </label>
+        <input
+          id="direct-message"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder={`Message ${agent.name}…`}
+          maxLength={4000}
+          autoComplete="off"
+        />
+        <button className="btn small primary" disabled={!draft.trim()}>
+          Send
+        </button>
+      </form>
+      {sendNote && <p className="small muted">{sendNote}</p>}
 
       <h3 className="log-title">Activity</h3>
       <ol className="log" ref={logRef}>

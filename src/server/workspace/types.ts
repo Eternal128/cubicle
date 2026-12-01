@@ -1,6 +1,7 @@
 // The Workspace port: everything Cubicle does with git and GitHub, behind one
 // interface. The real adapter uses git worktrees and the gh CLI; the demo
 // adapter keeps it all in memory.
+import type { PrStatus } from "../../shared/types.js";
 
 export interface Desk {
   /** Absolute path the worker runs in. */
@@ -9,6 +10,9 @@ export interface Desk {
 }
 
 export type PullRequestState = "open" | "merged" | "closed";
+
+/** What GitHub says about an open PR. Cubicle decides from this whether it's ready. */
+export type PullRequestHealth = Omit<PrStatus, "ready">;
 
 /** One piece of review feedback on a pull request. */
 export interface ReviewItem {
@@ -69,4 +73,17 @@ export interface Workspace {
 
   /** Posts a comment on the PR (an agent replying to review feedback). */
   replyToPullRequest(url: string, body: string): Promise<void>;
+
+  /** Review decision, CI checks and merge conflicts for an open PR. */
+  pullRequestHealth(url: string): Promise<PullRequestHealth>;
+
+  /**
+   * Merges the latest base branch into a worker's desk, so they can resolve
+   * conflicts there. Returns the files left with conflict markers (none means
+   * it merged cleanly and only needs pushing).
+   */
+  mergeBase(workerName: string): Promise<{ conflicts: string[] }>;
+
+  /** When GitHub asked us to slow down: don't poll it before this time (ms since epoch; 0 = any time). */
+  githubPausedUntil(): number;
 }

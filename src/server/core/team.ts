@@ -12,6 +12,7 @@ function makeAgent(id: string, name: string, role: Agent["role"], skill: Agent["
     role,
     skill,
     model,
+    paused: false,
     status: "off",
     activity: null,
     taskId: null,
@@ -38,6 +39,11 @@ export function workerSeats(workers: number, team?: TeamMember[]): Seat[] {
   }));
 }
 
+/** A new worker for a seat. */
+export function makeWorker(seat: Seat): Agent {
+  return makeAgent(seat.name.toLowerCase(), seat.name, "worker", seat.skill, seat.model);
+}
+
 export function initialState(repoName: string, workers: number, demo: boolean, team?: TeamMember[]): TeamState {
   return {
     repoName,
@@ -45,7 +51,7 @@ export function initialState(repoName: string, workers: number, demo: boolean, t
     demo,
     agents: [
       makeAgent("lead", LEAD_NAME, "lead"),
-      ...workerSeats(workers, team).map((seat) => makeAgent(seat.name.toLowerCase(), seat.name, "worker", seat.skill, seat.model)),
+      ...workerSeats(workers, team).map(makeWorker),
     ],
     tasks: [],
     messages: [],

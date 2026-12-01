@@ -9,7 +9,10 @@ import { ToolError, ToolHost } from "../../server/core/tool-host.js";
 import { TransitionError } from "../../server/core/tasks.js";
 import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
-import type { ServerEvent } from "../../shared/types.js";
+import { configSchema, type Settings } from "../../shared/schemas.js";
+import type { ServerEvent, SetupCheck } from "../../shared/types.js";
+import { applySettings, currentSettings } from "../../server/core/settings.js";
+import { DEMO_CHECKS } from "../../server/core/setup.js";
 
 // `?speed=fast` speeds the demo up (the browser tests use it); visitors get the normal pace.
 const fast = typeof location !== "undefined" && new URLSearchParams(location.search).get("speed") === "fast";
@@ -30,6 +33,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
 });
 const host = new ToolHost(store, workspace, (agentId, from, text) => orchestrator.notify(agentId, from, text));
 tools = host;
+let config = configSchema.parse({ workers: 2 });
 
 setInterval(() => {
   if (store.tasksWithStatus("review").length > 0) void host.syncPullRequests();
@@ -70,6 +74,15 @@ export const actions = {
       ensureRunning();
       host.nudge(agentId);
     }),
+  control: (agentId: string, action: "pause" | "resume" | "restart") =>
+    attempt(() => (action === "pause" ? orchestrator.pause(agentId) : action === "resume" ? orchestrator.resume(agentId) : orchestrator.restart(agentId))),
+  dismiss: (id: string) => attempt(() => host.dismiss(id)),
   markDone: (taskId: string) => attempt(() => host.markDone(taskId)),
+  getSettings: async (): Promise<Settings> => currentSettings(store.agents(), config),
+  saveSettings: (settings: Settings) =>
+    attempt(() => {
+      config = applySettings({ store, orchestrator, runtime }, settings, config);
+    }),
+  setup: async (): Promise<SetupCheck[]> => DEMO_CHECKS,
   syncPullRequests: () => attempt(() => host.syncPullRequests()),
 };

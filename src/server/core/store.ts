@@ -61,7 +61,9 @@ export class Store {
     if (!saved) return new Store(initial, persistence);
     const agents = initial.agents.map((a) => {
       const old = saved.agents?.find((s) => s.id === a.id);
-      return old ? { ...a, sessionId: old.sessionId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch } : a;
+      return old
+        ? { ...a, sessionId: old.sessionId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch, paused: old.paused ?? false }
+        : a;
     });
     return new Store(
       {
@@ -161,7 +163,7 @@ export class Store {
     return this.state.tasks.find((t) => t.id === id);
   }
 
-  addTask(title: string, description: string): Task {
+  addTask(title: string, description: string, dependsOn: string[] = []): Task {
     const now = Date.now();
     const task: Task = {
       id: newId("task"),
@@ -172,6 +174,7 @@ export class Store {
       branch: null,
       prUrl: null,
       note: null,
+      ...(dependsOn.length > 0 ? { dependsOn } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -191,6 +194,17 @@ export class Store {
 
   tasksWithStatus(...statuses: TaskStatus[]): Task[] {
     return this.state.tasks.filter((t) => statuses.includes(t.status));
+  }
+
+  /** Replaces the workers (Settings changed the team). The lead stays. */
+  replaceWorkers(workers: Agent[]) {
+    this.state.agents = [this.lead(), ...workers.map((w) => ({ ...w }))];
+    this.emit({ type: "snapshot", state: this.snapshot() });
+  }
+
+  setOfficeName(name: string | null) {
+    this.state.officeName = name;
+    this.emit({ type: "snapshot", state: this.snapshot() });
   }
 
   // ---- messages ----
@@ -217,6 +231,16 @@ export class Store {
     if (!item) throw new Error(`Unknown action item ${id}`);
     if (item.answer !== null) throw new Error("Already answered");
     item.answer = answer;
+    this.emit({ type: "action", item: { ...item } });
+    return item;
+  }
+
+  dismissActionItem(id: string): ActionItem {
+    const item = this.state.actionItems.find((i) => i.id === id);
+    if (!item) throw new Error(`Unknown action item ${id}`);
+    if (item.answer !== null) throw new Error("Already answered");
+    item.answer = "";
+    item.dismissed = true;
     this.emit({ type: "action", item: { ...item } });
     return item;
   }

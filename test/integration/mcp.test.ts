@@ -28,7 +28,7 @@ describe("MCP tools", () => {
   it("gives each role only its own tools", async () => {
     const leadTools = (await lead.listTools()).tools.map((t) => t.name).sort();
     const workerTools = (await ada.listTools()).tools.map((t) => t.name).sort();
-    expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "list_tasks", "send_message"]);
+    expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "edit_task", "list_tasks", "send_message"]);
     expect(workerTools).toEqual(["ask_human", "get_my_task", "list_tasks", "open_pull_request", "reply_to_review", "send_message", "update_task"]);
   });
 

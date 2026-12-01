@@ -92,4 +92,35 @@ describe("listenOnFreePort", () => {
     first.close();
     second.close();
   });
+
+  it("reads and saves settings, applying them at once", async () => {
+    const settings = await (await fetch(url("/api/settings"))).json();
+    expect(settings.team).toEqual([
+      { name: "Ada", skill: "frontend" },
+      { name: "Linus", skill: "backend" },
+    ]);
+    const res = await fetch(url("/api/settings"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...settings, team: [...settings.team, { name: "Grace", skill: "testing" }], agentBudgetUsd: 9, officeName: "HQ" }),
+    });
+    expect(res.status).toBe(200);
+    expect(app.store.workers().map((w) => w.name)).toEqual(["Ada", "Linus", "Grace"]);
+    expect(app.store.snapshot().officeName).toBe("HQ");
+
+    const bad = await fetch(url("/api/settings"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...settings, team: [{ name: "Ada", skill: "frontend" }, { name: "ada", skill: "docs" }] }),
+    });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error).toMatch(/Two workers are called "ada"/);
+    expect(app.store.workers()).toHaveLength(3); // nothing changed
+  });
+
+  it("runs the setup checklist", async () => {
+    const checks = await (await fetch(url("/api/setup"))).json();
+    expect(checks.map((c: { name: string }) => c.name)).toContain("Claude Code");
+    expect(checks.every((c: { ok: boolean }) => c.ok)).toBe(true);
+  });
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
-import { openQuestions, totalCost } from "../data/reducer.js";
+import { openQuestions, readyToMerge, totalCost } from "../data/reducer.js";
 import type { Connection } from "../data/useTeam.js";
 import { useMuted } from "../sound/useSounds.js";
 import { useTheme } from "./theme.js";
@@ -17,11 +17,22 @@ export function Logo() {
   );
 }
 
-export function TopBar({ state, connection }: { state: TeamState; connection: Connection }) {
+export function TopBar({
+  state,
+  connection,
+  onOpenBoard,
+  onOpenSettings,
+}: {
+  state: TeamState;
+  connection: Connection;
+  onOpenBoard?: () => void;
+  onOpenSettings?: () => void;
+}) {
   const [theme, toggleTheme] = useTheme();
   const [muted, toggleSound] = useMuted();
   const [busy, setBusy] = useState(false);
   const questions = openQuestions(state).length;
+  const ready = readyToMerge(state).length;
 
   const toggleTeam = async () => {
     setBusy(true);
@@ -33,7 +44,7 @@ export function TopBar({ state, connection }: { state: TeamState; connection: Co
     <header className="topbar">
       <div className="brand">
         <Logo />
-        <span className="wordmark">Cubicle</span>
+        <span className="wordmark">{state.officeName || "Cubicle"}</span>
         <span className="repo" title="Repository">
           {state.repoName}
         </span>
@@ -54,6 +65,11 @@ export function TopBar({ state, connection }: { state: TeamState; connection: Co
             {questions} {questions === 1 ? "question" : "questions"} for you
           </a>
         )}
+        {ready > 0 && (
+          <button className="ready-pill" onClick={onOpenBoard} title="Approved, green and conflict-free: yours to merge on GitHub">
+            {ready} ready to merge
+          </button>
+        )}
         <span className="spend" title="Total model spend this session">
           {usd(totalCost(state))}
         </span>
@@ -73,6 +89,14 @@ export function TopBar({ state, connection }: { state: TeamState; connection: Co
             </svg>
           )}
         </button>
+        {onOpenSettings && (
+          <button className="icon-btn" onClick={onOpenSettings} aria-label="Settings (,)" title="Settings (,)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" />
+            </svg>
+          </button>
+        )}
         <button className="icon-btn" onClick={toggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} title="Theme (t)">
           {theme === "dark" ? (
             <svg viewBox="0 0 24 24" aria-hidden="true">

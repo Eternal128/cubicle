@@ -22,6 +22,8 @@ export interface Agent {
   skill: Skill | null;
   /** Claude model for this agent, when it differs from the team's. */
   model: string | null;
+  /** Paused by the human: keeps its mail, takes no turns until resumed. */
+  paused: boolean;
   status: AgentStatus;
   /** One short line for the speech bubble: "Editing src/app.ts". */
   activity: string | null;
@@ -52,8 +54,23 @@ export interface Task {
   note: string | null;
   /** Review feedback already handled (ids), so each comment goes back to the worker once. */
   reviewSeen?: string[];
+  /** Tasks that must be done (merged) before this one can be assigned. */
+  dependsOn?: string[];
+  /** The open PR's health, from GitHub: review, checks, conflicts. */
+  pr?: PrStatus;
   createdAt: number;
   updatedAt: number;
+}
+
+/** How an open pull request is doing. */
+export interface PrStatus {
+  review: "none" | "pending" | "approved" | "changes_requested";
+  checks: "none" | "pending" | "passing" | "failing";
+  /** Names of the failing checks. */
+  failing: string[];
+  conflicts: boolean;
+  /** Nothing is blocking it: no conflicts, checks green, approved or no review needed. You can merge. */
+  ready: boolean;
 }
 
 /** Who a message is from or to: an agent id, or the human. */
@@ -73,6 +90,8 @@ export interface ActionItem {
   agentId: string;
   question: string;
   answer: string | null;
+  /** The human closed it without answering. */
+  dismissed?: boolean;
   at: number;
 }
 
@@ -87,6 +106,8 @@ export interface LogEntry {
 
 export interface TeamState {
   repoName: string;
+  /** A name for the office, from Settings. */
+  officeName?: string | null;
   running: boolean;
   demo: boolean;
   agents: Agent[];
@@ -94,6 +115,20 @@ export interface TeamState {
   messages: Message[];
   actionItems: ActionItem[];
   log: LogEntry[];
+}
+
+/** One line of the setup checklist (the same checks as `cubicle doctor`). */
+export interface SetupCheck {
+  name: string;
+  ok: boolean;
+  /** A version, a path, or what's wrong. */
+  detail: string;
+  /** How to fix it, when not ok. */
+  fix?: string;
+  /** A command that fixes it, to copy. */
+  command?: string;
+  /** Required checks block real agents; optional ones only warn. */
+  required: boolean;
 }
 
 /** Server → UI live updates (Server-Sent Events). */

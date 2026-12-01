@@ -7,6 +7,31 @@
 - Speech bubbles stay inside the office, keep their size while the text types out, never cover each other, and show at most three at once. The newest speaker moves; anyone already talking keeps their place.
 - On phones the office comes first and the chat opens from a button, with a count of new messages.
 
+### Settings in the browser
+- A Settings window (the gear, or <kbd>,</kbd>): add, remove or rename workers, set each one's specialty and model, the team's model, the spending caps, extra commands workers may run, and the office's name. Saving applies at once and writes `.cubicle/config.json`.
+- A worker in the middle of a task can't be removed (you're told why). Raising the budget lets agents stopped at the old cap carry on.
+- A setup checklist (the same checks as `cubicle doctor`) with the command to fix each problem and "Check again".
+- A welcome on your first visit: what happens, and whether the machine is ready.
+
+### Team control
+- Pause, resume or restart one agent from its drawer. A paused agent keeps its messages until you resume it. A restart gives it a fresh Claude Code session on the same task and branch.
+- Message any agent directly from its drawer.
+- Dismiss a question you don't want to answer: the agent goes with its best judgment.
+- Tasks can wait for other tasks (`dependsOn`). Cubicle won't assign one until what it waits for is merged, then tells the lead it's unblocked. The lead can edit backlog tasks with `edit_task`.
+
+### Pull requests
+- Each PR's health shows on its card: ready to merge, CI failing, CI running, merge conflicts, awaiting review, changes requested. The top bar counts the PRs ready to merge.
+- CI failures go back to the author once per failure, with the failing check names.
+- Merge conflicts too: Cubicle merges the base branch into the author's desk and lists the files with conflict markers.
+- When GitHub asks Cubicle to slow down, it pauses checking (5 minutes, doubling up to an hour) instead of hammering the API.
+- `.cubicle/plan.md` keeps the plan in Markdown: every task by status, with its worker, branch, PR and what it waits for.
+
+### Getting around
+- An activity feed (<kbd>a</kbd>) with the whole team's timeline, filterable by person.
+- Zoom and pan the office: the + − ⤢ buttons, <kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd>, pinch or Ctrl+scroll, then drag or use the arrow keys.
+- <kbd>1</kbd>–<kbd>9</kbd> open an agent, <kbd>?</kbd> lists every shortcut, <kbd>d</kbd> shows the live state as JSON.
+- The tab title counts what's waiting for you, so you notice from another tab.
+
 ### Specialists
 - Each worker has a specialty (frontend, backend, testing, DevOps or docs), shown on their name tag. The lead sends each task to the free specialist it suits; the worker's brief says where they're strongest.
 - `team` in `.cubicle/config.json` names each worker and sets their specialty and model.

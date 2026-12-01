@@ -1,5 +1,6 @@
 // The server's Persistence: the latest state in .cubicle/state.json
 // (rewritten atomically), and every event appended to .cubicle/events.jsonl.
+import { planMarkdown } from "./core/plan.js";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Persistence } from "./core/store.js";
@@ -24,6 +25,7 @@ export class FilePersistence implements Persistence {
     const tmp = `${this.statePath}.tmp`;
     writeFileSync(tmp, JSON.stringify(state, null, 2));
     renameSync(tmp, this.statePath);
+    writeFileSync(join(this.dir, "plan.md"), planMarkdown(state));
   }
 
   append(lines: string[]): void {

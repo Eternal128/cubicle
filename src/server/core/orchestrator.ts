@@ -31,7 +31,7 @@ export class Orchestrator {
     private readonly store: Store,
     private readonly runtime: AgentRuntime,
     private readonly workspace: Workspace,
-    private readonly options: OrchestratorOptions,
+    private options: OrchestratorOptions,
   ) {}
 
   /** Puts a message in an agent's inbox and runs a turn if it can. */
@@ -46,6 +46,7 @@ export class Orchestrator {
     if (this.store.running) return;
     this.store.setRunning(true);
     for (const agent of this.store.agents()) {
+      if (agent.paused) continue;
       this.store.updateAgent(agent.id, { status: this.hasOpenQuestion(agent.id) ? "waiting" : "idle", activity: null });
     }
     this.resumeUnfinishedWork();
@@ -84,6 +85,74 @@ export class Orchestrator {
     for (const agent of this.store.agents()) this.store.updateAgent(agent.id, { status: "off", activity: null });
   }
 
+  /** The human pauses one agent: its current turn stops, its mail waits. */
+  pause(agentId: string) {
+    const agent = this.requireAgent(agentId);
+    this.turns.get(agent.id)?.abort();
+    this.store.updateAgent(agent.id, { paused: true, status: "off", activity: "Paused" });
+    this.store.log(agent.id, "system", "Paused by you");
+  }
+
+  /** Back to work: picks up any mail that arrived while paused. */
+  resume(agentId: string) {
+    const agent = this.requireAgent(agentId);
+    this.store.updateAgent(agent.id, {
+      paused: false,
+      status: this.store.running ? (this.hasOpenQuestion(agent.id) ? "waiting" : "idle") : "off",
+      activity: null,
+    });
+    this.store.log(agent.id, "system", "Resumed");
+    this.schedule(agent.id);
+  }
+
+  /**
+   * A fresh start for one agent: stops its turn and forgets its Claude Code
+   * session (a clean context), keeping its task, branch and work. A worker
+   * mid-task is told to pick it up again.
+   */
+  restart(agentId: string) {
+    const agent = this.requireAgent(agentId);
+    this.turns.get(agent.id)?.abort();
+    this.store.updateAgent(agent.id, { sessionId: null, paused: false, status: this.store.running ? "idle" : "off", activity: null });
+    this.store.log(agent.id, "system", "Restarted with a fresh session");
+    const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
+    if (task && (task.status === "assigned" || task.status === "in_progress")) {
+      this.notify(
+        agent.id,
+        "Cubicle",
+        `You were restarted with a fresh session. Your task is ${task.id} "${task.title}" on ${task.branch}, and your worktree is as you left it. Run get_my_task, check git status and git log, then carry on.`,
+      );
+    } else {
+      this.schedule(agent.id);
+    }
+  }
+
+  private requireAgent(agentId: string) {
+    const agent = this.store.agent(agentId);
+    if (!agent) throw new Error(`No agent ${agentId}.`);
+    return agent;
+  }
+
+  /** New budgets from Settings. Agents stopped at the old cap carry on if they're under the new one. */
+  setBudgets(turnBudgetUsd: number, agentBudgetUsd: number) {
+    this.options = { ...this.options, turnBudgetUsd, agentBudgetUsd };
+    for (const id of [...this.budgetWarned]) {
+      const agent = this.store.agent(id);
+      if (!agent || agent.costUsd < agentBudgetUsd) {
+        this.budgetWarned.delete(id);
+        if (agent && agent.status === "waiting" && !this.hasOpenQuestion(id)) this.store.updateAgent(id, { status: "idle", activity: null });
+        this.schedule(id);
+      }
+    }
+  }
+
+  /** A worker left the team (Settings): stop it and drop its mail. */
+  forget(agentId: string) {
+    this.turns.get(agentId)?.abort();
+    this.inboxes.delete(agentId);
+    this.budgetWarned.delete(agentId);
+  }
+
   isBusy(agentId: string): boolean {
     return this.turns.has(agentId);
   }
@@ -99,7 +168,10 @@ export class Orchestrator {
   }
 
   private isQuiet(): boolean {
-    return this.turns.size === 0 && [...this.inboxes.values()].every((i) => i.length === 0 || !this.store.running);
+    return (
+      this.turns.size === 0 &&
+      [...this.inboxes].every(([id, inbox]) => inbox.length === 0 || !this.store.running || this.store.agent(id)?.paused === true)
+    );
   }
 
   private checkQuiet() {
@@ -114,6 +186,7 @@ export class Orchestrator {
 
   private schedule(agentId: string) {
     if (!this.store.running || this.turns.has(agentId)) return;
+    if (this.store.agent(agentId)?.paused) return; // mail waits until resumed
     const inbox = this.inboxes.get(agentId);
     if (!inbox || inbox.length === 0) return;
     const agent = this.store.agent(agentId);
@@ -125,7 +198,7 @@ export class Orchestrator {
         this.store.updateAgent(agentId, { status: "waiting", activity: "Out of budget" });
         this.store.addActionItem(
           agentId,
-          `${agent.name} has spent $${agent.costUsd.toFixed(2)}, which reaches the $${this.options.agentBudgetUsd.toFixed(2)} budget, so they've stopped. To let them continue, raise agentBudgetUsd in .cubicle/config.json and restart Cubicle.`,
+          `${agent.name} has spent $${agent.costUsd.toFixed(2)}, which reaches the $${this.options.agentBudgetUsd.toFixed(2)} budget, so they've stopped. To let them continue, raise the budget per agent in Settings (or agentBudgetUsd in .cubicle/config.json).`,
         );
       }
       return;
@@ -177,6 +250,7 @@ export class Orchestrator {
         signal: controller.signal,
       });
       for await (const event of events) {
+        if (controller.signal.aborted) break; // paused or restarted: ignore the rest of this turn
         if (this.apply(agent.id, event)) failed = true;
       }
     } catch (error) {
@@ -187,6 +261,11 @@ export class Orchestrator {
     if (!store.running) return; // stop() already reset the desk
     const current = store.agent(agent.id);
     if (!current) return;
+    if (current.paused) {
+      store.updateAgent(agent.id, { status: "off", activity: "Paused", turns: current.turns + 1 });
+      return;
+    }
+    if (controller.signal.aborted) failed = false; // restarted: not a failure
     store.updateAgent(agent.id, {
       status: this.hasOpenQuestion(agent.id) ? "waiting" : failed ? "error" : "idle",
       activity: failed ? "Something went wrong (see log)" : null,

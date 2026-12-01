@@ -2,7 +2,7 @@
 // desk per worker, the lead's office with its own door, a whiteboard showing
 // the task board, a review table where pull requests pile up, and a lounge.
 // Geometry comes from layoutOffice(); people are drawn last, on top.
-import { useMemo } from "react";
+import { type PointerEvent, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import type { Task, TeamState } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
 import { layoutOffice, type OfficeLayout, type Rect, WALL } from "./layout.js";
@@ -11,6 +11,7 @@ import { People } from "./People.js";
 import { Bookshelf, FloorPlant, RoundTable, Sofa, WaterCooler, Window } from "./pixel/furniture.js";
 import { P, PixelGroup, Px } from "./pixel/Px.js";
 import { VacantDesk, Workstation } from "./Workstation.js";
+import { FIT, isFit, panBy, type View, zoomAt } from "./view.js";
 
 interface Props {
   state: TeamState;
@@ -24,37 +25,127 @@ export function Office({ state, selectedId, onSelect }: Props) {
   const layout = useMemo(() => layoutOffice(workers.length), [workers.length]);
   const places = useMemo(() => placesFor(layout), [layout]);
   const { width, height } = layout;
+  const [view, setView] = useState<View>(FIT);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
+
+  /** A screen point in office units. */
+  const toOffice = (clientX: number, clientY: number) => {
+    const m = svgRef.current?.getScreenCTM();
+    if (!m) return { x: width / 2, y: height / 2 };
+    const p = new DOMPoint(clientX, clientY).matrixTransform(m.inverse());
+    return { x: p.x, y: p.y };
+  };
+  const unitsPerPixel = () => 1 / (svgRef.current?.getScreenCTM()?.a ?? 1);
+
+  // Pinch or Ctrl/⌘+scroll zooms; plain scroll pans when zoomed in; drag pans.
+  const onWheel = (e: WheelEvent<SVGSVGElement>) => {
+    if (e.ctrlKey || e.metaKey) {
+      const p = toOffice(e.clientX, e.clientY);
+      setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.01), p.x, p.y, width, height));
+    } else if (!isFit(view)) {
+      const k = unitsPerPixel();
+      setView((v) => panBy(v, -e.deltaX * k, -e.deltaY * k, width, height));
+    }
+  };
+  const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
+    if (isFit(view) || e.button !== 0) return;
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  };
+  const onPointerMove = (e: PointerEvent<SVGSVGElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 4) return; // a click, not a drag
+    if (!d.moved) svgRef.current?.setPointerCapture(e.pointerId);
+    d.moved = true;
+    d.x = e.clientX;
+    d.y = e.clientY;
+    const k = unitsPerPixel();
+    setView((v) => panBy(v, dx * k, dy * k, width, height));
+  };
+  const endDrag = () => {
+    drag.current = null;
+  };
+  const zoomButton = (factor: number) => setView((v) => zoomAt(v, factor, width / 2, height / 2, width, height));
+
+  // Keys: + and − zoom, 0 fits, arrows pan while zoomed in.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      const step = 60;
+      if (e.key === "+" || e.key === "=") setView((v) => zoomAt(v, 1.4, width / 2, height / 2, width, height));
+      else if (e.key === "-" || e.key === "_") setView((v) => zoomAt(v, 1 / 1.4, width / 2, height / 2, width, height));
+      else if (e.key === "0") setView(FIT);
+      else if (e.key.startsWith("Arrow")) {
+        const dx = e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0;
+        const dy = e.key === "ArrowUp" ? step : e.key === "ArrowDown" ? -step : 0;
+        setView((v) => (isFit(v) ? v : panBy(v, dx, dy, width, height)));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [width, height]);
 
   return (
-    <svg
-      className={`office${state.running ? " running" : ""}`}
-      viewBox={`0 0 ${width} ${height}`}
-      role="group"
-      aria-label={`The ${state.repoName} office: ${state.agents.length} agents`}
-    >
-      <Patterns />
-      {/* The hallway floor runs past the office's edges, so a full-screen office sits on one continuous floor. */}
-      <rect className="hallway" x={-width * 3} y={-height * 6} width={width * 7} height={height * 13} fill="url(#px-tiles)" />
-      <TopWall layout={layout} />
-      <TeamFloor layout={layout} />
-      <LeadRoom room={layout.lead.room} name={lead?.name ?? "Lead"} />
-      <Whiteboard box={layout.whiteboard} tasks={state.tasks} />
-      <ReviewTable box={layout.tray} tasks={state.tasks} />
-      <Lounge box={layout.lounge} />
+    <>
+      <svg
+        ref={svgRef}
+        className={`office${state.running ? " running" : ""}${isFit(view) ? "" : " zoomed"}`}
+        viewBox={`0 0 ${width} ${height}`}
+        role="group"
+        aria-label={`The ${state.repoName} office: ${state.agents.length} agents`}
+        onWheel={onWheel}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+      >
+        <Patterns />
+        <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
+          {/* The hallway floor runs past the office's edges, so a full-screen office sits on one continuous floor. */}
+          <rect className="hallway" x={-width * 3} y={-height * 6} width={width * 7} height={height * 13} fill="url(#px-tiles)" />
+          <TopWall layout={layout} />
+          <TeamFloor layout={layout} />
+          <LeadRoom room={layout.lead.room} name={lead?.name ?? "Lead"} />
+          <Whiteboard box={layout.whiteboard} tasks={state.tasks} />
+          <ReviewTable box={layout.tray} tasks={state.tasks} />
+          <Lounge box={layout.lounge} />
 
-      {lead && <Workstation agent={lead} seat={layout.lead} index={0} selected={selectedId === lead.id} onSelect={onSelect} />}
-      {workers.map((agent, i) => {
-        const seat = layout.workers[i];
-        return seat ? (
-          <Workstation key={agent.id} agent={agent} seat={seat} index={i} selected={selectedId === agent.id} onSelect={onSelect} />
-        ) : null;
-      })}
-      {layout.vacant.map((room, i) => (
-        <VacantDesk key={`${room.x}-${room.y}`} room={room} index={workers.length + i} />
-      ))}
+          {lead && <Workstation agent={lead} seat={layout.lead} index={0} selected={selectedId === lead.id} onSelect={onSelect} />}
+          {workers.map((agent, i) => {
+            const seat = layout.workers[i];
+            return seat ? (
+              <Workstation key={agent.id} agent={agent} seat={seat} index={i} selected={selectedId === agent.id} onSelect={onSelect} />
+            ) : null;
+          })}
+          {layout.vacant.map((room, i) => (
+            <VacantDesk key={`${room.x}-${room.y}`} room={room} index={workers.length + i} />
+          ))}
 
-      <People state={state} places={places} width={width} selectedId={selectedId} onSelect={onSelect} />
-    </svg>
+          <People state={state} places={places} width={width} selectedId={selectedId} onSelect={onSelect} />
+        </g>
+      </svg>
+      <div className="zoom-controls" role="group" aria-label="Zoom">
+        <button className="icon-btn" onClick={() => zoomButton(1.4)} aria-label="Zoom in (+)" title="Zoom in (+)">
+          +
+        </button>
+        <button
+          className="icon-btn"
+          onClick={() => zoomButton(1 / 1.4)}
+          aria-label="Zoom out (−)"
+          title="Zoom out (−)"
+          disabled={isFit(view)}
+        >
+          −
+        </button>
+        <button className="icon-btn" onClick={() => setView(FIT)} aria-label="Fit the office (0)" title="Fit (0)" disabled={isFit(view)}>
+          ⤢
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -159,7 +250,13 @@ function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
   const w = Math.floor(box.w / P);
   const h = Math.floor(box.h / P);
   const colW = Math.floor((w - 4) / TASK_COLUMNS.length);
-  const short: Record<Task["status"], string> = { backlog: "TO DO", assigned: "ASSIGNED", in_progress: "DOING", review: "REVIEW", done: "DONE" };
+  const short: Record<Task["status"], string> = {
+    backlog: "TO DO",
+    assigned: "ASSIGNED",
+    in_progress: "DOING",
+    review: "REVIEW",
+    done: "DONE",
+  };
   return (
     <g aria-hidden="true">
       <PixelGroup x={box.x} y={box.y}>
@@ -176,7 +273,15 @@ function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
             <g key={col.status}>
               {c > 0 && <Px x={x} y={3} w={1} h={h - 7} c="var(--px-board-line)" />}
               {items.slice(0, 12).map((t, i) => (
-                <Px key={t.id} x={x + 3 + (i % 6) * 5} y={9 + Math.floor(i / 6) * 5} w={4} h={4} c={NOTE_COLORS[t.status]} className="note" />
+                <Px
+                  key={t.id}
+                  x={x + 3 + (i % 6) * 5}
+                  y={9 + Math.floor(i / 6) * 5}
+                  w={4}
+                  h={4}
+                  c={NOTE_COLORS[t.status]}
+                  className="note"
+                />
               ))}
             </g>
           );

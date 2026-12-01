@@ -28,11 +28,25 @@ export const markDoneBody = z.strictObject({
 // ---- MCP tool inputs (agent → server) ----
 // Plain shapes (not z.object) because the MCP SDK takes a raw shape.
 
+const taskIds = z
+  .array(z.string().max(40))
+  .max(10)
+  .optional()
+  .describe("Ids of tasks that must be merged before this one can start (from create_task or list_tasks). Leave out if it can start now.");
+
 export const createTaskInput = {
   title: text(80).describe("Short and specific, like a PR title: 'Add a dark mode toggle'"),
   description: text(4000).describe(
     "What to build, where, and how to know it's done. The worker sees only this, so include everything they need.",
   ),
+  dependsOn: taskIds,
+};
+
+export const editTaskInput = {
+  taskId: z.string().describe("The backlog task to change"),
+  title: text(80).optional().describe("A new title"),
+  description: text(4000).optional().describe("A new description"),
+  dependsOn: taskIds,
 };
 
 export const assignTaskInput = {
@@ -90,6 +104,8 @@ export const configSchema = z
     workerAllowedTools: z.array(z.string()).default([]),
     /** The branch new work starts from. Defaults to the repo's current branch. */
     baseBranch: z.string().optional(),
+    /** A name for the office, shown on the sign and in the tab. */
+    officeName: z.string().trim().max(40).optional(),
   })
   .superRefine((config, ctx) => {
     const names = (config.team ?? []).map((m, i) => (m.name ?? WORKER_NAMES[i] ?? "").toLowerCase());
@@ -108,3 +124,25 @@ export const configSchema = z
       });
   });
 export type CubicleConfig = z.infer<typeof configSchema>;
+
+// ---- Settings (UI → server) ----
+
+/** Everything the Settings window edits. Saved to .cubicle/config.json and applied at once. */
+export const settingsBody = z.strictObject({
+  team: z
+    .array(
+      z.strictObject({
+        name: teamMemberSchema.shape.name.unwrap(),
+        skill: teamMemberSchema.shape.skill.unwrap(),
+        model: z.string().trim().max(60).optional(),
+      }),
+    )
+    .min(1, "Keep at least one worker.")
+    .max(MAX_WORKERS, `At most ${MAX_WORKERS} workers fit in the office.`),
+  model: z.string().trim().max(60).optional(),
+  turnBudgetUsd: z.number().positive().max(50),
+  agentBudgetUsd: z.number().positive().max(500),
+  workerAllowedTools: z.array(z.string().trim().min(1).max(200)).max(50),
+  officeName: z.string().trim().max(40).optional(),
+});
+export type Settings = z.infer<typeof settingsBody>;

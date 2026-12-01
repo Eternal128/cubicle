@@ -3,20 +3,13 @@
 // the logic is unit-tested without touching the machine.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { SetupCheck } from "../shared/types.js";
 import { githubRepoPath } from "./workspace/git.js";
 
 export type Run = (cmd: string, args: string[], cwd: string) => Promise<string>;
 
-export interface Check {
-  name: string;
-  ok: boolean;
-  /** Shown either way: a version, a path, or what's wrong. */
-  detail: string;
-  /** How to fix it, when not ok. */
-  fix?: string;
-  /** Required checks make doctor fail; optional ones only warn. */
-  required: boolean;
-}
+/** One check: shown in `cubicle doctor` and in the UI's setup checklist. */
+export type Check = SetupCheck;
 
 const MIN_NODE: [number, number] = [22, 12];
 
@@ -79,6 +72,7 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     ok: claude !== null,
     detail: claude ?? "not found",
     fix: "Install Claude Code (https://claude.com/claude-code) and sign in by running `claude` once",
+    command: "npm install -g @anthropic-ai/claude-code",
     required: true,
   });
 
@@ -99,6 +93,7 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
       ok: gh !== null,
       detail: gh !== null ? "signed in" : "not installed or not signed in",
       fix: "Install gh (https://cli.github.com) and run `gh auth login`. Without it, Cubicle pushes branches and gives you a link to open each PR.",
+      command: "gh auth login",
       required: false,
     });
   }

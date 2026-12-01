@@ -94,7 +94,7 @@ function Alert({ x, y, kind }: { x: number; y: number; kind: "?" | "!" }) {
 /** The dark name tag above a person: status dot, name, and what they're doing. */
 export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number; y: number; showActivity: boolean }) {
   const activity = showActivity ? (agent.activity ?? null) : null;
-  const height = activity ? 40 : 24;
+  const height = activity || agent.paused ? 40 : 24;
   return (
     <foreignObject x={x - 95} y={y - TOP - height - 4} width={190} height={height} className="tag-fo">
       <div className="tag-wrap">
@@ -104,7 +104,7 @@ export function NameTag({ agent, x, y, showActivity }: { agent: Agent; x: number
             {agent.name}
             {agent.role === "lead" ? <span className="tag-role">Lead</span> : agent.skill && <span className={`tag-role tag-skill skill-${agent.skill}`}>{SKILLS[agent.skill].title}</span>}
           </span>
-          {activity && <span className="tag-activity">{activity}</span>}
+          {agent.paused ? <span className="tag-activity">Paused</span> : activity && <span className="tag-activity">{activity}</span>}
         </div>
       </div>
     </foreignObject>
