@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { shortPath, StreamParser, summarizeTool } from "../../src/server/runtime/stream-parser.js";
+
+// Lines shaped like Claude Code's `-p --output-format stream-json --verbose` output.
+const transcript = [
+  { type: "system", subtype: "init", session_id: "sess-123", tools: ["Read", "Edit"], model: "claude" },
+  { type: "assistant", message: { content: [{ type: "thinking", thinking: "…" }] } },
+  { type: "assistant", message: { content: [{ type: "text", text: "Reading the header first." }] } },
+  { type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "/repo/src/layout/Header.tsx" } }] } },
+  { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "…file…" }] } },
+  { type: "assistant", message: { content: [{ type: "tool_use", id: "t2", name: "Bash", input: { command: "git push", description: "Push the branch" } }] } },
+  { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t2", is_error: true, content: [{ type: "text", text: "Permission denied: git push\nmore" }] }] } },
+  { type: "assistant", message: { content: [{ type: "tool_use", id: "t3", name: "mcp__cubicle__open_pull_request", input: { title: "x" } }] } },
+  { type: "result", subtype: "success", is_error: false, total_cost_usd: 0.0421, result: "Opened PR #4.", session_id: "sess-123" },
+].map((l) => JSON.stringify(l));
+
+describe("StreamParser", () => {
+  it("turns a transcript into agent events", () => {
+    const parser = new StreamParser();
+    const events = transcript.flatMap((line) => parser.feed(line));
+    expect(events).toEqual([
+      { type: "session", sessionId: "sess-123" },
+      { type: "thinking" },
+      { type: "text", text: "Reading the header first." },
+      { type: "tool", name: "Read", summary: "Reading layout/Header.tsx" },
+      { type: "tool", name: "Bash", summary: "Running Push the branch" },
+      { type: "tool_error", name: "Bash", message: "Permission denied: git push" },
+      { type: "tool", name: "mcp__cubicle__open_pull_request", summary: "Opening a pull request" },
+      { type: "done", costUsd: 0.0421, summary: "Opened PR #4." },
+    ]);
+  });
+
+  it("reports budget and other failures as errors, then done", () => {
+    const parser = new StreamParser();
+    expect(parser.feed(JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 1 }))).toEqual([
+      { type: "error", message: "Hit this turn's spending cap" },
+      { type: "done", costUsd: 1, summary: null },
+    ]);
+  });
+
+  it("ignores blank, broken and unknown lines", () => {
+    const parser = new StreamParser();
+    for (const line of ["", "   ", "not json", "{}", JSON.stringify({ type: "stream_event", event: {} }), JSON.stringify({ type: "assistant" })]) {
+      expect(parser.feed(line)).toEqual([]);
+    }
+  });
+});
+
+describe("summarizeTool", () => {
+  it.each([
+    ["Edit", { file_path: "/a/b/src/app.ts" }, "Editing src/app.ts"],
+    ["Write", { file_path: "README.md" }, "Editing README.md"],
+    ["Bash", { command: "npm test" }, "Running npm test"],
+    ["Grep", { pattern: "useTheme" }, 'Searching for "useTheme"'],
+    ["Glob", { pattern: "src/**/*.ts" }, "Looking for src/**/*.ts"],
+    ["TodoWrite", {}, "Planning the steps"],
+    ["mcp__cubicle__create_task", { title: "Add tests" }, "New task: Add tests"],
+    ["mcp__cubicle__send_message", { to: "Ada" }, "Messaging Ada"],
+    ["mcp__cubicle__ask_human", {}, "Asking you a question"],
+    ["mcp__other_server__do_thing", {}, "Using do thing"],
+    ["SomethingNew", {}, "Using SomethingNew"],
+  ])("%s → %s", (name, input, expected) => {
+    expect(summarizeTool(name, input)).toBe(expected);
+  });
+
+  it("clips long summaries", () => {
+    expect(summarizeTool("Bash", { command: "x".repeat(200) }).length).toBeLessThanOrEqual(70);
+  });
+
+  it("shortens paths", () => {
+    expect(shortPath("/Users/me/repo/src/theme/theme.ts")).toBe("theme/theme.ts");
+  });
+
+  it("makes paths relative to the agent's folder", () => {
+    expect(shortPath("/repo/.cubicle/desks/ada/CONTRIBUTING.md", "/repo/.cubicle/desks/ada")).toBe("CONTRIBUTING.md");
+    expect(summarizeTool("Edit", { file_path: "/w/src/deep/nested/file.ts" }, "/w/")).toBe("Editing src/deep/nested/file.ts");
+  });
+});

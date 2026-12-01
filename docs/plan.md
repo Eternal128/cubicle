@@ -176,8 +176,8 @@ cubicle/
 │   │   │   ├── trailers.ts      Finds AI co-author / attribution lines (pure)
 │   │   │   └── memory.ts        In-memory workspace for --demo and tests
 │   │   └── http/
-│   │       ├── server.ts        REST routes, SSE stream, MCP mount, static UI
-│   │       └── sse.ts           SSE helper with heartbeats
+│   │       └── server.ts        REST routes, SSE stream with heartbeats, MCP mount,
+│   │                            static UI, localhost-only Host/Origin checks
 │   │
 │   └── web/
 │       ├── index.html
@@ -249,11 +249,11 @@ Each gets a short ADR in `docs/decisions/`.
 
 Each phase ends with its "Done when" checks passing, then a PR on a `feat/` branch.
 
-### Phase 0: Foundations
+### Phase 0: Foundations ✅
 Repo, TypeScript configs, Vite, Vitest, CI, git hooks, `AGENTS.md`, this plan, ADRs.
 **Done when:** `npm run typecheck`, `npm test` and `npm run build` pass in CI.
 
-### Phase 1: The engine
+### Phase 1: The engine ✅
 `shared/` types and schemas · `core/` store, task state machine, tool host, orchestrator, prompts · MCP server · Claude Code runtime + stream parser · scripted runtime · git and in-memory workspaces · HTTP + SSE · CLI.
 **Done when:**
 - `cubicle --demo` runs a scripted team from your first message to every task in review, with no network.

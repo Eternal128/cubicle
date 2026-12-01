@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { initialState } from "../../src/server/app.js";
+import { assignmentNotice, briefFor, turnPrompt } from "../../src/server/core/prompts.js";
+import { claudeArgs } from "../../src/server/runtime/claude-code.js";
+
+const state = initialState("acme", 2, false);
+const lead = state.agents[0]!;
+const ada = { ...state.agents[1]!, branch: "feat/x", sessionId: "s1" };
+const ctx = { repoName: "acme", leadName: "Morgan", workerNames: ["Ada", "Linus"], cwd: "/repo" };
+
+describe("prompts", () => {
+  it("tells the lead it plans and never edits", () => {
+    const brief = briefFor(lead, ctx);
+    expect(brief).toContain("You are Morgan, the lead");
+    expect(brief).toContain("Ada, Linus");
+    expect(brief).toMatch(/never edit files/);
+  });
+
+  it("tells a worker its worktree, branch and the no-attribution rule", () => {
+    const brief = briefFor(ada, { ...ctx, cwd: "/repo/.cubicle/desks/ada" });
+    expect(brief).toContain("/repo/.cubicle/desks/ada");
+    expect(brief).toContain("feat/x");
+    expect(brief).toContain("Never add Co-Authored-By");
+  });
+
+  it("puts the whole inbox in the turn prompt", () => {
+    const prompt = turnPrompt(lead, [
+      { from: "human", text: "Add dark mode" },
+      { from: "Ada", text: "Opened PR #2" },
+    ]);
+    expect(prompt).toContain("From human:\nAdd dark mode");
+    expect(prompt).toContain("From Ada:\nOpened PR #2");
+  });
+
+  it("includes the description in an assignment", () => {
+    expect(assignmentNotice({ id: "task_1", title: "T", description: "Do X." }, "feat/t")).toMatch(/task_1.*\n.*feat\/t[\s\S]*Do X\./);
+  });
+});
+
+describe("claudeArgs", () => {
+  const base = { brief: "brief", cwd: "/repo", mcpUrl: "http://127.0.0.1:4747/mcp/lead", budgetUsd: 1 };
+
+  it("gives the lead read-only tools and no shell", () => {
+    const args = claudeArgs({ ...base, agent: lead });
+    const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
+    expect(allowed).toEqual(expect.arrayContaining(["Read", "Grep", "mcp__cubicle"]));
+    expect(allowed).not.toContain("Edit");
+    expect(args).toContain("Bash");
+    expect(args[args.indexOf("--permission-mode") + 1]).toBe("default");
+  });
+
+  it("lets workers edit in acceptEdits mode, never push or merge, and resumes their session", () => {
+    const args = claudeArgs({ ...base, agent: ada }, { workerAllowedTools: ["Bash(make test:*)"], model: "sonnet" });
+    expect(args).toEqual(expect.arrayContaining(["Edit", "Bash(git commit:*)", "Bash(make test:*)", "Bash(git push:*)", "Bash(gh pr merge:*)"]));
+    expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+    expect(args[args.indexOf("--resume") + 1]).toBe("s1");
+    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
+    expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("1.00");
+  });
+
+  it("points Claude Code at only Cubicle's MCP server, and turns attribution off", () => {
+    const args = claudeArgs({ ...base, agent: lead });
+    expect(JSON.parse(args[args.indexOf("--mcp-config") + 1]!)).toEqual({
+      mcpServers: { cubicle: { type: "http", url: "http://127.0.0.1:4747/mcp/lead" } },
+    });
+    expect(args).toContain("--strict-mcp-config");
+    expect(JSON.parse(args[args.indexOf("--settings") + 1]!)).toMatchObject({ includeCoAuthoredBy: false });
+  });
+});
