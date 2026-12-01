@@ -590,11 +590,14 @@ export class ToolHost {
     if (!worker) return;
     if (worker.taskId === task.id) this.store.updateAgent(worker.id, { taskId: null });
     if (worker.branch === task.branch) {
-      this.store.updateAgent(worker.id, { branch: null });
-      await this.workspace
-        .removeDesk(worker.name)
-        .then((saved) => this.tellSaved(saved))
-        .catch((error: Error) => this.store.log(worker.id, "error", error.message));
+      try {
+        this.tellSaved(await this.workspace.removeDesk(worker.name));
+        this.store.updateAgent(worker.id, { branch: null });
+      } catch (error) {
+        // The desk (and its work) stays where it was; say so, rather than only in a log.
+        this.store.log(worker.id, "error", (error as Error).message);
+        this.store.addMessage("Cubicle", "human", `Couldn't clear ${worker.name}'s desk: ${(error as Error).message} The work is still in .cubicle/desks/${worker.name.toLowerCase()}.`);
+      }
     }
   }
 
