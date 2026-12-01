@@ -106,6 +106,8 @@ export interface LogEntry {
 
 export interface TeamState {
   repoName: string;
+  /** A name for the office, from Settings. */
+  officeName?: string | null;
   running: boolean;
   demo: boolean;
   agents: Agent[];
@@ -113,6 +115,20 @@ export interface TeamState {
   messages: Message[];
   actionItems: ActionItem[];
   log: LogEntry[];
+}
+
+/** One line of the setup checklist (the same checks as `cubicle doctor`). */
+export interface SetupCheck {
+  name: string;
+  ok: boolean;
+  /** A version, a path, or what's wrong. */
+  detail: string;
+  /** How to fix it, when not ok. */
+  fix?: string;
+  /** A command that fixes it, to copy. */
+  command?: string;
+  /** Required checks block real agents; optional ones only warn. */
+  required: boolean;
 }
 
 /** Server → UI live updates (Server-Sent Events). */

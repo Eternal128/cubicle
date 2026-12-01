@@ -1,4 +1,6 @@
 // The UI's actions. Each returns null on success or a readable error.
+import type { Settings } from "../../shared/schemas.js";
+import type { SetupCheck } from "../../shared/types.js";
 
 async function post(path: string, body?: unknown): Promise<string | null> {
   try {
@@ -15,7 +17,19 @@ async function post(path: string, body?: unknown): Promise<string | null> {
   }
 }
 
+async function getJson<T>(path: string): Promise<T | null> {
+  try {
+    const res = await fetch(path);
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 const server = {
+  getSettings: () => getJson<Settings>("/api/settings"),
+  saveSettings: (settings: Settings) => post("/api/settings", settings),
+  setup: () => getJson<SetupCheck[]>("/api/setup"),
   start: () => post("/api/team/start"),
   stop: () => post("/api/team/stop"),
   send: (text: string, to?: string) => post("/api/messages", { text, ...(to ? { to } : {}) }),
@@ -33,6 +47,9 @@ export const HOSTED_DEMO = import.meta.env.VITE_HOSTED_DEMO === "true";
 const engine = () => import("../demo/engine.js");
 
 const browser: typeof server = {
+  getSettings: async () => (await engine()).actions.getSettings(),
+  saveSettings: async (settings) => (await engine()).actions.saveSettings(settings),
+  setup: async () => (await engine()).actions.setup(),
   start: async () => (await engine()).actions.start(),
   stop: async () => (await engine()).actions.stop(),
   send: async (text, to) => (await engine()).actions.send(text, to),

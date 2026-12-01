@@ -1,6 +1,6 @@
 // Reads .cubicle/config.json. Every field is optional; zod fills in defaults
 // and turns a typo into a readable error instead of a silent misconfiguration.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { configSchema, type CubicleConfig } from "../shared/schemas.js";
 
@@ -24,6 +24,14 @@ export function loadConfig(root: string | null, overrides: Partial<CubicleConfig
     throw new Error(`Problems in ${file ?? "the config"}:\n${problems}`);
   }
   return result.data;
+}
+
+/** Saves settings changed in the UI. Written atomically, so a crash never leaves half a file. */
+export function saveConfig(root: string, config: CubicleConfig) {
+  const file = configPath(root);
+  mkdirSync(join(root, ".cubicle"), { recursive: true });
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(config, null, 2)}\n`);
+  renameSync(`${file}.tmp`, file);
 }
 
 function stripUndefined<T extends object>(value: T): Partial<T> {

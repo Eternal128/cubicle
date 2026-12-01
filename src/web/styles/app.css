@@ -1436,3 +1436,149 @@ kbd {
   border-radius: var(--radius);
   padding: 12px;
 }
+
+/* ---------- Settings ---------- */
+
+.modal.settings {
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+.modal.welcome {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.tab {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.tab.on {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.field > span {
+  font-weight: 600;
+}
+.field small,
+.team-editor small {
+  color: var(--ink-3);
+}
+.field input,
+.field select,
+.field textarea,
+.team-row input,
+.team-row select {
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.team-rows {
+  list-style: none;
+  margin: 8px 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.team-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 32px;
+  gap: 6px;
+  align-items: center;
+}
+.settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.settings-foot p {
+  margin: 0 auto 0 0;
+}
+.ok {
+  color: var(--working);
+}
+.checks {
+  list-style: none;
+  margin: 8px 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.checks li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+}
+.check-mark {
+  font-weight: 800;
+}
+.check-ok .check-mark {
+  color: var(--working);
+}
+.check-bad .check-mark {
+  color: var(--error);
+}
+.check-warn .check-mark {
+  color: var(--waiting);
+}
+.check-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.check-fix {
+  color: var(--ink-2);
+}
+.check-cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.check-cmd code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--sunken);
+  padding: 3px 6px;
+  border-radius: 5px;
+}
+.welcome-steps {
+  margin: 0 0 14px;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}

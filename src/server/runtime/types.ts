@@ -39,4 +39,6 @@ export interface TurnRequest {
 export interface AgentRuntime {
   readonly name: string;
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent>;
+  /** New settings for later turns (the team's default model, workers' extra commands). */
+  configure?(settings: { model?: string; workerAllowedTools?: string[] }): void;
 }

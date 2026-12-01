@@ -45,3 +45,25 @@ test("the hosted demo plans what you actually ask for, with speech bubbles and a
   await page.reload();
   await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
 });
+
+test("the team can be changed in Settings, and the office follows", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await expect(page.locator(".pixel-person")).toHaveCount(3);
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Add a worker" }).click();
+  await settings.getByLabel("Worker 3 name").fill("Grace");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Saved \(for this visit\)/)).toBeVisible();
+
+  // Two workers with one name are refused, with a reason.
+  await settings.getByLabel("Worker 3 name").fill("Ada");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Two workers are called "ada"/)).toBeVisible();
+
+  await settings.getByRole("tab", { name: "Setup" }).click();
+  await expect(settings.getByText("Ready for real agents.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".pixel-person")).toHaveCount(4);
+  await expect(page.locator(".tag-skill").filter({ hasText: "Testing" })).toBeVisible();
+});

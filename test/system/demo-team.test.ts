@@ -282,4 +282,18 @@ describe("a demo team", () => {
     expect(() => tools.dismiss(question.id)).toThrow(/Already answered/);
     await orchestrator.whenIdle();
   });
+
+  it("puts a worker added in Settings straight to work", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    const settings = { team: [{ name: "Ada", skill: "frontend" as const }, { name: "Linus", skill: "backend" as const }, { name: "Grace", skill: "testing" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
+    const res = await fetch(`${app.url}/api/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(settings) });
+    expect(res.status).toBe(200);
+    expect(store.agent("grace")).toMatchObject({ skill: "testing", status: "idle" });
+
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    // The testing specialist got the testing task.
+    expect(store.tasks().find((t) => t.title === "Add tests for the cart total")?.assigneeId).toBe("grace");
+  });
 });

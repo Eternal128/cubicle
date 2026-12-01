@@ -8,8 +8,8 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import type { z } from "zod";
-import { answerBody, sendMessageBody } from "../../shared/schemas.js";
-import type { ServerEvent } from "../../shared/types.js";
+import { answerBody, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
+import type { ServerEvent, SetupCheck } from "../../shared/types.js";
 import type { Orchestrator } from "../core/orchestrator.js";
 import type { Store } from "../core/store.js";
 import { ToolError, type ToolHost } from "../core/tool-host.js";
@@ -40,6 +40,10 @@ export interface HttpDeps {
   webRoot: string | null;
   /** Checks an agent's MCP secret (the Authorization header). */
   authorizeMcp: (agentId: string, authorization: string | undefined) => boolean;
+  /** The Settings window: read and save (save applies at once and writes .cubicle/config.json). */
+  settings?: { get(): Settings; save(body: Settings): void };
+  /** The setup checklist (cubicle doctor). */
+  setup?: () => Promise<SetupCheck[]>;
 }
 
 class HttpError extends Error {
@@ -98,6 +102,33 @@ export function createHttpServer(deps: HttpDeps): Server {
 
   const routes: { method: string; pattern: RegExp; handle: (req: IncomingMessage, res: ServerResponse, params: string[]) => Promise<void> | void }[] = [
     { method: "GET", pattern: /^\/api\/state$/, handle: (_req, res) => send(res, 200, store.snapshot()) },
+    {
+      method: "GET",
+      pattern: /^\/api\/settings$/,
+      handle: (_req, res) => {
+        if (!deps.settings) throw new HttpError(404, "Settings aren't available here.");
+        send(res, 200, deps.settings.get());
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/settings$/,
+      handle: async (req, res) => {
+        if (!deps.settings) throw new HttpError(404, "Settings aren't available here.");
+        const body = parse(settingsBody, await readJson(req));
+        try {
+          deps.settings.save(body);
+        } catch (error) {
+          throw new HttpError(400, (error as Error).message);
+        }
+        send(res, 200, deps.settings.get());
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/api\/setup$/,
+      handle: async (_req, res) => send(res, 200, deps.setup ? await deps.setup() : []),
+    },
     { method: "GET", pattern: /^\/api\/events$/, handle: (req, res) => streamEvents(req, res, store) },
     {
       method: "POST",
@@ -201,13 +232,16 @@ export function createHttpServer(deps: HttpDeps): Server {
         if (!originIsLocal(req.headers.origin)) throw new HttpError(403, "Cross-origin requests aren't allowed");
 
         const url = new URL(req.url ?? "/", "http://localhost");
+        let pathMatched = false;
         for (const route of routes) {
           const match = route.pattern.exec(url.pathname);
           if (!match) continue;
-          if (req.method !== route.method) throw new HttpError(405, "Method not allowed");
+          pathMatched = true;
+          if (req.method !== route.method) continue; // the same path may have a route for another method
           await route.handle(req, res, match.slice(1));
           return;
         }
+        if (pathMatched) throw new HttpError(405, "Method not allowed");
         if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/mcp/")) throw new HttpError(404, "Not found");
         serveStatic(res, deps.webRoot, url.pathname);
       } catch (error) {

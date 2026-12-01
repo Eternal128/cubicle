@@ -311,7 +311,9 @@ cubicle
 
 Then tell Dr. Deadline what you'd like built. Start small: _"Add a CONTRIBUTING.md with setup, test and PR steps"_ is a good first task.
 
-**Settings** (optional) go in `.cubicle/config.json` inside your repo:
+**Settings** are in the app: click the gear (or press <kbd>,</kbd>) to add, remove or rename workers, pick each one's specialty and model, set spending caps and name the office. Changes apply at once. The **Setup** tab checks your machine, the same as `cubicle doctor`, and gives you the command to fix anything missing.
+
+They're saved in `.cubicle/config.json` inside your repo, which you can also edit by hand:
 
 ```json
 {
@@ -333,6 +335,7 @@ Then tell Dr. Deadline what you'd like built. Start small: _"Add a CONTRIBUTING.
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. |
 | `workerAllowedTools` | none | Extra commands workers may run, like your project's test command |
 | `baseBranch` | your current branch | Where new branches start from |
+| `officeName` | none | A name for the office, shown in the top bar and the tab |
 
 Cubicle keeps its state in `.cubicle/` and hides it from `git status` without changing your `.gitignore`. Stop it any time with <kbd>Ctrl</kbd>+<kbd>C</kbd>: the next time you start it and click **Start team**, workers pick their tasks back up where they left off.
 

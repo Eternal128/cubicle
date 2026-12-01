@@ -196,6 +196,17 @@ export class Store {
     return this.state.tasks.filter((t) => statuses.includes(t.status));
   }
 
+  /** Replaces the workers (Settings changed the team). The lead stays. */
+  replaceWorkers(workers: Agent[]) {
+    this.state.agents = [this.lead(), ...workers.map((w) => ({ ...w }))];
+    this.emit({ type: "snapshot", state: this.snapshot() });
+  }
+
+  setOfficeName(name: string | null) {
+    this.state.officeName = name;
+    this.emit({ type: "snapshot", state: this.snapshot() });
+  }
+
   // ---- messages ----
 
   addMessage(from: Party, to: Party, text: string): Message {

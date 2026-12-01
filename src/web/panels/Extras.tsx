@@ -13,6 +13,7 @@ export const SHORTCUTS: [string, string][] = [
   ["Arrows", "Move around when zoomed in"],
   ["t", "Light or dark"],
   ["m", "Sound on or off"],
+  [",", "Settings"],
   ["d", "Debug view"],
   ["Esc", "Close"],
 ];

@@ -1,6 +1,12 @@
 // The composition root: the only file that picks adapters and wires them
 // together. Demo mode = scripted runtime + in-memory workspace; real mode =
 // Claude Code + git worktrees. Everything else is the same code.
+import type { Settings } from "../shared/schemas.js";
+import type { SetupCheck } from "../shared/types.js";
+import { saveConfig } from "./config.js";
+import { applySettings, currentSettings } from "./core/settings.js";
+import { DEMO_CHECKS } from "./core/setup.js";
+import { runChecks } from "./doctor.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -84,6 +90,8 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team), persistence);
+  if (config.officeName) store.setOfficeName(config.officeName);
+  let liveConfig = config;
 
   // Late-bound so runtime and tools can reference each other through the orchestrator.
   let tools: ToolHost | null = null;
@@ -95,9 +103,15 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   // A fresh secret per agent per run: only Cubicle's own Claude Code
   // processes can call an agent's tools.
-  const mcpTokens = new Map(store.agents().map((a) => [a.id, randomBytes(24).toString("hex")]));
+  // Workers added later in Settings get theirs when they first need it.
+  const mcpTokens = new Map<string, string>();
+  const tokenFor = (agentId: string): string => {
+    let token = mcpTokens.get(agentId);
+    if (!token && store.agent(agentId)) mcpTokens.set(agentId, (token = randomBytes(24).toString("hex")));
+    return token ?? "";
+  };
   const authorizeMcp = (agentId: string, header: string | undefined) => {
-    const expected = mcpTokens.get(agentId);
+    const expected = tokenFor(agentId);
     if (!expected || !header?.startsWith("Bearer ")) return false;
     const given = Buffer.from(header.slice(7));
     return given.length === expected.length && timingSafeEqual(given, Buffer.from(expected));
@@ -107,11 +121,20 @@ export async function createApp(options: AppOptions): Promise<App> {
     turnBudgetUsd: config.turnBudgetUsd,
     agentBudgetUsd: config.agentBudgetUsd,
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
-    mcpToken: (agentId) => mcpTokens.get(agentId) ?? "",
+    mcpToken: tokenFor,
   });
   tools = new ToolHost(store, workspace, (agentId, from, text) => orchestrator.notify(agentId, from, text));
 
-  const server = createHttpServer({ store, tools, orchestrator, webRoot: options.webRoot, authorizeMcp });
+  const settings = {
+    get: () => currentSettings(store.agents(), liveConfig),
+    save: (body: Settings) => {
+      liveConfig = applySettings({ store, orchestrator, runtime }, body, liveConfig);
+      if (!demo) saveConfig(workspace.root, liveConfig);
+    },
+  };
+  const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root));
+
+  const server = createHttpServer({ store, tools, orchestrator, webRoot: options.webRoot, authorizeMcp, settings, setup });
   await listenOnFreePort(server, options.port);
   const { port } = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;
@@ -124,7 +147,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   return {
     url: `http://localhost:${port}`,
-    mcpToken: (agentId) => mcpTokens.get(agentId) ?? "",
+    mcpToken: tokenFor,
     store,
     tools,
     orchestrator,

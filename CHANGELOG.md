@@ -7,6 +7,12 @@
 - Speech bubbles stay inside the office, keep their size while the text types out, never cover each other, and show at most three at once. The newest speaker moves; anyone already talking keeps their place.
 - On phones the office comes first and the chat opens from a button, with a count of new messages.
 
+### Settings in the browser
+- A Settings window (the gear, or <kbd>,</kbd>): add, remove or rename workers, set each one's specialty and model, the team's model, the spending caps, extra commands workers may run, and the office's name. Saving applies at once and writes `.cubicle/config.json`.
+- A worker in the middle of a task can't be removed (you're told why). Raising the budget lets agents stopped at the old cap carry on.
+- A setup checklist (the same checks as `cubicle doctor`) with the command to fix each problem and "Check again".
+- A welcome on your first visit: what happens, and whether the machine is ready.
+
 ### Team control
 - Pause, resume or restart one agent from its drawer. A paused agent keeps its messages until you resume it. A restart gives it a fresh Claude Code session on the same task and branch.
 - Message any agent directly from its drawer.

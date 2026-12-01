@@ -31,7 +31,7 @@ export class Orchestrator {
     private readonly store: Store,
     private readonly runtime: AgentRuntime,
     private readonly workspace: Workspace,
-    private readonly options: OrchestratorOptions,
+    private options: OrchestratorOptions,
   ) {}
 
   /** Puts a message in an agent's inbox and runs a turn if it can. */
@@ -133,6 +133,26 @@ export class Orchestrator {
     return agent;
   }
 
+  /** New budgets from Settings. Agents stopped at the old cap carry on if they're under the new one. */
+  setBudgets(turnBudgetUsd: number, agentBudgetUsd: number) {
+    this.options = { ...this.options, turnBudgetUsd, agentBudgetUsd };
+    for (const id of [...this.budgetWarned]) {
+      const agent = this.store.agent(id);
+      if (!agent || agent.costUsd < agentBudgetUsd) {
+        this.budgetWarned.delete(id);
+        if (agent && agent.status === "waiting" && !this.hasOpenQuestion(id)) this.store.updateAgent(id, { status: "idle", activity: null });
+        this.schedule(id);
+      }
+    }
+  }
+
+  /** A worker left the team (Settings): stop it and drop its mail. */
+  forget(agentId: string) {
+    this.turns.get(agentId)?.abort();
+    this.inboxes.delete(agentId);
+    this.budgetWarned.delete(agentId);
+  }
+
   isBusy(agentId: string): boolean {
     return this.turns.has(agentId);
   }
@@ -178,7 +198,7 @@ export class Orchestrator {
         this.store.updateAgent(agentId, { status: "waiting", activity: "Out of budget" });
         this.store.addActionItem(
           agentId,
-          `${agent.name} has spent $${agent.costUsd.toFixed(2)}, which reaches the $${this.options.agentBudgetUsd.toFixed(2)} budget, so they've stopped. To let them continue, raise agentBudgetUsd in .cubicle/config.json and restart Cubicle.`,
+          `${agent.name} has spent $${agent.costUsd.toFixed(2)}, which reaches the $${this.options.agentBudgetUsd.toFixed(2)} budget, so they've stopped. To let them continue, raise the budget per agent in Settings (or agentBudgetUsd in .cubicle/config.json).`,
         );
       }
       return;

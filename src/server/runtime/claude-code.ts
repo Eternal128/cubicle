@@ -111,7 +111,11 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
 export class ClaudeCodeRuntime implements AgentRuntime {
   readonly name = "claude-code";
 
-  constructor(private readonly options: ClaudeCodeOptions = {}) {}
+  constructor(private options: ClaudeCodeOptions = {}) {}
+
+  configure(settings: { model?: string; workerAllowedTools?: string[] }) {
+    this.options = { ...this.options, model: settings.model, workerAllowedTools: settings.workerAllowedTools ?? this.options.workerAllowedTools };
+  }
 
   async *runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
     const configDir = mkdtempSync(join(tmpdir(), "cubicle-"));

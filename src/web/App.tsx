@@ -8,6 +8,16 @@ import { Office } from "./office/Office.js";
 import { ActionItems } from "./panels/ActionItems.js";
 import { ActivityFeed } from "./panels/ActivityFeed.js";
 import { DebugPanel, ShortcutHelp } from "./panels/Extras.js";
+import { SettingsModal, Welcome } from "./panels/SettingsModal.js";
+
+const WELCOME_KEY = "cubicle:welcomed";
+const welcomed = () => {
+  try {
+    return localStorage.getItem(WELCOME_KEY) === "yes";
+  } catch {
+    return true;
+  }
+};
 import { AgentDrawer } from "./panels/AgentDrawer.js";
 import { ChatPanel } from "./panels/ChatPanel.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
@@ -22,6 +32,16 @@ export function App() {
   const [chatOpen, setChatOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 760);
   const [sheet, setSheet] = useState<"board" | "activity" | "debug" | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(() => !HOSTED_DEMO && !welcomed());
+  const closeWelcome = () => {
+    setWelcomeOpen(false);
+    try {
+      localStorage.setItem(WELCOME_KEY, "yes");
+    } catch {
+      // Private mode: it shows again next visit.
+    }
+  };
   const boardOpen = sheet === "board";
   const toggleSheet = (name: "board" | "activity" | "debug") => setSheet((open) => (open === name ? null : name));
   const agentsRef = useRef<string[]>([]);
@@ -30,9 +50,9 @@ export function App() {
   // The tab title counts what's waiting for you, so you notice from another tab.
   const waiting = state ? openQuestions(state).length + readyToMerge(state).length : 0;
   useEffect(() => {
-    const base = state ? `Cubicle · ${state.repoName}` : "Cubicle";
+    const base = state ? `${state.officeName || "Cubicle"} · ${state.repoName}` : "Cubicle";
     document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
-  }, [waiting, state?.repoName]);
+  }, [waiting, state?.repoName, state?.officeName]);
   const [bannerOpen, setBannerOpen] = useState(true);
   const unread = useUnread(state, chatOpen);
   const chatInput = useRef<HTMLTextAreaElement>(null);
@@ -49,6 +69,7 @@ export function App() {
         setSelected(null);
         setSheet(null);
         setHelpOpen(false);
+        setSettingsOpen(false);
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "/") {
@@ -60,6 +81,7 @@ export function App() {
       else if (e.key === "a") toggleSheet("activity");
       else if (e.key === "d") toggleSheet("debug");
       else if (e.key === "?") setHelpOpen((open) => !open);
+      else if (e.key === ",") setSettingsOpen(true);
       else if (/^[1-9]$/.test(e.key)) {
         const id = agentsRef.current[Number(e.key) - 1];
         if (id) setSelected((current) => (current === id ? null : id));
@@ -86,7 +108,7 @@ export function App() {
   // The office fills the screen; everything else floats over it.
   return (
     <div className="app">
-      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} />
+      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} onOpenSettings={() => setSettingsOpen(true)} />
       <main className={`stage${chatOpen ? " chat-open" : ""}`}>
         <section className="office-wrap" aria-label="Office">
           <Office state={state} selectedId={selected} onSelect={select} />
@@ -143,6 +165,16 @@ export function App() {
           </div>
         )}
         {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
+        {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+        {welcomeOpen && !state.demo && (
+          <Welcome
+            onClose={closeWelcome}
+            onOpenSettings={() => {
+              closeWelcome();
+              setSettingsOpen(true);
+            }}
+          />
+        )}
       </main>
       {selected && <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />}
     </div>
