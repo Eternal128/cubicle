@@ -1,0 +1,2 @@
+^[[:space:]]*co-authored-by:.*(claude|anthropic|openai|chatgpt|gpt-|copilot|codex|cursor|gemini|devin)
+generated (with|by) \[?(claude|chatgpt|copilot|codex|cursor|gemini)
