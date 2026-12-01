@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Review-comment loop
+- Review feedback on an open PR (a person's review or comment, or a line comment from a person or a bot like CodeRabbit) goes back to the worker who wrote it, with their branch checked out and up to date.
+- The worker fixes it, runs the tests, replies on the PR with the new `reply_to_review` tool, and pushes to the same PR. The task goes back to review.
+- Bot summaries, bare approvals and the agents' own replies (marked with a hidden tag) are ignored, and each comment is handled once. Feedback for a busy worker waits until they're free.
+- In the office, the worker walks back to the review table, with a new "hmm" sound. In the demo, a pretend reviewer comments on the first PR, which merges only after the fix.
+
 ## 1.0.0
 
 The first release: a team of real Claude Code agents, working on your repo, in a pixel-art office.

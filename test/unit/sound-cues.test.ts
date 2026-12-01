@@ -32,6 +32,14 @@ describe("sound cues", () => {
     expect(cuesBetween(before, after)).toEqual(["done", "pr"]);
   });
 
+  it("plays a \"hmm\" when review feedback sends a task back", () => {
+    const before = base();
+    before.tasks = [task("t1", "review")];
+    const after = structuredClone(before);
+    after.tasks[0]!.status = "in_progress";
+    expect(cuesBetween(before, after)).toEqual(["review"]);
+  });
+
   it("plays the boss's sinister riff when the lead hands out a mission", () => {
     const before = base();
     const after = structuredClone(before);

@@ -5,7 +5,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
-import type { Desk, PullRequest, PullRequestState, Workspace } from "./types.js";
+import type { Desk, PullRequest, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
 
@@ -90,7 +90,10 @@ export class GitWorkspace implements Workspace {
     const path = this.deskPath(workerName);
     if (existsSync(path)) {
       const current = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
-      if (current === branch) return { path, branch };
+      if (current === branch) {
+        await this.catchUp(path, branch);
+        return { path, branch };
+      }
       await this.removeDesk(workerName);
     }
     mkdirSync(join(this.root, ".cubicle", "desks"), { recursive: true });
@@ -98,7 +101,22 @@ export class GitWorkspace implements Workspace {
       ? ["worktree", "add", path, branch]
       : ["worktree", "add", "-b", branch, path, this.baseBranch];
     await exec("git", args, this.root);
+    await this.catchUp(path, branch);
     return { path, branch };
+  }
+
+  /**
+   * If the branch is on GitHub and has commits the desk doesn't (a reviewer
+   * pushed a suggestion), fast-forward to them. Never rewrites local work.
+   */
+  private async catchUp(path: string, branch: string) {
+    if (!this.hasRemote) return;
+    try {
+      await exec("git", ["fetch", "--quiet", "origin", branch], path);
+      await exec("git", ["merge", "--ff-only", "--quiet", `origin/${branch}`], path);
+    } catch {
+      // Not pushed yet, or diverged: leave the desk as it is.
+    }
   }
 
   async removeDesk(workerName: string): Promise<void> {
@@ -151,12 +169,71 @@ export class GitWorkspace implements Workspace {
     const state = await exec("gh", ["pr", "view", url, "--json", "state", "--jq", ".state"], this.root);
     return state === "MERGED" ? "merged" : state === "CLOSED" ? "closed" : "open";
   }
+
+  async pullRequestFeedback(url: string): Promise<ReviewItem[]> {
+    const pr = parsePrUrl(url);
+    if (!pr) return [];
+    const get = async (path: string) =>
+      JSON.parse(await exec("gh", ["api", `repos/${pr.owner}/${pr.repo}/${path}?per_page=100`], this.root)) as unknown;
+    const [reviews, inline, comments] = await Promise.all([
+      get(`pulls/${pr.number}/reviews`),
+      get(`pulls/${pr.number}/comments`),
+      get(`issues/${pr.number}/comments`),
+    ]);
+    return parseFeedback(reviews, inline, comments);
+  }
+
+  async replyToPullRequest(url: string, body: string): Promise<void> {
+    await exec("gh", ["pr", "comment", url, "--body", body], this.root);
+  }
 }
 
 /** "owner/repo" from a GitHub remote URL (https, ssh or scp-style), or null. */
 export function githubRepoPath(remote: string): string | null {
   const match = /github\.com[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
   return match ? `${match[1]}/${match[2]}` : null;
+}
+
+export function parsePrUrl(url: string): { owner: string; repo: string; number: number } | null {
+  const m = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(url);
+  return m ? { owner: m[1]!, repo: m[2]!, number: Number(m[3]) } : null;
+}
+
+interface GitHubUser {
+  login?: string;
+  type?: string;
+}
+interface GitHubNote {
+  id?: number;
+  user?: GitHubUser | null;
+  body?: string | null;
+  state?: string;
+  path?: string;
+  line?: number | null;
+  original_line?: number | null;
+}
+
+/** GitHub's REST responses (reviews, line comments, general comments) → ReviewItems. */
+export function parseFeedback(reviews: unknown, inline: unknown, comments: unknown): ReviewItem[] {
+  const list = (value: unknown) => (Array.isArray(value) ? (value as GitHubNote[]) : []);
+  const who = (n: GitHubNote) => ({
+    author: (n.user?.login ?? "someone").replace(/\[bot\]$/, ""),
+    bot: n.user?.type === "Bot" || /\[bot\]$/.test(n.user?.login ?? ""),
+  });
+  return [
+    ...list(reviews).map((n): ReviewItem => ({ id: `review-${n.id}`, kind: "review", state: n.state, body: n.body ?? "", ...who(n) })),
+    ...list(inline).map(
+      (n): ReviewItem => ({
+        id: `line-${n.id}`,
+        kind: "inline",
+        body: n.body ?? "",
+        path: n.path,
+        line: n.line ?? n.original_line ?? undefined,
+        ...who(n),
+      }),
+    ),
+    ...list(comments).map((n): ReviewItem => ({ id: `comment-${n.id}`, kind: "comment", body: n.body ?? "", ...who(n) })),
+  ];
 }
 
 export function prNumber(url: string): number | null {

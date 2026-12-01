@@ -44,6 +44,8 @@ export interface Task {
   prUrl: string | null;
   /** Last note from the worker: "Tests pass, opening PR". */
   note: string | null;
+  /** Review feedback already handled (ids), so each comment goes back to the worker once. */
+  reviewSeen?: string[];
   createdAt: number;
   updatedAt: number;
 }

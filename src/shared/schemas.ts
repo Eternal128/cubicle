@@ -49,6 +49,10 @@ export const openPullRequestInput = {
   body: text(8000).describe("What changed, why, and how you tested it. No AI attribution lines."),
 };
 
+export const replyToReviewInput = {
+  text: text(4000).describe("What you changed for the review, and anything you disagreed with and why. Posted on the PR."),
+};
+
 export const sendMessageInput = {
   to: z.string().describe("An agent's name (e.g. 'Dr. Deadline', 'Ada'), or 'human' for the person running Cubicle"),
   text: text(2000),

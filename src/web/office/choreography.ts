@@ -5,6 +5,7 @@
 //   new task            → the lead walks to the whiteboard to write it up
 //   task assigned       → the lead walks over to that worker's cubicle
 //   pull request opened → the worker carries it to the review tray
+//   review feedback     → the worker goes back to the tray to collect it
 //   message A → B       → A walks over to B's desk
 //   free worker         → takes a break on the sofa until the next task
 import type { Agent, TeamState } from "../../shared/types.js";
@@ -48,6 +49,9 @@ export function errandsBetween(prev: TeamState | null, next: TeamState): Errand[
     if (!before && lead) errands.push({ agentId: lead.id, to: { kind: "whiteboard" }, dwellMs: 700 });
     if (task.status === "assigned" && task.assigneeId && (before?.status !== "assigned" || before.assigneeId !== task.assigneeId) && lead) {
       errands.push({ agentId: lead.id, to: { kind: "visit", agentId: task.assigneeId }, dwellMs: 1100 });
+    }
+    if (task.status === "in_progress" && before?.status === "review" && task.assigneeId) {
+      errands.push({ agentId: task.assigneeId, to: { kind: "tray" }, dwellMs: 1000 });
     }
     if (task.status === "review" && before && before.status !== "review" && task.assigneeId) {
       errands.push({ agentId: task.assigneeId, to: { kind: "tray" }, dwellMs: 900 });

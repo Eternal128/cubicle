@@ -151,6 +151,10 @@ export function play(cue: Cue) {
     case "question": // rising arpeggio: someone needs you
       [C5, E5, G5, C6].forEach((f, i) => note(f, i * 0.07, 0.1, "square", 0.045));
       break;
+    case "review": // "hmm": feedback came back
+      note(392, 0, 0.12, "triangle", 0.05);
+      note(349.23, 0.13, 0.2, "triangle", 0.05);
+      break;
     case "pr": // a bright ding
       note(C6, 0, 0.45, "triangle", 0.07);
       note(C6 * 1.5, 0.01, 0.35, "triangle", 0.035);

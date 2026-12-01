@@ -1,19 +1,48 @@
 // An in-memory Workspace for --demo and tests: no git, no network. Branches
 // are just names, commits are strings, and PRs get fake numbers. A PR can be
-// set to "merge" after a delay so the demo reaches Done on its own.
-import type { Desk, PullRequest, PullRequestState, Workspace } from "./types.js";
+// set to "merge" after a delay so the demo reaches Done on its own, and the
+// demo's pretend reviewer can leave a comment on the first PR, which then
+// merges only after the author pushes a fix.
+import type { Desk, PullRequest, PullRequestState, ReviewItem, Workspace } from "./types.js";
+
+interface MemoryPullRequest {
+  branch: string;
+  title: string;
+  body: string;
+  state: PullRequestState;
+  feedback: ReviewItem[];
+  /** Waiting for the author to push a fix before it can merge. */
+  awaitingFix: boolean;
+}
+
+export interface MemoryWorkspaceOptions {
+  autoMergeMs?: number;
+  hasRemote?: boolean;
+  /** Demo: a reviewer comments on the first PR this long after it opens. */
+  reviewFirstPrMs?: number;
+}
+
+/** What the demo's pretend reviewer says. */
+export const DEMO_REVIEW_COMMENT = "Nice work! Could you add a test for the empty case too? Everything else looks good.";
+
+const later = (ms: number, fn: () => void) => {
+  // In Node, don't keep the process alive just for pretend events. (Browsers return a number.)
+  const timer: unknown = setTimeout(fn, ms);
+  (timer as { unref?: () => void }).unref?.();
+};
 
 export class MemoryWorkspace implements Workspace {
   readonly name = "memory";
   readonly desks = new Map<string, Desk>();
   readonly commits = new Map<string, string[]>();
-  readonly pullRequests = new Map<string, { branch: string; title: string; body: string; state: PullRequestState }>();
+  readonly pullRequests = new Map<string, MemoryPullRequest>();
   private nextPr = 1;
+  private nextNote = 1;
 
   constructor(
     readonly root = "/demo/acme-store",
     readonly repoName = "acme-store",
-    private readonly options: { autoMergeMs?: number; hasRemote?: boolean } = {},
+    private readonly options: MemoryWorkspaceOptions = {},
   ) {}
 
   async createDesk(workerName: string, branch: string): Promise<Desk> {
@@ -43,16 +72,39 @@ export class MemoryWorkspace implements Workspace {
   async openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null> {
     if (this.options.hasRemote === false) return null;
     const existing = [...this.pullRequests].find(([, pr]) => pr.branch === branch && pr.state === "open");
-    if (existing) return { url: existing[0], number: Number(existing[0].split("/").pop()) };
+    if (existing) {
+      const [url, pr] = existing;
+      // The author pushed again: if a fix was pending, it can merge now.
+      if (pr.awaitingFix) {
+        pr.awaitingFix = false;
+        this.scheduleMerge(url);
+      }
+      return { url, number: Number(url.split("/").pop()) };
+    }
+
     const number = this.nextPr++;
     const url = `https://github.com/you/${this.repoName}/pull/${number}`;
-    this.pullRequests.set(url, { branch, title, body, state: "open" });
-    if (this.options.autoMergeMs !== undefined) {
-      // In Node, don't keep the process alive just for a pretend merge. (Browsers return a number.)
-      const timer: unknown = setTimeout(() => this.merge(url), this.options.autoMergeMs);
-      (timer as { unref?: () => void }).unref?.();
+    const reviewed = number === 1 && this.options.reviewFirstPrMs !== undefined;
+    this.pullRequests.set(url, { branch, title, body, state: "open", feedback: [], awaitingFix: reviewed });
+    if (reviewed) {
+      later(this.options.reviewFirstPrMs!, () =>
+        this.addFeedback(url, { author: "reviewer", bot: false, kind: "inline", body: DEMO_REVIEW_COMMENT, path: "tests", line: 1 }),
+      );
+    } else {
+      this.scheduleMerge(url);
     }
     return { url, number };
+  }
+
+  private scheduleMerge(url: string) {
+    if (this.options.autoMergeMs !== undefined) later(this.options.autoMergeMs, () => this.merge(url));
+  }
+
+  /** Test and demo helper: a reviewer leaves feedback. */
+  addFeedback(url: string, item: Omit<ReviewItem, "id">): ReviewItem {
+    const full = { ...item, id: `note-${this.nextNote++}` };
+    this.pullRequests.get(url)?.feedback.push(full);
+    return full;
   }
 
   merge(url: string) {
@@ -62,5 +114,13 @@ export class MemoryWorkspace implements Workspace {
 
   async pullRequestState(url: string): Promise<PullRequestState> {
     return this.pullRequests.get(url)?.state ?? "closed";
+  }
+
+  async pullRequestFeedback(url: string): Promise<ReviewItem[]> {
+    return [...(this.pullRequests.get(url)?.feedback ?? [])];
+  }
+
+  async replyToPullRequest(url: string, body: string): Promise<void> {
+    this.addFeedback(url, { author: "you", bot: false, kind: "comment", body });
   }
 }

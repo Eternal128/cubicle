@@ -213,7 +213,7 @@ export class ScriptedRuntime implements AgentRuntime {
     return !item ? "unasked" : item.answer === null ? "waiting" : "answered";
   }
 
-  private async *workerTurn({ agent, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
+  private async *workerTurn({ agent, prompt, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
     const { store, workspace } = this.options;
     const tools = this.options.tools();
     yield this.session(agent);
@@ -227,6 +227,10 @@ export class ScriptedRuntime implements AgentRuntime {
       return;
     }
     const script = this.scriptFor(task);
+    if (/Review feedback on/.test(prompt)) {
+      yield* this.addressReview(agent, task, script, signal);
+      return;
+    }
     const question = script.question ? this.questionState(agent, script.question) : "answered";
 
     if (question === "waiting") {
@@ -264,6 +268,27 @@ export class ScriptedRuntime implements AgentRuntime {
     );
     yield* this.say(signal, "PR's up. Taking it to the review table.");
     yield { type: "done", costUsd: COST_PER_TURN * 2, summary: `Opened a pull request for "${task.title}".` };
+  }
+
+  /** Review feedback came back: fix it, reply, and update the same PR. */
+  private async *addressReview(agent: Agent, task: Task, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {
+    const tools = this.options.tools();
+    const testFile = script.files.at(-1) ?? "src/app.test.ts";
+    yield* this.say(signal, "Review feedback! Good catch. Fixing it now.");
+    yield* this.call(signal, "Read", { file_path: testFile });
+    yield* this.call(signal, "Edit", { file_path: testFile });
+    yield* this.call(signal, "Bash", { description: script.test });
+    await this.pause(signal);
+    yield* this.say(signal, "Added the test. Everything passes.");
+    this.options.workspace.commit(task.branch!, "Add a test for the empty case");
+    yield* this.call(signal, "Bash", { description: 'git commit -m "Add a test for the empty case"' });
+    yield* this.call(signal, "mcp__cubicle__reply_to_review", {}, () =>
+      tools.replyToReview(agent.id, { text: "Thanks! Added a test for the empty case; all tests pass." }),
+    );
+    yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
+      tools.openPullRequest(agent.id, { title: script.commit, body: "Updated after review." }),
+    );
+    yield { type: "done", costUsd: COST_PER_TURN, summary: `Addressed review feedback on "${task.title}".` };
   }
 
   private async *build(agent: Agent, script: DemoTask, signal: AbortSignal): AsyncGenerator<AgentEvent> {

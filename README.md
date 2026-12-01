@@ -50,6 +50,7 @@ Imagine you're the boss of a tiny office.
 - Dr. Deadline thinks it over, writes each job on a sticky note on the whiteboard, and walks over to hand one to each worker.
 - **Ada** and **Linus** are the workers. Each sits at their own desk with their own copy of the project, so they never bump into each other's work.
 - When a worker finishes, they put their work on the **review table** and walk to Dr. Deadline's office to tell him.
+- If you (or a review bot) leave a comment on the work, the worker who made it **walks back to the review table, picks it up, fixes it** and writes you a reply.
 - If someone is stuck, they **raise their hand** (a little "?" pops up over their head) and wait for you to answer.
 - **You** look at the finished work and decide whether to keep it. Nobody else can.
 
@@ -65,6 +66,7 @@ Cubicle is a local app you run inside any git repository. It starts a small team
 | Dr. Deadline walks to Ada's desk | The task was assigned. Cubicle made Ada a git worktree on `feat/<task-name>` |
 | Ada types, her monitor lights up, her tag says "Editing src/theme.ts" | Claude Code is running in Ada's worktree, streaming what it does |
 | Ada carries a paper to the review table | Cubicle pushed her branch and opened a pull request |
+| Ada walks back to the review table and sits down to type | Someone commented on her PR. She's fixing it, then she'll reply and push to the same PR |
 | A purple "?" over Linus | Linus asked you something. It's waiting in **Needs you** |
 | Workers relax on the sofa | They're free, and cost nothing while they wait |
 
@@ -131,7 +133,13 @@ sequenceDiagram
     S->>G: check commits, git push, gh pr create
     S->>L: "Ada opened PR #12"
     S-->>UI: every step, live (Server-Sent Events)
-    You->>G: review and merge
+    You->>G: leave a review comment
+    S->>G: reads new reviews and comments
+    S->>W: "Review feedback on PR #12: …"
+    W->>W: fix, test, commit
+    W->>S: reply_to_review, open_pull_request
+    S->>G: gh pr comment, git push (same PR)
+    You->>G: merge
     S->>G: notices the merge → task Done, desk cleaned up
 ```
 
@@ -156,7 +164,8 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | `assign_task` | ✓ | | Give a task to a free worker. Cubicle makes their branch and wakes them. |
 | `get_my_task` | | ✓ | Read your task and branch |
 | `update_task` | | ✓ | Say you've started, with a one-line note |
-| `open_pull_request` | | ✓ | Cubicle checks your commits, pushes and opens the PR |
+| `open_pull_request` | | ✓ | Cubicle checks your commits, pushes and opens the PR (or updates it after review) |
+| `reply_to_review` | | ✓ | Reply on the PR to the review feedback: what changed, and anything it disagreed with |
 | `send_message` | ✓ | ✓ | Talk to a teammate, or to you |
 | `ask_human` | ✓ | ✓ | Ask you a question and wait |
 
@@ -178,6 +187,7 @@ Every big choice came from asking _"what could go wrong?"_ Each one has a short 
 | **A laggy office** | The UI falls out of sync with the team | One store, **one typed event per change**, streamed over Server-Sent Events. ([ADR 006](docs/decisions/006-server-sent-events.md)) |
 | **Unreviewed code shipping** | An agent merges its own work | **There is no merge tool.** Pushing is only possible through `open_pull_request`. You merge. ([ADR 007](docs/decisions/007-never-merge.md)) |
 | **A heavy, untestable UI** | A game engine for an office view is overkill and hard to test | **Pixel art drawn as SVG**, with pure, unit-tested layout, walking routes and sprites. ([ADR 008](docs/decisions/008-svg-office.md)) |
+| **Review comments nobody acts on** | The human fixes every nit, or re-explains it as a new task | **Feedback goes back to the agent who wrote the code**, who fixes it, replies and updates the same PR. Its replies carry a hidden marker so they never loop. ([ADR 009](docs/decisions/009-review-comment-loop.md)) |
 
 ---
 
@@ -379,6 +389,7 @@ Every one of these ran with real Claude Code agents against a real, private GitH
 | Real pull requests | Each worker committed, and Cubicle pushed the branch and opened the PR on GitHub. The PRs had clean `feat/` branches, a description and test notes, and no AI attribution lines. |
 | Asking the human | A worker used `ask_human` before writing, waited, and used the exact answer in its work. |
 | Restart mid-task | Cubicle was killed while a worker was writing a file. After a restart, the worker resumed its own session and finished the PR. No agent processes were left behind. |
+| Review comments | A review comment left on a real PR went back to the worker who wrote it. She added the test it asked for, committed, replied on the PR and pushed to the same PR. Her own reply didn't send the task round again. |
 | Merge detection | After a PR was merged on GitHub, the task moved to Done, the worker's worktree was cleaned up, and the lead reported back. |
 | Spending caps | An agent over its total budget stopped and asked to have the budget raised. |
 | Safety rules | Chained shell commands and `find -exec` were refused, and the agents carried on with allowed tools instead. |

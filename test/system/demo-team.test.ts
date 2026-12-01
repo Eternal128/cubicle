@@ -132,4 +132,53 @@ describe("a demo team", () => {
     expect(slow.store.running).toBe(false);
     expect(slow.store.agents().every((a) => a.status === "off")).toBe(true);
   });
+
+  it("sends review feedback back to its author, who fixes it, replies and updates the PR", async () => {
+    const { store, tools, orchestrator } = app;
+    const ws = app.workspace as MemoryWorkspace;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+
+    const task = store.tasks().find((t) => t.assigneeId === "ada" && t.status === "review")!;
+    const url = task.prUrl!;
+    const before = ws.commits.get(task.branch!)!.length;
+    ws.addFeedback(url, { author: "coderabbitai", bot: true, kind: "comment", body: "Walkthrough: summary of changes" });
+    ws.addFeedback(url, { author: "sam", bot: false, kind: "inline", body: "Add a test for the empty case.", path: "src/cart.test.ts", line: 3 });
+    await tools.syncPullRequests();
+
+    // Back with Ada, on her branch, with only the person's comment.
+    expect(store.task(task.id)).toMatchObject({ status: "in_progress", note: "Addressing review feedback from sam" });
+    expect(store.agent("ada")).toMatchObject({ taskId: task.id, branch: task.branch });
+    await orchestrator.whenIdle();
+
+    // She committed a fix, replied on the PR, and pushed to the same PR.
+    expect(store.task(task.id)).toMatchObject({ status: "review", prUrl: url });
+    expect(ws.commits.get(task.branch!)!.length).toBe(before + 1);
+    const reply = (await ws.pullRequestFeedback(url)).at(-1)!;
+    expect(reply.body).toMatch(/^Thanks! Added a test[\s\S]*_Ada, via Cubicle_ <!-- cubicle:agent-reply -->$/);
+    expect(ws.pullRequests.size).toBe(3);
+
+    // Her own reply, and comments already handled, don't send it round again.
+    await tools.syncPullRequests();
+    expect(store.task(task.id)!.status).toBe("review");
+  });
+
+  it("holds review feedback until the author is free", async () => {
+    const { store, tools, orchestrator } = app;
+    const ws = app.workspace as MemoryWorkspace;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    // Linus is waiting on his question, so he's still busy with his task. Give feedback on one of Ada's PRs to him.
+    const adaTask = store.tasks().find((t) => t.assigneeId === "ada" && t.status === "review")!;
+    const linusTask = store.task(store.agent("linus")!.taskId!)!;
+    store.updateTask(adaTask.id, { assigneeId: "linus" });
+    ws.addFeedback(adaTask.prUrl!, { author: "sam", bot: false, kind: "comment", body: "Please rename this." });
+    await tools.syncPullRequests();
+    expect(store.task(adaTask.id)).toMatchObject({ status: "review", note: "Review feedback waiting for Linus" });
+    expect(store.agent("linus")!.taskId).toBe(linusTask.id);
+  });
 });

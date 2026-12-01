@@ -21,7 +21,7 @@ export default defineConfig({
       command: `node dist/server/cli.js --demo --no-open --port ${PORT}`,
       url: `http://localhost:${PORT}/api/state`,
       reuseExistingServer: false,
-      env: { CUBICLE_DEMO_STEP_MS: "120", CUBICLE_DEMO_MERGE_MS: "3000" },
+      env: { CUBICLE_DEMO_STEP_MS: "120", CUBICLE_DEMO_MERGE_MS: "3000", CUBICLE_DEMO_REVIEW_MS: "1000" },
     },
     {
       // The hosted demo (what Vercel serves): static files, team in the browser.

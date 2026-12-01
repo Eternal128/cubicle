@@ -133,6 +133,7 @@ const CUBICLE_TOOLS: Record<string, string> = {
   get_my_task: "Reading the task",
   update_task: "Updating the task",
   open_pull_request: "Opening a pull request",
+  reply_to_review: "Replying to the review",
   send_message: "Sending a message",
   ask_human: "Asking you a question",
 };
