@@ -7,6 +7,8 @@ export interface Desk {
   /** Absolute path the worker runs in. */
   path: string;
   branch: string;
+  /** Set when a different branch's desk was cleared first and it had uncommitted work: where Cubicle saved it. */
+  saved?: string;
 }
 
 export type PullRequestState = "open" | "merged" | "closed";
@@ -59,8 +61,12 @@ export interface Workspace {
 
   /** Creates (or reuses) a worker's worktree on `branch`, starting from the base branch. */
   createDesk(workerName: string, branch: string): Promise<Desk>;
-  /** Removes a worker's worktree. Keeps the branch. */
-  removeDesk(workerName: string): Promise<void>;
+  /**
+   * Removes a worker's worktree. Keeps the branch, and saves any uncommitted
+   * changes first: returns where they went, or null if there were none.
+   * Throws (and keeps the desk) if they can't be saved.
+   */
+  removeDesk(workerName: string): Promise<string | null>;
 
   /**
    * An empty folder a worker runs in when it has no task (e.g. to answer a
@@ -106,4 +112,30 @@ export interface Workspace {
 
   /** What a branch changes compared with the base branch, renames detected. */
   changedFiles(branch: string): Promise<FileChange[]>;
+
+  /** The branch's latest commit (an id to compare against later). */
+  branchHead(branch: string): Promise<string>;
+
+  /** What changed between two commits, renames detected (QA's commits, say). */
+  changedBetween(from: string, to: string): Promise<FileChange[]>;
+
+  /** Git's object id for each file at a commit or branch; null where the file doesn't exist. */
+  fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>>;
+
+  /** The diff of some files between two commits or branches, for quoting in a refusal. */
+  diffFiles(from: string, to: string, paths: string[]): Promise<string>;
+
+  /**
+   * The whole change a branch makes against the base branch, as a patch, cut
+   * at `maxChars`: what the reviewer reads. Returns whether it was cut.
+   */
+  branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
+
+  /**
+   * Runs a command in a worker's desk and reports how it went: Cubicle's own
+   * check of QA's work. The output is cut to its last lines.
+   */
+  runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }>;
+  /** Files in a worker's desk that aren't committed (changed, deleted or new). */
+  uncommitted(workerName: string): Promise<string[]>;
 }

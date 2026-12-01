@@ -274,7 +274,16 @@ const LOOKS: Record<string, Look> = {
   Alan: { style: "curly", hair: "#5a3a22", hairShade: "#3f2816", skin: SKIN.b, shirt: "#5f9a3a", shirtShade: "#4a7c2c", trousers: "#3a3a46" },
   Barbara: { style: "curly", hair: "#b8442e", hairShade: "#94321f", skin: SKIN.a, shirt: "#8b63d9", shirtShade: "#7049bf", trousers: "#353a52" },
   Dennis: { style: "short", hair: "#6b6b6b", hairShade: "#4e4e4e", skin: SKIN.c, shirt: "#c9a227", shirtShade: "#a6851c", trousers: "#33384a" },
-  Margaret: { style: "long", hair: "#c9c2b8", hairShade: "#a59e94", skin: SKIN.b, shirt: "#3d7cc9", shirtShade: "#2e63a6", trousers: "#2c3144" },
+  Fran: { style: "short", hair: "#9c5b3c", hairShade: "#7a4329", skin: SKIN.b, shirt: "#4f9fd9", shirtShade: "#3a82ba", trousers: "#2f3346" },
+  Guido: { style: "curly", hair: "#2b2320", hairShade: "#1a1412", skin: SKIN.c, shirt: "#e05a5a", shirtShade: "#bd4444", trousers: "#373b4c" },
+  // QA (when hired): a lab coat white with a teal collar.
+  Margaret: { style: "long", hair: "#c9c2b8", hairShade: "#a59e94", skin: SKIN.b, shirt: "#eef1f4", shirtShade: "#3aa3a0", trousers: "#2c3144" },
+  // The reviewer (when hired): grey hair, a navy cardigan.
+  Edsger: { style: "short", hair: "#9a9a9a", hairShade: "#767676", skin: SKIN.a, shirt: "#3f4f7d", shirtShade: "#2f3c62", trousers: "#2a2e3c" },
+  // The auditors (when hired): Radia in security black, Vint in a tweed jacket, Donald in a stopwatch-red jumper.
+  Radia: { style: "long", hair: "#3b2a24", hairShade: "#271b16", skin: SKIN.c, shirt: "#2c2f3a", shirtShade: "#1d1f27", trousers: "#3a3f55" },
+  Vint: { style: "short", hair: "#d9d4cc", hairShade: "#b5afa6", skin: SKIN.a, shirt: "#8a6a43", shirtShade: "#6d5233", trousers: "#2f3346" },
+  Donald: { style: "short", hair: "#e3ded6", hairShade: "#c1bbb2", skin: SKIN.b, shirt: "#c2473d", shirtShade: "#9e3830", trousers: "#2c3144" },
   Ken: { style: "curly", hair: "#151215", hairShade: "#000000", skin: SKIN.d, shirt: "#b5653a", shirtShade: "#934f2b", trousers: "#353845" },
 };
 
