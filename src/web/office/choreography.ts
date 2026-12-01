@@ -9,7 +9,7 @@
 //   message A → B       → A walks over to B's desk
 //   free worker         → takes a break on the sofa until the next task
 import type { Agent, TeamState } from "../../shared/types.js";
-import { LOUNGE_SPOTS, type Places, type Spot } from "./paths.js";
+import { type Places, SOFA_SEATS, type Spot } from "./paths.js";
 
 export type Place =
   | { kind: "desk" }
@@ -34,10 +34,7 @@ export function homeFor(agent: Agent, state: TeamState): Place {
   if (agent.role === "lead" || !state.running) return { kind: "desk" };
   const isFree = (a: Agent) => a.taskId === null && (a.status === "idle" || a.status === "off");
   if (!isFree(agent)) return { kind: "desk" };
-  // Spots go in order among the people who are free right now, so two never share
-  // a seat while another is empty.
-  const free = state.agents.filter((a) => a.role === "worker").map((w) => (w.id === agent.id ? agent : w)).filter(isFree);
-  return { kind: "sofa", index: Math.max(0, free.findIndex((w) => w.id === agent.id)) % LOUNGE_SPOTS };
+  return { kind: "sofa", index: sofaSeats(state.agents.filter((a) => a.role === "worker").map((w) => (w.id === agent.id ? agent : w)).filter(isFree), state).get(agent.id) ?? 0 };
 }
 
 export function errandsBetween(prev: TeamState | null, next: TeamState): Errand[] {
@@ -89,3 +86,23 @@ export function resolve(place: Place, agentId: string, state: TeamState, p: Plac
       return p.visit[index(place.agentId)] ?? null;
   }
 }
+
+/**
+ * Who sits where on the sofa. Each worker has their own seat (by their place in
+ * the team), so nobody gets up when someone else leaves. If it's taken, they
+ * take the first free one; with every seat taken, they share their own.
+ */
+export function sofaSeats(free: Agent[], state: TeamState): Map<string, number> {
+  const order = state.agents.filter((a) => a.role === "worker").map((a) => a.id);
+  const taken = new Set<number>();
+  const seats = new Map<string, number>();
+  for (const w of [...free].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))) {
+    const own = Math.max(0, order.indexOf(w.id)) % SOFA_SEATS;
+    const open = [own, ...Array.from({ length: SOFA_SEATS }, (_, i) => i)].find((i) => !taken.has(i));
+    const seat = open ?? own;
+    taken.add(seat);
+    seats.set(w.id, seat);
+  }
+  return seats;
+}
+

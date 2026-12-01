@@ -10,7 +10,7 @@ import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } 
 import { DialogBubble } from "./DialogBubble.js";
 import { setWalkers } from "../sound/useSounds.js";
 import { currentLines, layoutBubbles } from "./dialog.js";
-import { length, type Places, type Point, pointAt, route, SOFA_SEATS, type Spot } from "./paths.js";
+import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
 
 const SPEED = 150; // office units per second
 const MAX_QUEUE = 4;
@@ -137,7 +137,7 @@ export function People({
         }
 
         const inLounge = !w.path && w.at.kind === "sofa";
-        const pose: Pose = w.path ? "walking" : samePlace(w.at, { kind: "desk" }) ? "seated" : inLounge && w.at.kind === "sofa" && w.at.index < SOFA_SEATS ? "lounging" : "standing";
+        const pose: Pose = w.path ? "walking" : samePlace(w.at, { kind: "desk" }) ? "seated" : inLounge ? "lounging" : "standing";
         // Whole art pixels only, so sprites stay crisp while they move.
         const d = { x: Math.round(w.pos.x / 3) * 3, y: Math.round(w.pos.y / 3) * 3, pose, facing: w.facing, lounge: inLounge };
         next[agent.id] = d;
@@ -169,7 +169,9 @@ export function People({
     order.flatMap((agent) => {
       const line = lines.get(agent.id);
       const d = drawn[agent.id]!;
-      return line ? [{ id: agent.id, x: d.x, bottom: d.y - 58, text: line.text, at: line.at }] : [];
+      // People on the sofa talk from above their shared row of names, not over it.
+      const fromY = shared.has(agent.id) && sofaAt ? sofaAt.y : d.y;
+      return line ? [{ id: agent.id, x: d.x, bottom: fromY - 58, text: line.text, at: line.at }] : [];
     }),
     width,
   );

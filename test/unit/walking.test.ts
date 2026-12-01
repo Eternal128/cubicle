@@ -125,19 +125,25 @@ describe("choreography", () => {
     expect(homeFor({ ...ada, status: "idle" }, { ...state, running: false })).toEqual({ kind: "desk" });
   });
 
-  it("gives free workers their own spot in the lounge, seats first, then standing", () => {
+  it("keeps people in their seats: nobody gets up when someone else leaves, and nobody shares while a seat is empty", () => {
     const big = { ...start(), agents: initialState("acme", 8, false).agents.map((a) => ({ ...a, status: "idle" as const })) };
     const workers = big.agents.filter((a) => a.role === "worker");
-    // Two free, far apart in the team: two different seats, not the same one.
-    const busy = big.agents.map((a) => (a.role === "worker" && a.id !== workers[0]!.id && a.id !== workers[3]!.id ? { ...a, status: "working" as const, taskId: "t" } : a));
-    const two = { ...big, agents: busy };
-    expect([homeFor(workers[0]!, two), homeFor(workers[3]!, two)]).toEqual([
-      { kind: "sofa", index: 0 },
-      { kind: "sofa", index: 1 },
-    ]);
-    // Everyone free: six spots (three seats, three standing), then they share.
-    expect(workers.map((w) => (homeFor(w, big) as { index: number }).index)).toEqual([0, 1, 2, 3, 4, 5, 0, 1]);
-    expect(places(layoutOffice(8)).sofa).toHaveLength(6);
+    const seat = (w: (typeof workers)[number], state: typeof big) => (homeFor(w, state) as { index: number }).index;
+    const busy = (ids: string[]) => ({ ...big, agents: big.agents.map((a) => (ids.includes(a.id) ? { ...a, status: "working" as const, taskId: "t" } : a)) });
+
+    // Ada, Linus and Grace on the sofa; Ada gets a task: Linus and Grace stay put.
+    const three = busy(workers.slice(3).map((w) => w.id));
+    const before = [1, 2].map((i) => seat(workers[i]!, three));
+    const adaBusy = busy([workers[0]!.id, ...workers.slice(3).map((w) => w.id)]);
+    expect([1, 2].map((i) => seat(workers[i]!, adaBusy))).toEqual(before);
+
+    // Two free whose own seat is the same: the second takes the empty one.
+    const two = busy(workers.filter((_, i) => i !== 0 && i !== 3).map((w) => w.id));
+    expect([seat(workers[0]!, two), seat(workers[3]!, two)]).toEqual([0, 1]);
+
+    // Everyone free: three seats, shared beyond that (their names share one row).
+    expect(workers.map((w) => seat(w, big))).toEqual([0, 1, 2, 0, 1, 2, 0, 1]);
+    expect(places(layoutOffice(8)).sofa).toHaveLength(3);
   });
 
   it("resolves every place to a spot", () => {
