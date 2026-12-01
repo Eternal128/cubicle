@@ -511,6 +511,12 @@ code,
   overflow: visible; /* the hallway floor fills the whole stage */
   user-select: none;
   image-rendering: pixelated;
+  cursor: grab; /* drag to move the office */
+  touch-action: none; /* a finger drag moves the office, not the page */
+}
+.office.dragging,
+.office.dragging * {
+  cursor: grabbing;
 }
 
 .station {
@@ -534,6 +540,37 @@ code,
 .vacant {
   opacity: 0.6;
 }
+/* The floor plan's partitions: glass, solid in the server room. */
+.wall-glass {
+  fill: var(--px-glass);
+  stroke: var(--px-glass-edge);
+  stroke-width: 1.5;
+}
+.wall-solid {
+  fill: var(--px-metal-dark);
+}
+/* A room's name plate: what it is and who works there. */
+.plate rect {
+  fill: var(--plate-bg);
+}
+.plate-name {
+  font-family: var(--pixel);
+  font-size: 16px;
+  font-weight: 600;
+  fill: var(--plate-name);
+}
+.plate-role {
+  font-size: 12px;
+  fill: var(--plate-role);
+}
+.plate-dim {
+  opacity: 0.7;
+}
+/* A checker's room nobody is hired for: lights off. */
+.unlit {
+  opacity: 0.45;
+  filter: grayscale(0.6);
+}
 .carpet-edge {
   fill: none;
   stroke: var(--px-carpet-edge);
@@ -542,8 +579,13 @@ code,
 
 .floor-label {
   font-family: var(--pixel);
-  font-size: 11px;
+  font-size: 13px;
   fill: var(--px-label);
+}
+/* Labels on a room's floor (wood, carpet): the stronger ink, so they read on any floor. */
+.floor-label.count-label {
+  fill: var(--px-label-strong);
+  font-weight: 600;
 }
 .floor-label.zone {
   font-size: 12px;
@@ -551,13 +593,12 @@ code,
 }
 .board-label {
   font-family: var(--pixel);
-  font-size: 12px;
+  font-size: 10px; /* seven columns fit across the board */
   fill: var(--px-board-text);
-  letter-spacing: 0.03em;
 }
 .review-count {
   font-family: var(--pixel);
-  font-size: 22px;
+  font-size: 26px;
   font-weight: 700;
   fill: var(--px-label-strong);
 }
@@ -605,54 +646,87 @@ code,
   animation: hop 0.9s ease-in-out infinite;
 }
 
-/* Dialog bubbles: what someone is saying right now, typed out. */
-.dialog-fo {
-  overflow: visible;
-  pointer-events: none;
-}
-.dialog-wrap {
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  height: 100%;
-}
-.dialog {
-  position: relative;
-  max-width: 214px;
-  padding: 5px 8px 6px;
-  border: 2px solid var(--px-ink);
-  border-radius: 4px;
-  background: #fffdf6;
-  color: #231c2b;
-  font-family: var(--pixel);
-  font-size: 11.5px;
-  line-height: 1.3;
-  box-shadow: 0 3px 0 var(--px-ink);
-  overflow-wrap: anywhere;
-  animation: pop 0.18s var(--ease);
-}
-.dialog::after {
-  content: "";
-  position: absolute;
-  left: calc(50% + var(--tail, 0px) - 5px);
-  bottom: -9px;
-  width: 10px;
-  height: 7px;
-  background: var(--px-ink);
-  clip-path: polygon(0 0, 100% 0, 50% 100%);
-}
-.dialog-rest {
-  visibility: hidden;
-}
-.dialog-cursor {
-  display: inline-block;
-  width: 6px;
-  height: 10px;
+/* Who's talking: three dots in their name tag, and their words in one caption line at the bottom. */
+.talking {
+  display: inline-flex;
+  gap: 2px;
   margin-left: 2px;
-  margin-right: -8px; /* takes no room, so the text never reflows around it */
+}
+.talking i {
+  width: 3px;
+  height: 3px;
   background: currentColor;
-  vertical-align: -1px;
-  animation: code 0.6s steps(2) infinite;
+  animation: talk 1.1s steps(2) infinite;
+}
+.talking i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+.talking i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+@keyframes talk {
+  50% {
+    opacity: 0.25;
+  }
+}
+.tag-talking {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.overlay-caption {
+  left: 12px;
+  bottom: 64px;
+  max-width: min(620px, calc(100% - 24px));
+}
+.chat-open .overlay-caption {
+  max-width: min(620px, calc(100% - 436px));
+}
+.caption {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.caption:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+.caption-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-weight: 650;
+}
+.caption-text {
+  animation: caption-in 0.22s var(--ease); /* each new line fades in; the button itself stays put */
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+@keyframes caption-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .talking i,
+  .caption-text {
+    animation: none;
+  }
 }
 
 /* Name tags follow people around. */
@@ -1211,6 +1285,12 @@ code,
 }
 .skill-devops {
   box-shadow: inset 0 -2px 0 #fbbf24;
+}
+.skill-qa {
+  box-shadow: inset 0 -2px 0 #2fbfb6;
+}
+.skill-review {
+  box-shadow: inset 0 -2px 0 #6f7fd1;
 }
 .skill-docs {
   box-shadow: inset 0 -2px 0 #c084fc;
@@ -2099,4 +2179,88 @@ kbd {
   .costs-stats {
     grid-template-columns: 1fr;
   }
+/* QA */
+.qa-editor {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.qa-row {
+  margin-top: 8px;
+}
+.qa-role {
+  font-size: 12px;
+  font-weight: 650;
+  color: #1f8f88;
+  text-align: center;
+}
+.qa-line {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+}
+.qa-line code {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--sunken);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.qa-pass .qa-verdict {
+  color: var(--working);
+  font-weight: 600;
+}
+.qa-fail .qa-verdict {
+  color: var(--error);
+  font-weight: 600;
+}
+.qa-failures {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  color: var(--ink-2);
+}
+
+/* Review */
+.qa-role.role-review {
+  color: var(--waiting-text, var(--waiting));
+}
+.qa-verdict {
+  white-space: nowrap;
+}
+.review-findings {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  color: var(--ink-2);
+}
+.review-findings li + li {
+  margin-top: 6px;
+}
+.review-findings code {
+  overflow-wrap: anywhere; /* only when one folder or file name is wider than the card */
+}
+.review-summary {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+}
+.sev {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  line-height: 16px;
+}
+.sev-critical {
+  color: var(--error-text, var(--error));
+}
+.sev-required {
+  color: var(--waiting-text, var(--waiting));
+}
+.sev-optional,
+.sev-nit {
+  color: var(--ink-3);
 }

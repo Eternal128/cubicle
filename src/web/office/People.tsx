@@ -7,9 +7,8 @@ import type { Agent, TeamState } from "../../shared/types.js";
 import type { Facing } from "./pixel/person.js";
 import { NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
-import { DialogBubble } from "./DialogBubble.js";
 import { setWalkers } from "../sound/useSounds.js";
-import { currentLines, layoutBubbles } from "./dialog.js";
+import { latestLine } from "./dialog.js";
 import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
 
 const SPEED = 150; // office units per second
@@ -161,17 +160,9 @@ export function People({
   order
     .filter((a) => drawn[a.id]!.pose === "lounging")
     .sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x)
-    .forEach((a, i) => lift.set(a.id, (i % 2) * 22));
-  const lines = currentLines(state, now);
-  // Above the name tag: the head top is 26 units up, the tag about 28 more.
-  const bubbles = layoutBubbles(
-    order.flatMap((agent) => {
-      const line = lines.get(agent.id);
-      const d = drawn[agent.id]!;
-      return line ? [{ id: agent.id, x: d.x, bottom: d.y - (lift.get(agent.id) ?? 0) - 58, text: line.text, at: line.at }] : [];
-    }),
-    width,
-  );
+    .forEach((a, i) => lift.set(a.id, i * 22)); // each sitter's tag one row higher, so three never overlap
+  // Who's talking: the newest speaker's name tag says so; the words go in the caption, not over their head.
+  const talking = latestLine(state, now)?.agentId ?? null;
   return (
     <g className="people">
       {order.map((agent: Agent) => {
@@ -190,21 +181,17 @@ export function People({
               agent={agent}
               x={d.x}
               y={d.y - (lift.get(agent.id) ?? 0)}
-              showActivity={d.pose === "seated" && agent.status !== "off" && !lines.has(agent.id)}
+              showActivity={d.pose === "seated" && agent.status !== "off"}
+              talking={talking === agent.id}
             />
           </g>
         );
-      })}
-      {order.map((agent: Agent) => {
-        const line = lines.get(agent.id);
-        const box = bubbles.get(agent.id);
-        return line && box ? <DialogBubble key={`say-${agent.id}`} line={line} box={box} /> : null;
       })}
     </g>
   );
 }
 
-/** A clock that ticks while bubbles might need to appear or disappear. */
+/** A clock that ticks while a line might need to appear or disappear. */
 function useNow(ms: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

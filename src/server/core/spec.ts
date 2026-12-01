@@ -1,8 +1,9 @@
 // Specs and handoffs: the rules Cubicle checks itself, so a task only moves
 // forward on facts, never on an agent saying "looks good". Pure, so every rule
 // is unit-tested and the browser demo runs the same checks.
-import type { BuildReport, CheckGate, CheckStep, RiskReason, TaskSpec } from "../../shared/types.js";
+import type { BuildReport, CheckGate, CheckStep, ReviewFinding, ReviewSeverity, RiskReason, TaskSpec } from "../../shared/types.js";
 import type { FileChange } from "../workspace/types.js";
+import { GATE_ORDER } from "../../shared/checkers.js";
 
 export const RISK_REASONS: RiskReason[] = ["auth", "payments", "data", "infra", "security", "public_api"];
 
@@ -117,17 +118,52 @@ export function checkBuildReport(spec: TaskSpec, report: Partial<BuildReport>): 
   return null;
 }
 
-/**
- * The checks a task goes through after it's built, from its risk and who's
- * hired. Every task gets QA and review; high-risk tasks also get security.
- * A role that isn't hired is skipped, and the card says so.
- */
-export function checkRoute(risk: TaskSpec["risk"], hired: ReadonlySet<CheckGate>): CheckStep[] {
-  const gates: CheckGate[] = risk === "high" ? ["qa", "security", "review"] : ["qa", "review"];
-  return gates.map((gate) => ({ gate, status: hired.has(gate) ? "pending" : "skipped" }));
+/** What a task touches, beyond its risk, that decides which auditors read it. */
+export interface CheckNeeds {
+  /** It changes something people see or use: accessibility reads it. */
+  ui: boolean;
+  /** It could make something slower: performance reads it. */
+  performance: boolean;
 }
 
-export const GATE_LABEL: Record<CheckGate, string> = { qa: "QA", security: "Security", review: "Review" };
+// Deliberately specific, like the risk words: "page" alone isn't UI work, and "fast" alone isn't performance work.
+const UI_WORDS =
+  /\b(ui|user interface|buttons?|forms? (fields?|validation|errors?|labels?)|(sign ?up|sign ?in|log ?in|checkout|contact|search|settings) forms?|modals?|dialogs?|menus?|toggles?|page layouts?|navigation|nav bar|screens?|dark mode|light mode|themes?|colou?r contrast|colou?rs?|keyboard|focus|screen readers?|accessib\w*|a11y|aria)\b/i;
+// Web UI, server-rendered templates, and markup in other UI stacks.
+const UI_FILES = /\.(tsx|jsx|vue|svelte|astro|html?|css|scss|sass|less|mdx|erb|hbs|handlebars|ejs|jinja2?|j2|twig|liquid|cshtml|razor|xaml)$|\.blade\.php$/i;
+const PERF_WORDS =
+  /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|(database|db|sql|slow) quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp)\b/i;
+const PERF_FILES = /(^|\/)(vite|webpack|rollup|next|astro)\.config\.[cm]?[jt]s$|(^|\/)(db|queries|sql)\/|\.sql$/i;
+/** "No UI changes", "not a performance fix": said to rule a check out, not in. */
+const RULED_OUT = /\b(no|not( an?)?|without( any)?|nothing (in|on) the)\s+(user[- ]facing |visual )?(ui|user interface|performance|perf|visual)( changes?| work| impact)?\b/gi;
+
+/** Which auditors a change needs, from its words and the files it lists or touches. */
+export function checkNeeds(texts: string[], files: string[]): CheckNeeds {
+  const said = texts.map((t) => t.replace(RULED_OUT, " "));
+  return {
+    ui: said.some((t) => UI_WORDS.test(t)) || files.some((f) => UI_FILES.test(f) && !isTestPath(f)),
+    performance: said.some((t) => PERF_WORDS.test(t)) || files.some((f) => PERF_FILES.test(f)),
+  };
+}
+
+/**
+ * The checks a task goes through after it's built, in order: QA, then the
+ * auditors it needs (security for high risk, accessibility for UI work,
+ * performance for anything that could get slower), then the code review.
+ * A check whose role isn't hired is skipped, and the card says so.
+ */
+export function checkRoute(risk: TaskSpec["risk"], hired: ReadonlySet<CheckGate>, needs: CheckNeeds = { ui: false, performance: false }): CheckStep[] {
+  const wanted: Record<CheckGate, boolean> = { qa: true, security: risk === "high", accessibility: needs.ui, performance: needs.performance, review: true };
+  return GATE_ORDER.filter((gate) => wanted[gate]).map((gate) => ({ gate, status: hired.has(gate) ? "pending" : "skipped" }));
+}
+
+export const GATE_LABEL: Record<CheckGate, string> = {
+  qa: "QA",
+  security: "Security",
+  accessibility: "Accessibility",
+  performance: "Performance",
+  review: "Review",
+};
 
 /** Test files, in the usual places and names across languages. */
 export function isTestPath(path: string): boolean {
@@ -177,4 +213,43 @@ export function prSection(spec: TaskSpec, report: BuildReport): string {
     "",
     `Risk: **${spec.risk}**${spec.riskReasons.length > 0 ? ` (${spec.riskReasons.map((r) => RISK_LABEL[r]).join(", ")})` : ""}${spec.raisedBecause ? `. ${spec.raisedBecause}` : ""}`,
   ].join("\n");
+}
+
+/**
+ * The test files QA owns after a round: what it owned before, minus what it
+ * deleted or renamed away, plus what it wrote now (with their new ids).
+ */
+export function ownedAfter(before: Record<string, string> | undefined, changes: FileChange[], ids: Record<string, string | null>): Record<string, string> {
+  const gone = new Set(changes.flatMap((c) => (c.status.startsWith("D") ? [c.path] : c.from ? [c.from] : [])));
+  const kept = Object.entries(before ?? {}).filter(([path]) => !gone.has(path));
+  const added = Object.entries(ids).filter((e): e is [string, string] => e[1] !== null);
+  return Object.fromEntries([...kept, ...added]);
+}
+
+/** Findings that block a task: it can't be approved while one is open. */
+export const BLOCKING: readonly ReviewSeverity[] = ["critical", "required"];
+
+/**
+ * A review's verdict has to match its findings: no approval over a critical or
+ * required finding, no request for changes without one, and every blocking
+ * finding says what to do. Returns what's wrong, or null.
+ */
+export function checkReview(review: { verdict: "approve" | "request_changes"; findings: ReviewFinding[] }): string | null {
+  const blocking = review.findings.filter((f) => BLOCKING.includes(f.severity));
+  if (review.verdict === "approve" && blocking.length > 0) {
+    return `You can't approve with ${blocking.length === 1 ? "a" : blocking.length} ${blocking.map((f) => f.severity).join(" and ")} finding${blocking.length === 1 ? "" : "s"} open. Request changes, or lower the severity if it really doesn't block the merge.`;
+  }
+  if (review.verdict === "request_changes" && blocking.length === 0) {
+    return "Requesting changes needs at least one critical or required finding: the change the builder must make. If everything left is optional or a nit, approve.";
+  }
+  const unsafe = review.findings.find((f) => !safeRepoPath(f.file) || /^\.(git|cubicle)(\/|$)/.test(f.file));
+  if (unsafe) return `"${unsafe.file}" isn't a path in the repo. Use the repo-relative path, like src/app.ts.`;
+  const noFix = blocking.find((f) => (f.fix?.trim().length ?? 0) < 3);
+  if (noFix) return `Say how to fix the ${noFix.severity} finding in ${noFix.file}: "${noFix.issue}". The builder needs to know what to change.`;
+  return null;
+}
+
+/** One finding as a line: "required · correctness · src/a.ts:12: … Fix: …". */
+export function findingLine(f: ReviewFinding): string {
+  return `${f.severity} · ${f.axis} · ${f.file}${f.line ? `:${f.line}` : ""}: ${f.issue}${f.fix ? ` Fix: ${f.fix}` : ""}`;
 }
