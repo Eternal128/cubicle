@@ -37,6 +37,8 @@ node bench/gates/run.mjs --mode both --model sonnet
 | --- | --- | --- |
 | `--mode` | `both` | `claude` (Claude Code alone), `cubicle` (the team), or `both` |
 | `--model` | `sonnet` | The same model for both modes |
+| `--lead-model` | `--model` | Cubicle only: the lead's own model |
+| `--checker-model` | `--model` | Cubicle only: the model for QA, the auditors and the reviewer |
 | `--tasks` | all six | Comma-separated task ids |
 | `--runs` | `1` | Repeat everything; models vary, so 3 runs make a fairer number |
 | `--budget` | `3` | USD cap per Claude Code run, and per Cubicle turn (an agent's total cap is 3x) |

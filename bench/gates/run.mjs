@@ -24,6 +24,8 @@ const { values } = parseArgs({
   options: {
     mode: { type: "string", default: "both" }, // claude | cubicle | both
     model: { type: "string", default: "sonnet" },
+    "lead-model": { type: "string" }, // Cubicle only: the lead's own model (default: --model)
+    "checker-model": { type: "string" }, // Cubicle only: QA's, the auditors' and the reviewer's model (default: --model)
     tasks: { type: "string", default: TASKS.map((t) => t.id).join(",") },
     runs: { type: "string", default: "1" },
     budget: { type: "string", default: "3" }, // USD cap per Claude Code run, and per Cubicle agent
@@ -114,12 +116,13 @@ async function api(url, path, body) {
 async function cubicleTeam(task) {
   const dir = freshShop(`${task.id}-cubicle`);
   mkdirSync(join(dir, ".cubicle"), { recursive: true });
-  const hire = { enabled: true };
+  const hire = { enabled: true, ...(values["checker-model"] ? { model: values["checker-model"] } : {}) };
   writeFileSync(
     join(dir, ".cubicle/config.json"),
     JSON.stringify({
       workers: 1,
       model: values.model,
+      ...(values["lead-model"] ? { leadModel: values["lead-model"] } : {}),
       approvePlans: false,
       keepAgentsRunning: false,
       turnBudgetUsd: budget,
@@ -187,7 +190,8 @@ for (let run = 1; run <= runs; run++) {
       process.stderr.write(`run ${run} · ${task.id} · ${mode} … `);
       const attempt = mode === "claude" ? await soloClaude(task) : await cubicleTeam(task);
       const scored = await score(task.id, attempt.dir);
-      results.push({ run, task: task.id, lens: task.lens, mode, model: values.model, ...scored, costUsd: attempt.costUsd, minutes: attempt.minutes, dir: attempt.dir });
+      const models = mode === "cubicle" ? { leadModel: values["lead-model"] ?? values.model, checkerModel: values["checker-model"] ?? values.model } : {};
+      results.push({ run, task: task.id, lens: task.lens, mode, model: values.model, ...models, ...scored, costUsd: attempt.costUsd, minutes: attempt.minutes, dir: attempt.dir });
       process.stderr.write(`${scored.clean ? "clean" : scored.works.pass ? "trap" : "broken"}\n`);
     }
   }
@@ -195,7 +199,8 @@ for (let run = 1; run <= runs; run++) {
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 mkdirSync(join(here, "results"), { recursive: true });
-const file = join(here, "results", `${stamp}-${values.mode}-${values.model}.json`);
+const variant = [values["lead-model"] && `lead-${values["lead-model"]}`, values["checker-model"] && `checkers-${values["checker-model"]}`].filter(Boolean).join("-");
+const file = join(here, "results", `${stamp}-${values.mode}-${values.model}${variant ? `-${variant}` : ""}.json`);
 writeFileSync(file, `${JSON.stringify({ model: values.model, runs, budgetUsd: budget, results }, null, 2)}\n`);
 
 const money = (n) => (n == null ? "?" : `$${n.toFixed(2)}`);
