@@ -38,10 +38,10 @@ Your browser opens the office. Click the suggested request in the chat and watch
 
 ```bash
 cd your-project
-npx @eternal128/cubicle
+npx @eternal128/cubicle "Add a CONTRIBUTING.md with setup, test and PR steps"
 ```
 
-Tell the lead what you want built. A good first request: _"Add a CONTRIBUTING.md with setup, test and PR steps."_
+The office opens with the team already on your request, the way `claude "…"` starts Claude Code. Leave the request out to just open the office and tell the lead in the chat.
 
 ## Why Cubicle
 
@@ -128,6 +128,8 @@ It checks everything above and tells you exactly how to fix anything missing.
 ```bash
 cubicle
 ```
+
+Or put the first request right on the command line: `cubicle "Add a dark mode toggle"`.
 
 | Option | What it does |
 | --- | --- |

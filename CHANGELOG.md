@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### One command to start
+- `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
+- Nothing to install first: `npx @eternal128/cubicle "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
+- A single unknown word (`cubicle doctr`) is treated as a typo, not as a request for the team.
+
 ### A clearer one-line description
 - Cubicle now describes itself by what sets it apart: an AI dev team that checks its own work before you ever see it. Updated in the README, the package, the CLI help and the page's title and preview text.
 

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // `cubicle`: start the office for the repo you're in, and open it in the browser.
+// `cubicle "a request"`: the same, with the team already working on it.
 // `cubicle doctor`: check that everything Cubicle needs is installed.
 import { execFile, spawn } from "node:child_process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
 import { createApp } from "./app.js";
+import { parseCli } from "./cli-args.js";
 import { loadConfig } from "./config.js";
 import { formatChecks, runChecks } from "./doctor.js";
 import { realOffice, removeServerFile, writeServerFile } from "./bridge/office.js";
@@ -21,9 +22,13 @@ const HELP = `cubicle ${pkg.version}
 An AI dev team that checks its own work, in an office you can watch.
 
 Usage
-  cubicle [options]          Start the office for this repo
-  cubicle doctor [--repo p]  Check that everything Cubicle needs is ready
-  cubicle mcp                Cubicle's team as tools for your own Claude Code (see below)
+  cubicle [options]              Start the office for this repo
+  cubicle "<request>" [options]  Start it with the team already on your request
+  cubicle doctor [--repo p]      Check that everything Cubicle needs is ready
+  cubicle mcp                    Cubicle's team as tools for your own Claude Code (see below)
+
+Without installing:
+  npx @eternal128/cubicle "Add a dark mode toggle"
 
 Use it from Claude Code
   claude mcp add cubicle -- cubicle mcp
@@ -72,32 +77,15 @@ async function doctor(repoDir: string): Promise<boolean> {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      repo: { type: "string" },
-      workers: { type: "string" },
-      port: { type: "string", default: "4747" },
-      demo: { type: "boolean", default: false },
-      "no-open": { type: "boolean", default: false },
-      version: { type: "boolean", short: "v" },
-      help: { type: "boolean", short: "h" },
-    },
-  });
-  if (values.help) return console.log(HELP);
-  if (values.version) return console.log(pkg.version);
-
-  const repoDir = resolve(values.repo ?? process.cwd());
-  if (positionals[0] === "mcp") return bridge(repoDir);
-  if (positionals[0] === "doctor") {
-    process.exitCode = (await doctor(repoDir)) ? 0 : 1;
+  const command = parseCli(process.argv.slice(2), process.cwd());
+  if (command.kind === "help") return console.log(HELP);
+  if (command.kind === "version") return console.log(pkg.version);
+  if (command.kind === "mcp") return bridge(command.repoDir);
+  if (command.kind === "doctor") {
+    process.exitCode = (await doctor(command.repoDir)) ? 0 : 1;
     return;
   }
-  if (positionals.length > 0) throw new Error(`Unknown command "${positionals[0]}". Try \`cubicle --help\`.`);
-
-  const demo = values.demo;
-  const port = Number(values.port);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error(`--port must be a number from 0 to 65535.`);
+  const { repoDir, demo, port, request } = command;
 
   if (!demo) {
     const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
@@ -108,7 +96,7 @@ async function main() {
     setLogFile(join(repoDir, ".cubicle", "cubicle.log"));
   }
 
-  const config = loadConfig(demo ? null : repoDir, { workers: values.workers ? Number(values.workers) : undefined });
+  const config = loadConfig(demo ? null : repoDir, { workers: command.workers });
   const webRoot = join(here, "..", "web");
   const app = await createApp({
     config,
@@ -135,9 +123,14 @@ async function main() {
     console.log(`  To give agents one, add its name to "passEnv" in .cubicle/config.json, or set it in Settings → Environment.`);
   }
   if (app.resumed.length > 0) console.log(`\n  Picked back up: ${listNames(app.resumed)} kept working while Cubicle was closed.`);
-  if (unfinished > 0) console.log(`\n  ${unfinished} unfinished task(s) from last time. Click "Start team" to pick them back up.`);
+  if (request) {
+    app.ask(request);
+    console.log(`\n  Asked ${app.store.lead().name}: "${request}". The team is on it; follow along in the office.`);
+  } else if (unfinished > 0) {
+    console.log(`\n  ${unfinished} unfinished task(s) from last time. Click "Start team" to pick them back up.`);
+  }
   console.log("\n  Press Ctrl+C to stop.\n");
-  if (!values["no-open"]) openBrowser(app.url);
+  if (command.open) openBrowser(app.url);
   // So `cubicle mcp` (your Claude Code) can find this office.
   if (!demo) writeServerFile(app.workspace.root, { url: app.url, pid: process.pid });
 
