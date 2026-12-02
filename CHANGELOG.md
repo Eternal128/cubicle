@@ -28,6 +28,7 @@
 ### Codex as a second runtime (experimental)
 - Run the team on OpenAI's Codex CLI instead of Claude Code: `"runtime": "codex"` in `.cubicle/config.json`. Each turn is a `codex exec --json` run in the agent's desk, resuming its session, with Cubicle's MCP tools. Builders write only in their desk, the lead and checkers only read, and no Codex agent gets a network. See [ADR 022](docs/decisions/022-codex-runtime.md) and the README.
 - Codex reports tokens, not dollars. A Codex agent's cost shows as "Unknown", never $0.00, and its token count shows in its panel. The $ budgets can't stop a Codex agent; `cubicle doctor` warns about it.
+- A task worked on by Codex says its cost is unknown on its PR comment and in `cubicle report`, rather than adding up to $0.
 - `cubicle doctor` checks for `codex` on PATH and signed in when the runtime is Codex.
 - Built from Codex 0.173.0's source and docs, and tested against a fake `codex` only. It hasn't been run against the real CLI yet; the ADR lists what still needs checking.
 

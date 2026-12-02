@@ -454,7 +454,7 @@ export class Orchestrator {
           // on none, the one it holds now). The lead's turns are planning, not any one task.
           const taskId = this.turnTask.get(agentId) ?? agent.taskId;
           store.updateAgent(agentId, { ...spent, ...turnTokens(agent, event) });
-          if (taskId && agent.role !== "lead") store.addTaskCost(taskId, agent.role, turn);
+          if (taskId && agent.role !== "lead") store.addTaskCost(taskId, agent.role, event.costUsd === null ? null : turn);
         }
         this.turnTask.delete(agentId);
         if (event.summary) store.log(agentId, "result", event.summary);

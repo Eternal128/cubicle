@@ -231,14 +231,19 @@ export class Store {
     return task;
   }
 
-  /** A turn's cost, counted toward the task its agent held, and split by the agent's role. */
-  addTaskCost(id: string, role: Role, costUsd: number) {
+  /**
+   * A turn's cost, counted toward the task its agent held, and split by the
+   * agent's role. Null is a turn with no price (Codex): it counts as a turn,
+   * and marks the task's cost unknown rather than adding $0.
+   */
+  addTaskCost(id: string, role: Role, costUsd: number | null) {
     const task = this.task(id);
     if (!task) return;
     const round = (usd: number) => Math.round(usd * 10_000) / 10_000;
-    task.costUsd = round((task.costUsd ?? 0) + costUsd);
     task.turns = (task.turns ?? 0) + 1;
-    task.costByRole = { ...task.costByRole, [role]: round((task.costByRole?.[role] ?? 0) + costUsd) };
+    task.costUsd = round((task.costUsd ?? 0) + (costUsd ?? 0));
+    if (costUsd === null) task.costUnknown = true;
+    else task.costByRole = { ...task.costByRole, [role]: round((task.costByRole?.[role] ?? 0) + costUsd) };
     this.emit({ type: "task", task: { ...task } });
   }
 

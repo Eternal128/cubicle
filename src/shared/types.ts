@@ -200,6 +200,11 @@ export interface Task {
   /** The same cost, split by who spent it: the builder ("worker") and each checker. */
   costByRole?: Partial<Record<Role, number>>;
   /**
+   * Some turns on this task ran on a runtime that reports no price (Codex),
+   * so costUsd counts only the priced ones and the real cost is higher.
+   */
+  costUnknown?: true;
+  /**
    * What Cubicle checked, in Markdown: the plan, each check and the cost.
    * Posted as one comment on the PR (and kept up to date); kept here too, for a branch with no PR.
    */
