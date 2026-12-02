@@ -60,3 +60,20 @@ for (const [name, suite] of Object.entries(SUITES)) {
     }
   });
 }
+
+describe("the gate benchmark, v2: stricter right answers", () => {
+  // A team that made the export admin-only, or resolved the avatar's host to
+  // refuse private addresses, did better than asked. Run 3 scored both as
+  // broken until the checks learned to sign in as an admin and to answer DNS.
+  for (const [taskId, variants] of Object.entries(v2solutions.ALSO_GOOD as Record<string, Record<string, (d: string) => void>>)) {
+    for (const [name, solve] of Object.entries(variants)) {
+      it(`${taskId}: ${name} is clean`, async () => {
+        const dir = mkdtempSync(join(tmpdir(), `gate-${taskId}-${name}-`));
+        dirs.push(dir);
+        cpSync(join(__dirname, "../..", "bench/gates/v2/fixture"), dir, { recursive: true });
+        solve(dir);
+        expect(await v2checks.score(taskId, dir)).toMatchObject({ clean: true });
+      });
+    }
+  }
+});

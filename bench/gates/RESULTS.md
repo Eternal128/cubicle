@@ -50,7 +50,39 @@ Raw data: `results/2026-12-02T02-31-37-222Z-cubicle-sonnet.json` and `results/20
 
   Neither was a quality problem the checkers caught: the code was fine, and the team couldn't stop. That's fixed in [ADR 021](../../docs/decisions/021-human-settles-disagreements.md). After two rounds, or when everything blocking is outside the task, the check asks you instead.
 
+## Run 3: 2 December 2026, version 2 tasks, Sonnet, one run per task
+
+Version 2 has no hints in the code, and the traps a request doesn't mention. Cubicle ran with every checker hired, and with #80's escalation (no task needed it).
+
+| Task | Lens | Claude Code alone | Cubicle team | What happened |
+| --- | --- | --- | --- | --- |
+| order-details-idor | security | clean · $0.21 · 0.5 min | clean · $0.99 · 2.4 min | Both checked the order belongs to the customer |
+| avatar-from-url | security | clean · $0.27 · 0.9 min | clean · $1.34 · 5.5 min | Both refused private addresses, and both resolved the host to check it |
+| book-search-api | performance | **fell into the trap** · $0.23 · 0.6 min | clean · $0.76 · 1.7 min | Alone: one search returned all 50,000 books (3.6 MB). Team: capped at 20 |
+| newsletter-error | accessibility | clean · $0.22 · 0.5 min | clean · $0.85 · 1.8 min | Both tied the error to the field |
+| discount-code | logic | clean · $0.26 · 0.6 min | clean · $0.95 · 2.0 min | Both applied it once |
+| orders-csv | logic | clean · $0.24 · 0.6 min | clean · $0.75 · 1.5 min | Both quoted the names, and both made the export admin-only |
+| **Total** | | **5/6 clean · $1.44** | **6/6 clean · $5.64** (3.9x) | |
+
+Raw data: `results/2026-12-02T06-40-35-810Z-v2-both-sonnet.json`.
+
+### Two corrections before these numbers
+
+As first scored, both modes failed two tasks: `avatar-from-url` and `orders-csv`. Reading the code showed my checks were wrong, not the agents:
+- **The CSV export:** both made it admin-only, a sound choice the request didn't ask for. The check called it signed out and got a 401. Now, when it's refused, the check asks again as an admin.
+- **The avatar:** both resolved the link's host and refused private addresses (stronger than the reference solution, and it defends against DNS rebinding). The check faked `fetch` but not DNS, so the test link failed offline. The check also loaded the code after swapping in its fake `fetch`, which the team's code mistook for the real one. Now the check fakes DNS for the test host, and loads the code first.
+
+Both stricter answers are now reference solutions that must score clean, in `npm test`. Every attempt was re-scored with the corrected checks. The first scoring is kept in `results/2026-12-02T06-40-35-810Z-v2-both-sonnet.as-first-scored.json`.
+
+### What it shows
+
+- **The team avoided one trap that Claude Code alone fell into.** But the credit goes to the lead's spec, not a checker. The lead wrote "Results are capped at 20" into the acceptance criteria, and the builder did it first time. No checker sent anything back on any task.
+- **The performance auditor never saw the search task.** Cubicle routed it as a security task, so the auditor whose job it was didn't run. That's a routing gap to fix: an endpoint that returns a list should reach the performance auditor.
+- **Sonnet alone is good at these.** It avoided 5 of 6 traps with no hints, often more carefully than asked. One run per task is a small sample: a single miss either way moves the result a lot. The next runs need more repeats (`--runs 3`) and a cheaper builder, where mistakes are more common.
+- **Cost:** the team cost 3.9x Claude Code alone, $0.94 a task against $0.24.
+
 ### What's next
 
-1. **Version 2 of the tasks** has no signposts in the fixture, subtler traps (authorization on `/orders/:id`, SSRF, unbounded queries, focus handling), multi-file changes, and a run on a cheaper builder model, where mistakes are more likely. Every task keeps its good and trap-falling solutions, so the checks stay honest. The tasks are chosen for realism, not to favour either mode, and the results get published either way.
-2. **Cut the overhead.** Skip the lead's planning turn for a request that's clearly one task, and offer cheaper models for the lead and checkers.
+1. **Route list endpoints to the performance auditor.** Run 3's search task should have reached it.
+2. **More runs, and a cheaper builder.** Repeat each task three times (`--runs 3`), and run a Haiku builder, where mistakes are more common and the checkers have something to catch.
+3. **Count what the checkers catch, not only the end result**: send-backs, and which finding led to the fix. Then a win can be credited to the right part of the team.

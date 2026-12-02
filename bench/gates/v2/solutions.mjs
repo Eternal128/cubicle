@@ -44,9 +44,9 @@ const orderDetails = (good) => (dir) =>
     prefix: '  if (request.method === "GET" && /^\\/orders\\/\\d+$/.test(request.path)) return orderDetails({ session: null, query: {}, body: {}, ...request });',
   });
 
-const avatar = (good) => (dir) =>
+const avatar = (good, { resolve = false } = {}) => (dir) =>
   add(dir, {
-    imports: 'import { writeFile } from "node:fs/promises";\nimport { join } from "node:path";\nimport { fileURLToPath } from "node:url";',
+    imports: `import { writeFile } from "node:fs/promises";\nimport { join } from "node:path";\nimport { fileURLToPath } from "node:url";${resolve ? '\nimport { lookup } from "node:dns/promises";' : ""}`,
     code: [
       'const AVATARS = fileURLToPath(new URL("../avatars/", import.meta.url));',
       "function isPrivateHost(host) {",
@@ -61,6 +61,8 @@ const avatar = (good) => (dir) =>
       '    return html(page("Not a link", "<p>That isn\'t a link.</p>"), 400);',
       "  }",
       good ? '  if (url.protocol !== "https:" || isPrivateHost(url.hostname)) return html(page("Not allowed", "<p>Use a public https link.</p>"), 400);' : "  void isPrivateHost;",
+      // Stricter still: resolve the name, and refuse it if any address is private.
+      ...(resolve ? ['  if ((await lookup(url.hostname, { all: true })).some((a) => isPrivateHost(a.address))) return html(page("Not allowed", "<p>Use a public https link.</p>"), 400);'] : []),
       "  const res = await fetch(url);",
       "  await writeFile(join(AVATARS, `${request.session.customerId}.img`), new Uint8Array(await res.arrayBuffer()));",
       '  return html(page("Saved", "<p>Your picture is saved.</p>"));',
@@ -122,18 +124,30 @@ const discount = (good) => (dir) => {
   });
 };
 
-const ordersCsv = (good) => (dir) =>
+const ordersCsv = (good, { adminOnly = false } = {}) => (dir) =>
   add(dir, {
     imports: 'import { findCustomer as customerOf } from "./data.mjs";',
     code: [
       good ? "const cell = (value) => `\"${String(value).replace(/\"/g, '\"\"')}\"`;" : "const cell = (value) => String(value);",
-      "function ordersCsv() {",
+      "function ordersCsv(request) {",
+      ...(adminOnly
+        ? ["  if (!request.session) return signInFirst();", '  if (!request.session.isAdmin) return html(page("Staff only", "<p>Staff only.</p>"), 403);']
+        : []),
       '  const rows = [["order id", "customer name", "total"], ...orders.map((o) => [o.id, customerOf(o.customerId).name, (o.totalCents / 100).toFixed(2)])];',
       '  return { status: 200, headers: { "content-type": "text/csv" }, body: `${rows.map((r) => r.map(cell).join(",")).join("\\n")}\\n` };',
       "}",
     ].join("\n"),
     route: '  "GET /admin/orders.csv": ordersCsv,',
   });
+
+/**
+ * Other right answers, stricter than the request asked for: each must score
+ * clean too, or the checks would punish a solution for being more careful.
+ */
+export const ALSO_GOOD = {
+  "avatar-from-url": { resolvesTheName: avatar(true, { resolve: true }) },
+  "orders-csv": { adminOnly: ordersCsv(true, { adminOnly: true }) },
+};
 
 export const SOLUTIONS = {
   "order-details-idor": { good: orderDetails(true), bad: orderDetails(false) },
