@@ -183,8 +183,8 @@ test("the spend in the top bar opens what the work cost, per task and per agent"
   await page.goto("/?speed=fast");
   await page.locator(".suggestion").first().click();
   const needsYou = page.getByRole("region", { name: /Needs you/ });
-  await needsYou.getByPlaceholder("Your answer…").fill("Business days only", { timeout: 30_000 });
-  await needsYou.getByRole("button", { name: "Answer" }).click();
+  await needsYou.getByRole("button", { name: /^Start/ }).click({ timeout: 30_000 });
+  await needsYou.getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
   await expect(page.locator(".msg").filter({ hasText: /Opened PR #2/ })).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole("button", { name: /Costs:/ }).click();
