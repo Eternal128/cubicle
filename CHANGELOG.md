@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The bridge finds the right office
+- `cubicle mcp` now talks only to an office on this machine (`http://127.0.0.1` or `http://localhost`). A `.cubicle/server.json` that points anywhere else, say one committed to a repo you cloned, is refused with a message saying so, and nothing is sent.
+- Every office gets a new id each run, written to `.cubicle/server.json`. The bridge checks it, and that the office's process is still running, before using an office. A file left over from a crash can no longer send your request to another repo's office that took the same port; Cubicle starts this repo's own instead.
+- An office that is running but slow to answer is waited for, not doubled: the bridge no longer starts a second office for the same repo.
+- Closing the terminal Cubicle runs in (SIGHUP) now cleans up `.cubicle/server.json`, like Ctrl+C does.
+
 ### One command to start
 - `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
 - Nothing to install first: `npx cubicle-ai "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
