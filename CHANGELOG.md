@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The website: a way to the repo, and the blog
+
+- The hosted demo's top bar has a **GitHub** button that's always there. The demo note links to the repo too, but once you closed it there was no way back.
+- A **Blog** tab next to **Office** opens the engineering blog: why Cubicle is built the way it is, read from `docs/decisions/blog`. Each post has its contents on the side, links to the decisions on GitHub, and works with the back button and in a shared link (`#/blog/<post>`). The blog loads only when you open it, so the office opens no slower.
+
 ### You settle what the team can't
 
 - A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
