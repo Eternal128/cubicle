@@ -215,6 +215,8 @@ test("on a tablet with the chat opened and a PR ready, the dock stays clear of t
   await page.goto("/?speed=fast");
   await page.getByRole("button", { name: /Team chat/ }).click();
   await page.locator(".suggestion").first().click();
+  // Nobody starts until you start the plan.
+  await page.getByRole("region", { name: /Needs you/ }).getByRole("button", { name: /^Start/ }).click({ timeout: 30_000 });
   await expect(page.locator(".dock-note")).toContainText("ready for you", { timeout: 30_000 });
   const chat = await page.locator(".chat-pop").boundingBox();
   for (const item of await page.locator(".overlay-dock > *").all()) {
