@@ -4,7 +4,9 @@
 // Like `claude "fix the login bug"`, words after `cubicle` are a request for
 // the team: `cubicle "Add a dark mode toggle"` opens the office with the team
 // already working on it. A lone word is taken as a mistyped command instead
-// (`cubicle doctr`), because starting a paid team on "doctr" helps no one.
+// (`cubicle doctr`), because starting a paid team on "doctr" helps no one,
+// and a command with extra words (`cubicle doctor ../api`) is refused for
+// the same reason.
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { sendMessageBody } from "../shared/schemas.js";
@@ -46,8 +48,18 @@ export function parseCli(argv: string[], cwd: string): CliCommand {
   if (values.version) return { kind: "version" };
 
   const repoDir = resolve(cwd, values.repo ?? ".");
-  if (positionals[0] === "doctor" && positionals.length === 1) return { kind: "doctor", repoDir };
-  if (positionals[0] === "mcp" && positionals.length === 1) return { kind: "mcp", repoDir };
+  const command = COMMANDS.find((name) => name === positionals[0]);
+  if (command) {
+    // `cubicle doctor ../api` must never become a request ("doctor ../api")
+    // that starts a paid team, so a command takes no other words.
+    if (positionals.length > 1) {
+      const extra = positionals.slice(1).join(" ");
+      throw new Error(
+        `\`cubicle ${command}\` takes no other words (got "${extra}"). To use another folder, write \`cubicle ${command} --repo ${extra}\`. To give the team a request that starts with "${command}", put it in quotes.`,
+      );
+    }
+    return { kind: command, repoDir };
+  }
 
   const words = positionals.join(" ").trim();
   let request: string | null = null;
