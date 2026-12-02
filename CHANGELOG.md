@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### `cubicle doctor ../api` no longer starts a team
+- A command followed by more words (`cubicle doctor ../api`, `cubicle mcp serve`) was read as a request for the team ("doctor ../api") and started paid agents. Now it stops and says how to point at another folder: `cubicle doctor --repo ../api`.
+
 ### One command to start
 - `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
 - Nothing to install first: `npx @eternal128/cubicle "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
