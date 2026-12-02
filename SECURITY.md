@@ -15,6 +15,7 @@ Please don't open a public issue. Use GitHub's private reporting instead: **Secu
 | Code reaching `main` without review | There is no merge tool. Code leaves a worktree only through `open_pull_request`, which checks the branch name and refuses AI co-author lines. |
 | Runaway spending | A cap per turn (enforced by Claude Code between model calls) and a total cap per agent. |
 | Web pages talking to Cubicle | The server listens on `127.0.0.1` only and rejects requests whose Host or Origin isn't local, which blocks DNS rebinding and cross-site requests. |
+| A repo steering `cubicle mcp` elsewhere | The bridge from your Claude Code reads `.cubicle/server.json` to find the office, but doesn't trust it: it refuses any address that isn't `127.0.0.1` or `localhost`, and uses an office only if it answers with the id written for this run and its process is still running. |
 | Other programs posing as an agent | Each agent's MCP endpoint needs a secret that is new every run. It's passed to Claude Code in a file only you can read, never on the command line. |
 | Secrets in prompts | Cubicle never reads `.env` files into prompts. Agents ask for keys through "Needs you". |
 | Your shell's secrets reaching agents | Agents get your shell's environment minus anything that looks secret: names with a `TOKEN`, `KEY`, `SECRET`, `PASSWORD`… part, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`) are kept. Cubicle lists what it held back when it starts; you choose what else agents get (`passEnv`, or Settings → Environment). |
@@ -32,4 +33,5 @@ Please don't open a public issue. Use GitHub's private reporting instead: **Secu
 - `.cubicle/config.json` holds your settings, including any environment variables and MCP server headers you gave agents (API keys, tokens). It's readable only by you (mode 0600).
 
 - `.cubicle/secrets.json` holds each agent's tool secret, so a turn that keeps running after Cubicle closes can still use its tools when Cubicle is back. It's created readable only by you (mode 0600), and `.cubicle/` is kept out of git.
+- `.cubicle/server.json` says where the running office is (its local address, process id and this run's id), so `cubicle mcp` can find it. It's readable only by you (mode 0600) and removed when Cubicle closes.
 - `.cubicle/runs/<run>/` holds each turn's output. Its `spec.json` and `mcp.json` (which can include your configured environment variables and the agent's secret) are private files, deleted when the turn has been read to the end. Finished runs are deleted after a day.

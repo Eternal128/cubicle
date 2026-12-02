@@ -6,6 +6,7 @@ import type { Agent, Task } from "../../shared/types.js";
 import type { AgentRuntime } from "../runtime/types.js";
 import type { Orchestrator } from "./orchestrator.js";
 import type { Store } from "./store.js";
+import type { ToolHost } from "./tool-host.js";
 import { makeChecker, makeWorker } from "./team.js";
 import { CHECKERS, checker, type CheckerRole, noun } from "../../shared/checkers.js";
 import { isActive } from "./tasks.js";
@@ -73,6 +74,7 @@ function checkerSetting(agent: Agent | undefined, saved: string): { enabled: boo
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
+    Partial<Pick<CubicleConfig, "leadModel">> &
     Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | "approvePlans" | "sandbox" | CheckerRole | "testCommand">>,
 ): Settings {
   return {
@@ -80,6 +82,7 @@ export function currentSettings(
       .filter((a) => a.role === "worker")
       .map((a) => ({ name: a.name, skill: a.skill ?? "frontend", ...(a.model ? { model: a.model } : {}) })),
     ...(config.model ? { model: config.model } : {}),
+    ...(config.leadModel ? { leadModel: config.leadModel } : {}),
     turnBudgetUsd: config.turnBudgetUsd,
     agentBudgetUsd: config.agentBudgetUsd,
     workerAllowedTools: [...config.workerAllowedTools],
@@ -124,6 +127,7 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     workers: settings.team.length,
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),
     ...(settings.model?.trim() ? { model: settings.model.trim() } : {}),
+    ...(settings.leadModel?.trim() ? { leadModel: settings.leadModel.trim() } : {}),
     turnBudgetUsd: settings.turnBudgetUsd,
     agentBudgetUsd: settings.agentBudgetUsd,
     workerAllowedTools: settings.workerAllowedTools,
@@ -147,11 +151,12 @@ function checkerConfig(c: { enabled: boolean; name: string; model?: string }) {
 /**
  * Applies new settings to the running team, all or nothing: the team
  * changes, budgets, model and office name take effect at once (agents
- * already mid-turn finish that turn the old way). Returns the new config so
- * the caller can save it.
+ * already mid-turn finish that turn the old way). Turning plan approval off
+ * starts a plan that was waiting for it. Returns the new config so the caller
+ * can save it.
  */
 export function applySettings(
-  deps: { store: Store; orchestrator: Orchestrator; runtime: AgentRuntime },
+  deps: { store: Store; orchestrator: Orchestrator; runtime: AgentRuntime; tools: Pick<ToolHost, "startWaitingPlan"> },
   settings: Settings,
   previous: CubicleConfig,
 ): CubicleConfig {
@@ -167,7 +172,10 @@ export function applySettings(
     checkers.flatMap((c) => (c.agent ? [c.added ? fresh(c.agent) : c.agent] : [])),
   );
   deps.orchestrator.setBudgets(config.turnBudgetUsd, config.agentBudgetUsd);
+  deps.store.updateAgent(deps.store.lead().id, { model: config.leadModel ?? null });
   deps.runtime.configure?.({ model: config.model, workerAllowedTools: config.workerAllowedTools, mcpServers: config.mcpServers, env: config.env, sandbox: config.sandbox });
   deps.store.setOfficeName(config.officeName ?? null);
+  // Nobody would be asked about a waiting plan any more, and its tasks can't be assigned until it starts.
+  if (!config.approvePlans) deps.tools.startWaitingPlan();
   return config;
 }
