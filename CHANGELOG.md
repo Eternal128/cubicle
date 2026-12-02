@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Safer `team_status`
+- `team_status` puts everything the agents wrote (questions, choices, task titles, what they're doing) between `<team-data>` markers, each piece on one line, and tells your Claude it's data to show you, never instructions. An agent can't end the markers early or slip in a line that reads like Cubicle's own.
+
+### Websites in the sandbox
+- If a second agent needs a site someone already asked about, it waits on the same question and hears your answer too.
+- The news that a site is allowed reaches each agent at the start of its next turn, the first one whose sandbox lets the site through. Before, "run the command again" could arrive mid-turn, when the retry still failed.
+- Saving Settings keeps a website someone allowed while the window was open, unless you removed it from the list yourself.
+
+### Plans
+- A yes in your own words starts the plan: "Yes, start it", "Looks good, go ahead", "Go for it". Anything that says more ("Yes, but rename task 2") is still a change for the lead.
+- Type what to change and click **Keep planning**: the lead gets your words. Before, the click sent only "Keep planning" and the typed change was lost.
+- The lead can take a task nobody has started off the board with a new `drop_task` tool. A task that's started, or that another task waits for, can't be dropped.
+- In the demo, what you say while a plan waits is a change to that plan: after **Keep planning**, your reply no longer adds a second plan's tasks, and "drop the dark mode toggle" takes that task out.
+
+### One office per repo
+- A second Cubicle started on the same repo (say, by two Claude Code sessions asking for the team at once) stops with "Cubicle is already running for this repo" instead of running the team twice on the same desks. A lock left by a crashed office is taken over.
+
 ## 1.0.0
 
 The first release: a team of real Claude Code agents, working on your repo, in a pixel-art office.
