@@ -38,6 +38,8 @@ The full rules are in [`AGENTS.md`](AGENTS.md), for people and AI assistants ali
 
 ## Releasing
 
-1. Bump `version` in `package.json` and add a section to `CHANGELOG.md`.
+1. Bump `version` in `package.json`, and rename the changelog's `## Unreleased` heading to the version (`## 1.2.3`), with a new empty `## Unreleased` above it.
 2. Merge to `main`, then tag: `git tag v1.2.3 && git push origin v1.2.3`.
-3. The release workflow tests, packs, smoke-tests the package and publishes a GitHub Release with it.
+3. The release workflow tests, packs and smoke-tests the package, publishes it to npm (with provenance), and publishes a GitHub Release with the package attached and that version's changelog section as the notes.
+
+Publishing uses npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers): no token is stored anywhere. npm trusts this repository's `release.yml` workflow directly, set up once on npmjs.com under **cubicle-ai → Settings → Trusted publisher**: GitHub Actions, user `Eternal128`, repository `cubicle`, workflow `release.yml`, no environment. If that setting is missing or doesn't match, the publish step fails and no GitHub Release is made.

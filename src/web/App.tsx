@@ -65,6 +65,8 @@ export function App() {
   // "d" the debug view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A key a panel already used (a number picking a question's choice) isn't also a shortcut.
+      if (e.defaultPrevented) return;
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
       if (e.key === "Escape") {
         setSelected(null);
@@ -117,26 +119,30 @@ export function App() {
 
         <ResumedToast resumed={state.resumed ?? null} />
 
-        <div className="overlay overlay-top">
-          {HOSTED_DEMO && bannerOpen && <DemoBanner onClose={() => setBannerOpen(false)} />}
-          <ActionItems items={questions} agents={state.agents} />
-        </div>
+        <div className="overlay overlay-side">
+          <div className="overlay-top">
+            {HOSTED_DEMO && bannerOpen && <DemoBanner onClose={() => setBannerOpen(false)} />}
+            <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />
+          </div>
 
-        <Caption state={state} onSelect={select} />
+          <div className="overlay-bottom">
+            <Caption state={state} onSelect={select} />
 
-        <div className="overlay overlay-dock">
-          <Legend />
-          <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => toggleSheet("board")}>
-            <span aria-hidden="true">▦</span> Task board
-            <span className="dock-count">{state.tasks.length}</span>
-            {inReview > 0 && <span className="dock-note">{inReview} ready for you</span>}
-          </button>
-          <button className="dock-btn" aria-expanded={sheet === "activity"} onClick={() => toggleSheet("activity")}>
-            <span aria-hidden="true">≡</span> Activity
-          </button>
-          <button className="dock-btn dock-help" onClick={() => setHelpOpen(true)} aria-label="Keyboard shortcuts (?)">
-            ?
-          </button>
+            <div className="overlay-dock">
+              <Legend />
+              <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => toggleSheet("board")}>
+                <span aria-hidden="true">▦</span> Task board
+                <span className="dock-count">{state.tasks.length}</span>
+                {inReview > 0 && <span className="dock-note">{inReview} ready for you</span>}
+              </button>
+              <button className="dock-btn" aria-expanded={sheet === "activity"} onClick={() => toggleSheet("activity")}>
+                <span aria-hidden="true">≡</span> Activity
+              </button>
+              <button className="dock-btn dock-help" onClick={() => setHelpOpen(true)} aria-label="Keyboard shortcuts (?)">
+                ?
+              </button>
+            </div>
+          </div>
         </div>
 
         {chatOpen ? (

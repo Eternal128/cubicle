@@ -6,9 +6,11 @@
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch } from "../../shared/names.js";
-import type { Agent, BuildReport, CheckGate, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
+import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
+import type { SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
+import { findSecrets, secretsNotice } from "./secret-scan.js";
 import { assignmentNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice } from "./prompts.js";
 import {
   applyRiskFloor,
@@ -51,7 +53,11 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
 }
 
 /** Delivers a message to an agent's inbox and wakes it up. */
-export type Notify = (agentId: string, from: string, text: string, messageId?: string) => void;
+/**
+ * Tells an agent something. `wake: false` leaves it in their inbox for their
+ * next turn instead of starting one: for news they don't need to act on.
+ */
+export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean }) => void;
 
 /** A task's check is next: it's pending, and every check before it passed or was skipped (review comes after QA). */
 function isNext(task: Task, gate: CheckGate): boolean {
@@ -67,17 +73,95 @@ function listed(items: string[]): string {
 
 /** The most of a branch's diff the reviewer is sent; past it, they read the files. */
 const REVIEW_DIFF_CHARS = 40_000;
+/** How much of a branch's history the secret scan reads before pushing (a few MB of patches covers any real task). */
+const SECRET_SCAN_CHARS = 8_000_000;
+
+/** What the tool host reads from the live config, and the one config change it makes. */
+export interface ToolHostOptions {
+  testCommand?: () => string | null;
+  approvePlans?: () => boolean;
+  /** The sandbox as configured now. Without it, there's no sandbox to ask past. */
+  sandbox?: () => SandboxSettings;
+  /** Adds a website to the sandbox's list (and saves it), after the human allows it. */
+  allowWebsite?: (domain: string) => void;
+}
+
+/** The plan card's answers, like Claude Code's when a plan is ready. */
+export const PLAN_START = "Start";
+export const PLAN_KEEP = "Keep planning";
+const planOptions = (lead: string): Choice[] => [
+  { label: PLAN_START, description: "Hand out the tasks and get going", recommended: true },
+  { label: PLAN_KEEP, description: `${lead} changes it first. Say what to change below.` },
+];
+
+/** A blocked website's question: one click allows it for every agent, the other keeps it out. */
+export const WEBSITE_ALLOW = "Allow";
+export const WEBSITE_KEEP = "Keep blocked";
+
+function isAllow(answer: string): boolean {
+  return /^(allow|allow it|yes|ok|okay)[.!]*$/i.test(answer.trim());
+}
+
+/** Is `domain` on the list, directly or through a *. entry? */
+export function allows(list: string[], domain: string): boolean {
+  const d = domain.toLowerCase();
+  return list.some((entry) => entry === d || (entry.startsWith("*.") && d.endsWith(entry.slice(1))));
+}
+
+/** "Start" (or a plain yes) runs the plan; anything longer is a change to make. */
+function isGoAhead(answer: string): boolean {
+  return /^(start|yes|ok|okay|go|go ahead|approve|approved|looks good|lgtm)[.!]*$/i.test(answer.trim());
+}
+
+/** What the lead hears when its plan starts: `ready` are the tasks it can assign now. */
+function planStartedNotice(how: string, ready: string[]): string {
+  return ready.length > 0
+    ? `${how} Assign these to free workers now: ${ready.join(", ")}.`
+    : `${how} Its tasks wait on others to merge first; you'll be told when they're unblocked.`;
+}
+
+/** What the lead hears when the human answers the plan card with a change (or Keep planning). */
+function planChangesNotice(answer: string): string {
+  return `The human wants changes before the plan starts.${answer.trim().toLowerCase() === PLAN_KEEP.toLowerCase() ? " Ask them what to change with ask_human." : ` They said: ${answer}`}\nChange the tasks with edit_task (or create_task for a missing one), then end your turn. Cubicle shows them the new plan.`;
+}
 
 export class ToolHost {
   constructor(
     private readonly store: Store,
     private readonly workspace: Workspace,
     private readonly notify: Notify,
-    /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
-    private readonly testCommand: () => string | null = () => store.stack()?.test ?? null,
+    private readonly options: ToolHostOptions = {},
   ) {}
 
+  /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
+  private testCommand(): string | null {
+    return this.options.testCommand ? this.options.testCommand() : (this.store.stack()?.test ?? null);
+  }
+
+  /** Does the human approve each plan before it starts? (Settings: "Ask me before starting a plan".) */
+  private approvePlans(): boolean {
+    return this.options.approvePlans?.() ?? false;
+  }
+
   // ---- helpers ----
+
+  /** Is there a task the lead could hand out now? */
+  private leadHasWork(): boolean {
+    return this.store.assignable().length > 0 && this.store.workers().some((w) => !w.taskId && !w.paused);
+  }
+
+  /** Has every open task reached the human? That's when the lead sums up. */
+  private allReady(): boolean {
+    const open = this.store.tasks().filter((t) => t.status !== "done");
+    return open.length > 0 && open.every((t) => t.status === "review");
+  }
+
+  /** Before anything is pushed: pushing publishes every commit, so the whole history is scanned, not just the final diff. */
+  private async refuseSecrets(branch: string): Promise<void> {
+    const history = await this.workspace.branchHistoryPatch(branch, SECRET_SCAN_CHARS).catch(() => null);
+    const secrets = history ? findSecrets(history.patch) : [];
+    if (secrets.length > 0) throw new ToolError(secretsNotice(secrets));
+  }
 
   private agent(agentId: string): Agent {
     const agent = this.store.agent(agentId);
@@ -158,10 +242,57 @@ export class ToolHost {
     return `Sent to ${to.name}.`;
   }
 
-  askHuman(agentId: string, input: { question: string }): string {
+  askHuman(agentId: string, input: { question: string; options?: Choice[] }): string {
     const agent = this.agent(agentId);
-    this.store.addActionItem(agent.id, input.question);
+    const options = input.options;
+    if (options) {
+      const labels = options.map((o) => o.label.toLowerCase());
+      const twice = labels.find((l, i) => labels.indexOf(l) !== i);
+      if (twice) throw new ToolError(`Two options are both "${twice}". Give each option its own answer.`);
+      if (options.filter((o) => o.recommended).length > 1) throw new ToolError("Recommend at most one option.");
+    }
+    this.store.addActionItem(agent.id, input.question, options);
     return "Asked. The answer will arrive in a later turn. End your turn now unless you have other work you can do without it.";
+  }
+
+  /**
+   * A command hit the sandbox's network wall. The agent asks; the human
+   * decides with one click. Cubicle never widens the sandbox on its own.
+   */
+  requestWebsite(agentId: string, input: { domain: string; why: string }): string {
+    const agent = this.agent(agentId);
+    const sandbox = this.options.sandbox?.();
+    if (!sandbox?.enabled) return `There's no sandbox right now, so ${input.domain} isn't blocked by Cubicle. If it still fails, the problem is elsewhere.`;
+    if (allows(sandbox.allowedDomains, input.domain)) {
+      return `${input.domain} is already allowed. If the command still fails, the problem is something else: read its error again.`;
+    }
+    const open = this.store.snapshot().actionItems.find((i) => i.answer === null && i.website?.domain === input.domain);
+    if (open) return `The human hasn't answered about ${input.domain} yet. End your turn, or carry on with work that doesn't need it.`;
+    this.store.addActionItem(
+      agent.id,
+      `My commands are sandboxed, and ${input.domain} is blocked. ${input.why} Allow it?`,
+      [
+        { label: WEBSITE_ALLOW, description: `Every agent's commands can reach ${input.domain} from now on` },
+        { label: WEBSITE_KEEP, description: "They'll find another way, or say what they couldn't do" },
+      ],
+      { website: { domain: input.domain } },
+    );
+    return "Asked. The answer will arrive in a later turn. End your turn now unless you have other work you can do without it.";
+  }
+
+  /** Allow adds the site to the sandbox; anything else keeps it blocked. */
+  private answerWebsite(itemId: string, domain: string, answer: string): void {
+    const item = this.store.answerActionItem(itemId, answer);
+    if (isAllow(answer)) {
+      this.options.allowWebsite?.(domain);
+      this.notify(item.agentId, "human", `The human allowed ${domain}. Run the command again; it can reach the site now.`);
+      return;
+    }
+    this.notify(
+      item.agentId,
+      "human",
+      `The human kept ${domain} blocked.${answer.trim().toLowerCase() === WEBSITE_KEEP.toLowerCase() ? "" : ` They said: ${answer}`} Find another way to do it, or leave that part out and say so in your pull request.`,
+    );
   }
 
   // ---- lead ----
@@ -178,8 +309,14 @@ export class ToolHost {
     const deps = this.checkDeps(input.dependsOn ?? []);
     const { spec, raised } = await this.checkSpec(input, input.title, input.description);
     const waiting = deps.some((id) => this.store.task(id)?.status !== "done");
-    const task = this.store.addTask(input.title, input.description, deps, spec, waiting);
-    const where = waiting ? `It's in the backlog until ${deps.join(", ")} ${deps.length === 1 ? "is" : "are"} merged.` : "Its spec is checked: assign it with assign_task.";
+    let task = this.store.addTask(input.title, input.description, deps, spec, waiting);
+    const approval = this.approvePlans();
+    if (approval) task = this.store.updateTask(task.id, { awaitingApproval: true });
+    const where = approval
+      ? "The human approves the plan before work starts: create the plan's other tasks, then end your turn. Cubicle shows them the plan and tells you when to assign."
+      : waiting
+        ? `It's in the backlog until ${deps.join(", ")} ${deps.length === 1 ? "is" : "are"} merged.`
+        : "Its spec is checked: assign it with assign_task.";
     return `Created ${task.id}: "${task.title}" (${spec.risk} risk). ${where}${raised ? ` ${raised}` : ""}`;
   }
 
@@ -232,7 +369,7 @@ export class ToolHost {
     if (next) return this.dispatchAudit(task, next.gate);
     const passed = checks.filter((c) => c.status === "passed").map((c) => GATE_LABEL[c.gate]);
     this.moveTask(task, "review", { note: passed.length > 0 ? `Passed ${listed(passed)}: ready for you` : "Pull request open" });
-    this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`);
+    this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`, undefined, { wake: this.leadHasWork() || this.allReady() });
   }
 
   /** Gives a task to the QA tester if they're free: QA gets the branch, the builder's copy is cleared away. */
@@ -453,6 +590,7 @@ export class ToolHost {
     if (flagged.length > 0) throw new ToolError(`Some commits have AI attribution lines (${flagged[0]}). Remove them and try again.`);
     const removed = removedTests(await this.workspace.changedFiles(branch).catch(() => []));
     if (removed.length > 0) throw new ToolError(`This branch removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}. Put them back.`);
+    if (qaChanges.length > 0) await this.refuseSecrets(branch);
 
     // Cubicle's own check: it runs the tests in QA's copy of the branch.
     const command = this.testCommand();
@@ -630,6 +768,9 @@ export class ToolHost {
     if (task.assigneeId && task.assigneeId !== worker.id && isActive(task.status)) {
       throw new ToolError(`Task ${task.id} is assigned to ${this.store.agent(task.assigneeId)?.name}.`);
     }
+    if (task.awaitingApproval) {
+      throw new ToolError(`${task.id} is in a plan the human hasn't started yet. End your turn: Cubicle shows them the plan and tells you when to assign.`);
+    }
     const blockers = this.blockers(task);
     if (blockers.length > 0) {
       throw new ToolError(
@@ -705,6 +846,7 @@ export class ToolHost {
     }
     const bodyFlags = findAiAttribution(input.body);
     if (bodyFlags.length > 0) throw new ToolError(`Remove the AI attribution line from the PR body: ${bodyFlags[0]}`);
+    await this.refuseSecrets(branch);
 
     // The build-done handoff: every acceptance criterion answered, and how it was tested.
     let spec = task.spec;
@@ -781,7 +923,8 @@ export class ToolHost {
     const lead = this.store.lead();
     const verb = previousPr && pr && previousPr === pr.url ? "Updated" : "Opened"; // a push after feedback or QA
     this.store.addMessage(agent.id, lead.id, `${verb} ${where} for "${task.title}".`);
-    this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`);
+    // The lead only needs a turn for this if there's a task to hand the freed builder (or everything's ready to sum up).
+    this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`, undefined, { wake: this.leadHasWork() || this.allReady() });
     return `${verb} ${where}${pr ? `: ${pr.url}` : ""}. ${next === "checks" ? "It's going through its checks" : "The task is in review"}, and you're free.`;
   }
 
@@ -823,12 +966,84 @@ export class ToolHost {
   }
 
   answer(itemId: string, answer: string): void {
+    const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
+    if (open?.plan && open.answer === null) return this.answerPlan(itemId, open.plan.taskIds, answer);
+    if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, answer);
     const item = this.store.answerActionItem(itemId, answer);
     this.notify(item.agentId, "human", `You asked: "${item.question}"\nAnswer: ${answer}`);
   }
 
+  /** Start runs the plan; anything else is what to change, and the lead shows a new plan after its next turn. */
+  private answerPlan(itemId: string, taskIds: string[], answer: string): void {
+    const item = this.store.answerActionItem(itemId, answer);
+    if (isGoAhead(answer)) {
+      this.notify(item.agentId, "human", planStartedNotice("The human started your plan.", this.releasePlan(taskIds)));
+      return;
+    }
+    this.notify(item.agentId, "human", planChangesNotice(answer));
+  }
+
+  /** Lets the plan's tasks go to workers. Returns the ones a free worker can take now, for the lead's notice. */
+  private releasePlan(taskIds: string[]): string[] {
+    return taskIds.flatMap((id) => {
+      const task = this.store.task(id);
+      if (!task?.awaitingApproval) return [];
+      this.store.updateTask(id, { awaitingApproval: false });
+      return task.status === "spec_ready" ? [`${task.id} "${task.title}"`] : [];
+    });
+  }
+
+  /**
+   * Plan approval was turned off (Settings), or is off when a saved plan is
+   * found: a plan waiting for Start starts now, its card closes, and the lead
+   * hears it can assign. Without this its tasks would wait for a card that's
+   * never shown again, and assign_task would keep refusing them.
+   */
+  startWaitingPlan(): void {
+    const waiting = this.store.tasks().filter((t) => t.awaitingApproval);
+    if (waiting.length === 0) return;
+    for (const card of this.store.snapshot().actionItems.filter((i) => i.plan && i.answer === null)) this.store.dismissActionItem(card.id);
+    const ready = this.releasePlan(waiting.map((t) => t.id));
+    if (waiting.every((t) => t.status === "done")) return; // nothing left to tell the lead about
+    const lead = this.store.lead();
+    if (this.store.running && lead.status === "waiting" && !this.store.snapshot().actionItems.some((i) => i.agentId === lead.id && i.answer === null)) {
+      this.store.updateAgent(lead.id, { status: "idle", activity: null }); // it was waiting on the card just closed
+    }
+    this.notify(
+      lead.id,
+      "Cubicle",
+      planStartedNotice(`The human started your plan by turning off "Ask me before starting a plan" in Settings.`, ready),
+    );
+  }
+
+  /**
+   * When the team starts (after a stop, or a restart of Cubicle): a plan whose
+   * tasks still wait for the human, with no card open, would otherwise sit
+   * there with nothing to say why. The card's answers are saved but the lead's
+   * mail isn't, so a change the human asked for goes to the lead again; with
+   * no such answer, the card comes back. With plan approval off, the plan
+   * starts. The orchestrator calls this only when the lead has no mail and
+   * isn't mid-turn, so nothing is said twice.
+   */
+  resumePlan(): void {
+    if (!this.store.tasks().some((t) => t.awaitingApproval && t.status !== "done")) return;
+    if (!this.approvePlans()) return this.startWaitingPlan();
+    const cards = this.store.snapshot().actionItems.filter((i) => i.plan);
+    if (cards.some((i) => i.answer === null)) return; // the human can still answer it
+    const last = cards.at(-1);
+    const lead = this.store.lead();
+    if (last && !last.dismissed && last.answer !== null && !isGoAhead(last.answer)) {
+      this.notify(lead.id, "Cubicle", `Cubicle was restarted before you acted on this. ${planChangesNotice(last.answer)}`);
+      return;
+    }
+    this.offerPlan(lead);
+  }
+
   /** The human closes a question without answering it. */
   dismiss(itemId: string): void {
+    const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
+    if (open?.plan) throw new ToolError("A plan can't be dismissed: pick Start, or say what to change.");
+    if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, WEBSITE_KEEP); // dismissing keeps it blocked
     const item = this.store.dismissActionItem(itemId);
     this.notify(
       item.agentId,
@@ -889,9 +1104,29 @@ export class ToolHost {
    */
   async afterTurn(agentId: string): Promise<void> {
     const agent = this.store.agent(agentId);
+    if (agent?.role === "lead") return this.offerPlan(agent);
     if (agent?.role !== "worker" || agent.taskId) return;
     const waiting = this.store.tasksWithStatus("checks").some((t) => t.assigneeId === agentId && t.checks?.some((c) => c.status === "failed"));
     if (waiting) await this.reconcileChecks();
+  }
+
+  /**
+   * After the lead's turn: if it planned tasks the human hasn't started, show
+   * them the plan to start or change. Done after the turn, not on each
+   * create_task, so the card holds the whole plan. With plan approval off,
+   * any plan still waiting starts instead, so none is left stranded.
+   */
+  private offerPlan(lead: Agent): void {
+    if (!this.approvePlans()) return this.startWaitingPlan();
+    const waiting = this.store.tasks().filter((t) => t.awaitingApproval && t.status !== "done");
+    const open = this.store.snapshot().actionItems.filter((i) => i.plan && i.answer === null);
+    const ids = waiting.map((t) => t.id);
+    if (open.length === 1 && open[0]!.plan!.taskIds.join() === ids.join()) return; // already showing this plan
+    for (const old of open) this.store.dismissActionItem(old.id); // replaced by the plan as it is now
+    if (ids.length === 0) return;
+    const count = ids.length === 1 ? "1 task" : `${ids.length} tasks`;
+    this.store.addActionItem(lead.id, `Here's my plan: ${count}, one pull request each. Start it?`, planOptions(lead.name), { plan: { taskIds: ids } });
+    if (this.store.running) this.store.updateAgent(lead.id, { status: "waiting", activity: null });
   }
 
   /** When GitHub asked us to slow down, the time it's OK to ask again (0 = now). */
@@ -919,7 +1154,9 @@ export class ToolHost {
           .tasksWithStatus("backlog")
           .filter((t) => t.dependsOn?.includes(task.id) && this.blockers(t).length === 0);
         for (const t of unblocked) this.moveTask(t, "spec_ready", { note: `Unblocked: ${task.title} merged` });
-        const more = unblocked.length > 0 ? ` That unblocks ${unblocked.map((t) => `${t.id} "${t.title}"`).join(", ")}: assign it to a free worker.` : "";
+        // A task in a plan the human hasn't started can't be assigned yet: naming it would only cost the lead a refused assign_task.
+        const assignable = unblocked.filter((t) => !t.awaitingApproval);
+        const more = assignable.length > 0 ? ` That unblocks ${assignable.map((t) => `${t.id} "${t.title}"`).join(", ")}: assign it to a free worker.` : "";
         this.notify(lead.id, "Cubicle", `The PR for ${task.id} "${task.title}" was merged.${more}`);
       } else if (state === "closed") {
         await this.abandonChecks(task, "The PR was closed before this check finished");

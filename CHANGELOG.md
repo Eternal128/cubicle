@@ -2,6 +2,87 @@
 
 ## Unreleased
 
+### Fixes
+- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+
+## 1.0.1
+
+Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
+
+### Fixes
+- The "use it from Claude Code" setup now works without installing Cubicle first: `claude mcp add cubicle -- npx -y cubicle-ai mcp`. The old line, `-- cubicle mcp`, only worked after `npm install -g cubicle-ai`.
+
+### A lighter team
+- The lead no longer takes a turn just to hear news it can't act on. "Ada opened a PR and is free" and "this task passed its checks" now start a lead turn only when there's a task to hand out, or everything's ready for you (the lead's moment to sum up). Otherwise the news waits for the lead's next turn.
+- Choose the lead's model in Settings → Running ("Model for the lead", or `leadModel` in `.cubicle/config.json`). Planning small requests rarely needs the biggest model.
+
+### Agents' costs counted right
+- Claude Code reports a resumed session's running total, not each turn's cost, and Cubicle added that total up every turn. Agents that worked over many turns looked several times more expensive than they were and could hit their budget early. In one measured run, a team that really spent $0.99 showed $2.11. Each turn now counts only what it added. Totals already saved from before this fix stay as they were.
+
+### A threat model
+- `docs/threat-model.md` says what leaves your machine (your model provider, GitHub, allowed websites; nothing to Cubicle's authors: no telemetry, no update checks), how each role is contained against prompt injection, every control and where it lives, and the risks that are still yours.
+
+### No secrets pushed
+- Before Cubicle pushes a branch (a builder's pull request, or QA's tests), it scans every commit on it for private keys and API tokens: AWS, GitHub, Anthropic, OpenAI, Stripe live, Slack, Google and npm. A key added and later deleted still counts, because pushing would publish it in the history.
+- The agent is told what kind of key it found and where (never the value), and how to take it out of the history. Made-up values that say "example" or "fake" pass.
+
+### Nothing floating covers anything else
+- The demo note, Needs you, the caption and the dock now share one column on the left. When the dock wrapped to two rows (most windows narrower than about 1100px with the chat open), the caption landed on top of the legend, and a tall Needs you card could cover both. Now Needs you scrolls within the space left, and the caption always sits just above the dock.
+- On phones, the demo note no longer covers the zoom buttons.
+
+### Plans that can't get stuck
+- Turning off "Ask me before starting a plan" while a plan waits for you now starts it: the card closes and the lead hands out the tasks. Before, the tasks could stay unassignable with nothing in the office to start them.
+- A change you ask for on the plan card while the team is stopped now survives a restart of Cubicle: the lead gets it when the team starts again. A plan still waiting with no card open shows its card again.
+- When a merged PR unblocks a task in a plan you haven't started, the lead is no longer told to assign it.
+
+### The bridge finds the right office
+- `cubicle mcp` now talks only to an office on this machine (`http://127.0.0.1` or `http://localhost`). A `.cubicle/server.json` that points anywhere else, say one committed to a repo you cloned, is refused with a message saying so, and nothing is sent.
+- Every office gets a new id each run, written to `.cubicle/server.json`. The bridge checks it, and that the office's process is still running, before using an office. A file left over from a crash can no longer send your request to another repo's office that took the same port; Cubicle starts this repo's own instead.
+- An office that is running but slow to answer is waited for, not doubled: the bridge no longer starts a second office for the same repo.
+- Closing the terminal Cubicle runs in (SIGHUP) now cleans up `.cubicle/server.json`, like Ctrl+C does.
+
+### Agents can't loosen their own limits
+- Builders and QA can no longer edit Claude Code's own config in their desk (`.claude/`, `.mcp.json`, `CLAUDE.local.md`). A `.claude/settings.json` can add hooks, which run outside the sandbox, widen permissions or take commands out of the sandbox, so an agent that wrote one would have loosened its own limits from its next turn.
+- QA now ignores the `.claude/settings.json` in the builder's branch it tests, like the reviewer and the auditors already did.
+
+### `cubicle doctor ../api` no longer starts a team
+- A command followed by more words (`cubicle doctor ../api`, `cubicle mcp serve`) was read as a request for the team ("doctor ../api") and started paid agents. Now it stops and says how to point at another folder: `cubicle doctor --repo ../api`.
+
+### The hosted demo deploys again
+- Vercel now builds a pull request's preview only when the push can change the demo. Docs, tests, CI and "merge main into this branch" pushes are skipped, and main always builds. With many open pull requests, every push had started a preview build, Vercel's daily build cap ran out, and main's own deploy failed with "Deployment rate limited", so the live demo stopped updating.
+
+## 1.0.0
+
+The first release: a team of real Claude Code agents, working on your repo, in a pixel-art office.
+
+### The team
+- A lead plans requests into small tasks and hands them out; workers build each task in their own git worktree on a `feat/` branch and open a pull request.
+- Agents act only through Cubicle's MCP tools, each role with its own set, every input validated.
+- Agents ask you questions when they need a decision, and wait for the answer.
+- Event-driven turns: idle agents cost nothing. Each agent resumes its own Claude Code session, so it remembers earlier turns.
+- Unfinished work resumes after a stop or a restart. A stuck agent can be nudged.
+
+### Safety
+- Workers only write in their own worktree; the lead can read but not edit.
+- Per-role tool allow-lists; push, merge and `rm -rf` are always denied.
+- `open_pull_request` refuses non-`feat/` branches and AI co-author lines. There is no merge tool.
+- Spending caps per turn and per agent.
+- Localhost only, with Host and Origin checks; each agent's tool endpoint needs a per-run secret.
+
+### GitHub
+- Branches are pushed and PRs opened with `gh`. Without a signed-in `gh`, the branch is pushed and the PR page is linked. Without a GitHub remote, work waits on local branches.
+- Merged PRs move tasks to Done and clean up worktrees (checked every minute, or on demand).
+
+### The office
+- A pixel-art office where agents walk to the whiteboard, each other's desks, the review table and the lounge; name tags show what each one is doing.
+- Task board, team chat, a "Needs you" panel, an activity drawer per agent, live spend. Light by default, with a night office in dark mode.
+
+### Tooling
+- `cubicle doctor` checks your setup and explains how to fix it.
+- `cubicle --demo`: a scripted team on a made-up repo, with no API key and no cost.
+- Falls back to the next free port; logs its own errors to `.cubicle/cubicle.log`.
+- 124 unit, integration and system tests, browser tests, CI on Node 22 and 24, and tagged releases with a ready-to-install package.
+
 ### Agents don't get your shell's secrets
 - Agent processes start from your shell's environment minus anything that looks secret: tokens, keys, passwords, and URLs with a password in them. Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`, and AWS keys when you use Bedrock) are kept.
 - Cubicle says at start which variables it held back. To give agents one, add its name to `passEnv` in `.cubicle/config.json`, or set it in Settings → Environment.
@@ -111,34 +192,35 @@
 - Bot summaries, bare approvals and the agents' own replies (marked with a hidden tag) are ignored, and each comment is handled once. Feedback for a busy worker waits until they're free.
 - In the office, the worker walks back to the review table, with a new "hmm" sound. In the demo, a pretend reviewer comments on the first PR, which merges only after the fix.
 
-## 1.0.0
+### One command to start
+- `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
+- Nothing to install first: `npx cubicle-ai "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
+- A single unknown word (`cubicle doctr`) is treated as a typo, not as a request for the team.
 
-The first release: a team of real Claude Code agents, working on your repo, in a pixel-art office.
+### A clearer one-line description
+- Cubicle now describes itself by what sets it apart: an AI dev team that checks its own work before you ever see it. Updated in the README, the package, the CLI help and the page's title and preview text.
 
-### The team
-- A lead plans requests into small tasks and hands them out; workers build each task in their own git worktree on a `feat/` branch and open a pull request.
-- Agents act only through Cubicle's MCP tools, each role with its own set, every input validated.
-- Agents ask you questions when they need a decision, and wait for the answer.
-- Event-driven turns: idle agents cost nothing. Each agent resumes its own Claude Code session, so it remembers earlier turns.
-- Unfinished work resumes after a stop or a restart. A stuck agent can be nudged.
+### Use the team from your own Claude Code
+- `cubicle mcp` gives your own Claude Code three tools: `team_request` hands work to the team, `team_status` shows the team's questions (with their choices), tasks and pull requests, and `team_answer` passes on your decision. Connect it once with `claude mcp add cubicle -- cubicle mcp`.
+- `/mcp__cubicle__team <request>` does the same as a slash command.
+- If Cubicle isn't running, the first call starts it in the background for that repo, and it closes again when your Claude Code session ends (agents mid-task finish on their own). An office you started yourself is left alone.
+- Your Claude is told never to start a plan, allow a website or make a product decision on its own: it shows you the question and relays what you pick.
 
-### Safety
-- Workers only write in their own worktree; the lead can read but not edit.
-- Per-role tool allow-lists; push, merge and `rm -rf` are always denied.
-- `open_pull_request` refuses non-`feat/` branches and AI co-author lines. There is no merge tool.
-- Spending caps per turn and per agent.
-- Localhost only, with Host and Origin checks; each agent's tool endpoint needs a per-run secret.
+### Sandboxed agents
+- Every agent's commands now run in Claude Code's own sandbox, on by default. A command, and any script it starts, can write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and can reach only allowed websites (package registries to start).
+- It fails closed: if the sandbox can't start, the agent doesn't run, and a blocked command can't be retried outside it. The setup checklist says what's missing: nothing on macOS, `bubblewrap` and `socat` on Linux, WSL2 on Windows.
+- When a command needs another website, the agent asks you in Needs you with the reason: **Allow** adds it for every agent (and saves it), **Keep blocked** tells them to find another way.
+- In Settings → Running: turn the sandbox on or off, and edit the list of websites.
 
-### GitHub
-- Branches are pushed and PRs opened with `gh`. Without a signed-in `gh`, the branch is pushed and the PR page is linked. Without a GitHub remote, work waits on local branches.
-- Merged PRs move tasks to Done and clean up worktrees (checked every minute, or on demand).
+### Start a plan with one click
+- The lead now shows you its plan before anyone starts, like Claude Code does: a card in Needs you lists the tasks, with **Start** and **Keep planning**. Click Start (or press 1) and the tasks go out. Type what to change instead, and the lead revises the plan and shows it again.
+- Cubicle enforces it, not the lead: a task in a plan you haven't started can't be assigned, and the plan card can't be dismissed.
+- On by default, the demo included. Turn it off in Settings ("Ask me before starting a plan") or with `"approvePlans": false` in `.cubicle/config.json`.
 
-### The office
-- A pixel-art office where agents walk to the whiteboard, each other's desks, the review table and the lounge; name tags show what each one is doing.
-- Task board, team chat, a "Needs you" panel, an activity drawer per agent, live spend. Light by default, with a night office in dark mode.
+### Questions with choices
+- When an agent asks you something, it can offer two to four answers to pick from, like a question in Claude Code. Its recommendation comes first and is marked. Click one, or press its number, and the agent carries on; you can still type your own answer or dismiss it.
+- Agents are told to give choices whenever there are clear options. Cubicle refuses a single option, two options with the same label, or more than one recommendation.
+- In the demo, every question the team asks comes with choices.
 
-### Tooling
-- `cubicle doctor` checks your setup and explains how to fix it.
-- `cubicle --demo`: a scripted team on a made-up repo, with no API key and no cost.
-- Falls back to the next free port; logs its own errors to `.cubicle/cubicle.log`.
-- 124 unit, integration and system tests, browser tests, CI on Node 22 and 24, and tagged releases with a ready-to-install package.
+### Quieter office
+- No more typing clicks, footsteps or jingles for routine work. Sounds play only for what matters to you: a question for you, a message to you, a pull request ready for you, a task done, and an agent stuck.

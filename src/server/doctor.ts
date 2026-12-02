@@ -31,7 +31,13 @@ async function attempt(run: Run, cmd: string, args: string[], cwd: string): Prom
   }
 }
 
-export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion = process.version): Promise<Check[]> {
+export interface CheckOptions {
+  /** Is the sandbox turned on in the config? (Default: yes.) */
+  sandbox?: boolean;
+  platform?: NodeJS.Platform;
+}
+
+export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion = process.version, options: CheckOptions = {}): Promise<Check[]> {
   const checks: Check[] = [];
   const add = (c: Check) => checks.push(c);
 
@@ -76,6 +82,8 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     required: true,
   });
 
+  add(await sandboxCheck(run, repoDir, options));
+
   const origin = root ? await attempt(run, "git", ["remote", "get-url", "origin"], root) : null;
   const slug = origin ? githubRepoPath(origin) : null;
   add({
@@ -99,6 +107,45 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
   }
 
   return checks;
+}
+
+/**
+ * Claude Code's sandbox needs nothing on macOS, and bubblewrap and socat on
+ * Linux (and WSL2). Agents are set to fail rather than run unsandboxed, so a
+ * missing piece is a ✗ with the command to fix it.
+ */
+async function sandboxCheck(run: Run, cwd: string, options: CheckOptions): Promise<Check> {
+  if (options.sandbox === false) {
+    return {
+      name: "Sandbox",
+      ok: false,
+      detail: "off: agents' commands run with your full access",
+      fix: "Turn it on in Settings, so commands can only write in their own folder and reach allowed websites.",
+      required: false,
+    };
+  }
+  const platform = options.platform ?? process.platform;
+  if (platform === "darwin") return { name: "Sandbox", ok: true, detail: "macOS's built-in sandbox", required: true };
+  if (platform === "linux") {
+    const bwrap = await attempt(run, "bwrap", ["--version"], cwd);
+    const socat = await attempt(run, "socat", ["-V"], cwd);
+    const missing = [bwrap === null ? "bubblewrap" : null, socat === null ? "socat" : null].filter(Boolean).join(" and ");
+    return {
+      name: "Sandbox",
+      ok: !missing,
+      detail: missing ? `${missing} not installed` : "bubblewrap and socat",
+      fix: "Install bubblewrap and socat, which Claude Code's sandbox runs on. Or turn the sandbox off in Settings.",
+      command: "sudo apt-get install -y bubblewrap socat",
+      required: true,
+    };
+  }
+  return {
+    name: "Sandbox",
+    ok: false,
+    detail: platform === "win32" ? "Claude Code can't sandbox commands on Windows itself" : `not available on ${platform}`,
+    fix: "Run Cubicle inside WSL2 (with bubblewrap and socat), or turn the sandbox off in Settings: agents' commands then run with your full access.",
+    required: true,
+  };
 }
 
 export function formatChecks(checks: Check[]): { text: string; ok: boolean } {
