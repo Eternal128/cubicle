@@ -31,7 +31,8 @@ Without installing:
   npx cubicle-ai "Add a dark mode toggle"
 
 Use it from Claude Code
-  claude mcp add cubicle -- cubicle mcp
+  claude mcp add cubicle -- npx -y cubicle-ai mcp
+  (installed with npm install -g? then: claude mcp add cubicle -- cubicle mcp)
   Then ask Claude to "have the team add dark mode", or type
   /mcp__cubicle__team add dark mode. Cubicle starts in the background.
 

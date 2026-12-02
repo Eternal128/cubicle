@@ -2,10 +2,20 @@
 
 ## Unreleased
 
-### Less work to watch the office
-- People walk without re-rendering the whole team every frame: each step moves their drawing directly, and React redraws someone only when they turn, change pose or the draw order changes. About 70% fewer page changes while the team works, at the same 60 fps.
-- Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
-- Sprites and colour palettes are built once per look and reused, so the existing sprite cache finally hits.
+### You settle what the team can't
+
+- A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
+- Checkers can mark a problem as outside the task (it was already there, or the task never asked about it). It no longer goes back to the builder: you get the same card, with **Make it a follow-up** recommended. The task's own problems still go back as usual.
+
+### The checks' evidence on every PR
+
+- When a task passes its checks, Cubicle posts one comment on its pull request, and edits that same comment if the task comes round again. It says why the PR is safe to merge: the task's goal and risk; the test command Cubicle ran itself, its exit code and the tests QA added; each auditor's and the reviewer's verdict, findings by severity and the blocking ones in full; checks that were skipped or not needed, and why; and what the task cost.
+- The comment is never sent back to an agent as review feedback. Without a GitHub remote nothing is posted: the task card has a button to copy the same text.
+- Each turn by a builder or a checker now counts toward the task it held, so every task shows its cost, split between the builder and each check. The lead's planning isn't counted toward any task.
+
+### Fixes
+
+- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 
 ### A lighter office UI
 - The office loads about 30% less JavaScript before it appears (93 KB gzipped, down from 131 KB). zod no longer ships to the browser: the UI imported one constant from the schemas file, which pulled in every schema. A unit test now fails if a UI file imports a value from `shared/schemas.ts`. Based on #31.
@@ -16,6 +26,33 @@
 ### Checks on the UI in every PR
 - CI fails if the JavaScript or CSS loaded before the office appears grows past its budget (`npm run check:bundle`), and lists every file's size in the job summary.
 - Every PR's CI run uploads a `ui-report`: screenshots of the office idle, with a plan waiting and with the team working, in light and dark, at phone, laptop and desktop widths; an accessibility scan (critical issues fail the build, the rest are listed); and a rendering probe (frame rate and DOM changes while the team works).
+
+### Less work to watch the office
+- People walk without re-rendering the whole team every frame: each step moves their drawing directly, and React redraws someone only when they turn, change pose or the draw order changes. About 70% fewer page changes while the team works, at the same 60 fps.
+- Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
+- Sprites and colour palettes are built once per look and reused, so the existing sprite cache finally hits.
+
+## 1.0.1
+
+Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
+
+### Fixes
+- The "use it from Claude Code" setup now works without installing Cubicle first: `claude mcp add cubicle -- npx -y cubicle-ai mcp`. The old line, `-- cubicle mcp`, only worked after `npm install -g cubicle-ai`.
+
+### A lighter team
+- The lead no longer takes a turn just to hear news it can't act on. "Ada opened a PR and is free" and "this task passed its checks" now start a lead turn only when there's a task to hand out, or everything's ready for you (the lead's moment to sum up). Otherwise the news waits for the lead's next turn.
+- Choose the lead's model in Settings → Running ("Model for the lead", or `leadModel` in `.cubicle/config.json`). Planning small requests rarely needs the biggest model.
+
+### Agents' costs counted right
+- Claude Code reports a resumed session's running total, not each turn's cost, and Cubicle added that total up every turn. Agents that worked over many turns looked several times more expensive than they were and could hit their budget early. In one measured run, a team that really spent $0.99 showed $2.11. Each turn now counts only what it added. Totals already saved from before this fix stay as they were.
+
+### A threat model
+- `docs/threat-model.md` says what leaves your machine (your model provider, GitHub, allowed websites; nothing to Cubicle's authors: no telemetry, no update checks), how each role is contained against prompt injection, every control and where it lives, and the risks that are still yours.
+
+### No secrets pushed
+- Before Cubicle pushes a branch (a builder's pull request, or QA's tests), it scans every commit on it for private keys and API tokens: AWS, GitHub, Anthropic, OpenAI, Stripe live, Slack, Google and npm. A key added and later deleted still counts, because pushing would publish it in the history.
+- The agent is told what kind of key it found and where (never the value), and how to take it out of the history. Made-up values that say "example" or "fake" pass.
+
 ### Nothing floating covers anything else
 - The demo note, Needs you, the caption and the dock now share one column on the left. When the dock wrapped to two rows (most windows narrower than about 1100px with the chat open), the caption landed on top of the legend, and a tall Needs you card could cover both. Now Needs you scrolls within the space left, and the caption always sits just above the dock.
 - On phones, the demo note no longer covers the zoom buttons.
