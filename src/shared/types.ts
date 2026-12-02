@@ -104,6 +104,11 @@ export interface ReviewFinding {
   issue: string;
   /** What to do about it. Required for critical and required findings. */
   fix?: string;
+  /**
+   * The problem was there before this change, or is outside what the task
+   * asked for. It doesn't go back to the builder: you decide what happens.
+   */
+  outsideTask?: boolean;
 }
 
 /** What a reviewer or auditor handed back, after Cubicle checked it. */
@@ -117,6 +122,8 @@ export interface CodeReview {
   commit: string;
   /** How many times this check has asked for changes to the task, this time included. */
   changesAsked: number;
+  /** You sent it back from a question about it (with what you said, if you typed it): the builder fixes all of it. */
+  human?: { note?: string };
   at: number;
 }
 
@@ -170,6 +177,16 @@ export interface Task {
   reviews?: Partial<Record<AuditGate, CodeReview>>;
   /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */
   reviewStart?: string;
+  /** What it cost so far: every turn of a builder or checker that held it, from Claude Code's reports. */
+  costUsd?: number;
+  turns?: number;
+  /** The same cost, split by who spent it: the builder ("worker") and each checker. */
+  costByRole?: Partial<Record<Role, number>>;
+  /**
+   * What Cubicle checked, in Markdown: the plan, each check and the cost.
+   * Posted as one comment on the PR (and kept up to date); kept here too, for a branch with no PR.
+   */
+  evidence?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -226,6 +243,11 @@ export interface ActionItem {
    * they hear the answer too.
    */
   website?: { domain: string; alsoAsked?: string[] };
+  /**
+   * A check and a builder that can't agree (asked for changes too many times,
+   * or only about things outside the task): you decide what happens to it.
+   */
+  escalation?: { taskId: string; gate: Exclude<CheckGate, "qa"> };
   answer: string | null;
   /** The human closed it without answering. */
   dismissed?: boolean;
