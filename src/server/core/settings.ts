@@ -74,7 +74,7 @@ function checkerSetting(agent: Agent | undefined, saved: string): { enabled: boo
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
-    Partial<Pick<CubicleConfig, "leadModel">> &
+    Partial<Pick<CubicleConfig, "leadModel" | "costProfile">> &
     Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | "approvePlans" | "sandbox" | CheckerRole | "testCommand">>,
 ): Settings {
   return {
@@ -83,6 +83,7 @@ export function currentSettings(
       .map((a) => ({ name: a.name, skill: a.skill ?? "frontend", ...(a.model ? { model: a.model } : {}) })),
     ...(config.model ? { model: config.model } : {}),
     ...(config.leadModel ? { leadModel: config.leadModel } : {}),
+    costProfile: config.costProfile ?? "balanced",
     turnBudgetUsd: config.turnBudgetUsd,
     agentBudgetUsd: config.agentBudgetUsd,
     workerAllowedTools: [...config.workerAllowedTools],
@@ -128,6 +129,7 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),
     ...(settings.model?.trim() ? { model: settings.model.trim() } : {}),
     ...(settings.leadModel?.trim() ? { leadModel: settings.leadModel.trim() } : {}),
+    costProfile: settings.costProfile ?? "balanced",
     turnBudgetUsd: settings.turnBudgetUsd,
     agentBudgetUsd: settings.agentBudgetUsd,
     workerAllowedTools: settings.workerAllowedTools,

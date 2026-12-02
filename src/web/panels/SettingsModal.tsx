@@ -3,6 +3,7 @@
 // applies at once and writes .cubicle/config.json.
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { CHECKERS } from "../../shared/checkers.js";
+import { COST_PROFILES, type CostProfile, PROFILE_INFO } from "../../shared/cost-profiles.js";
 import { MAX_WORKERS, WORKER_NAMES } from "../../shared/names.js";
 import { type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
 import { SKILL_KEYS, SKILLS } from "../../shared/skills.js";
@@ -113,15 +114,26 @@ export function SettingsModal({
             {tab === "spending" && (
               <>
                 <label className="field">
+                  <span>Cost profile</span>
+                  <select value={form.costProfile} onChange={(e) => update({ costProfile: e.target.value as CostProfile })}>
+                    {COST_PROFILES.map((p) => (
+                      <option key={p} value={p}>
+                        {PROFILE_INFO[p].label}
+                      </option>
+                    ))}
+                  </select>
+                  <small>{PROFILE_INFO[form.costProfile].help} A model you pick below, or for a seat on the Team tab, always wins.</small>
+                </label>
+                <label className="field">
                   <span>Model for the team</span>
                   <select value={form.model ?? ""} onChange={(e) => update({ model: e.target.value || undefined })}>
                     {MODELS.map((m) => (
                       <option key={m} value={m}>
-                        {m || "Claude Code's default"}
+                        {m || (form.costProfile === "max" ? "Claude Code's default" : "Set by the cost profile")}
                       </option>
                     ))}
                   </select>
-                  <small>Each worker can have their own on the Team tab.</small>
+                  <small>Puts every agent on one model. Each worker can have their own on the Team tab.</small>
                 </label>
                 <label className="field">
                   <span>Model for the lead</span>
