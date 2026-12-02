@@ -26,6 +26,7 @@ import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
 import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
+import { CodexRuntime } from "./runtime/codex.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
 import { agentEnv } from "./runtime/agent-env.js";
 import type { AgentRuntime } from "./runtime/types.js";
@@ -51,6 +52,8 @@ export interface AppOptions {
   /** How often to check open PRs on GitHub. */
   prSyncMs?: number;
   claudeCommand?: string;
+  /** Path to the `codex` binary, when the config's runtime is "codex" (tests pass a fake). */
+  codexCommand?: string;
   /**
    * Where the team's state is saved between runs. By default .cubicle/ in the
    * repo, and nowhere in demo mode. Tests pass one kept in memory to restart
@@ -143,16 +146,24 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   const runtime: AgentRuntime = demo
     ? new ScriptedRuntime({ store, tools: () => tools!, workspace: workspace as MemoryWorkspace, stepMs: options.demoStepMs })
-    : new ClaudeCodeRuntime({
-        runsDir: join(workspace.root, ".cubicle", "runs"),
-        command: options.claudeCommand,
-        model: config.model,
-        workerAllowedTools: config.workerAllowedTools,
-        mcpServers: config.mcpServers,
-        env: config.env,
-        sandbox: config.sandbox,
-        passEnv: config.passEnv,
-      });
+    : config.runtime === "codex"
+      ? new CodexRuntime({
+          command: options.codexCommand,
+          model: config.model,
+          mcpServers: config.mcpServers,
+          env: config.env,
+          passEnv: config.passEnv,
+        })
+      : new ClaudeCodeRuntime({
+          runsDir: join(workspace.root, ".cubicle", "runs"),
+          command: options.claudeCommand,
+          model: config.model,
+          workerAllowedTools: config.workerAllowedTools,
+          mcpServers: config.mcpServers,
+          env: config.env,
+          sandbox: config.sandbox,
+          passEnv: config.passEnv,
+        });
 
   // A fresh secret per agent per run: only Cubicle's own Claude Code
   // processes can call an agent's tools.
@@ -210,7 +221,8 @@ export async function createApp(options: AppOptions): Promise<App> {
       if (!demo) saveConfig(workspace.root, liveConfig);
     },
   };
-  const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root, undefined, undefined, { sandbox: liveConfig.sandbox.enabled }));
+  const setup = async (): Promise<SetupCheck[]> =>
+    demo ? DEMO_CHECKS : runChecks(workspace.root, undefined, undefined, { sandbox: liveConfig.sandbox.enabled, runtime: config.runtime });
 
   // The desk console runs in a worker's worktree when it has one, otherwise the repo.
   const consoles: ConsoleHost = demo
@@ -264,7 +276,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     resumed,
     tightened,
     withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
-    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning,
+    // A Codex turn is a child of this process and can't be picked up again, so it stops with Cubicle.
+    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime !== "codex",
     ask(request) {
       if (!store.running) orchestrator.start();
       tools.humanMessage(request);

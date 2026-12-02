@@ -17,3 +17,19 @@ export function clock(at: number): string {
 export function usd(value: number): string {
   return `$${value.toFixed(2)}`;
 }
+
+/**
+ * Spend in dollars, honest about what isn't known: Codex reports tokens but
+ * no price, so its share shows as unknown, never as $0.00.
+ */
+export function spend(costUsd: number, unknown: boolean): string {
+  if (!unknown) return usd(costUsd);
+  return costUsd > 0 ? `${usd(costUsd)} + unknown` : "Unknown";
+}
+
+/** "950", "12.3k", "4.1M": a token count at a glance. */
+export function tokenCount(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(1)}M`;
+}

@@ -12,7 +12,7 @@ import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
 import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
-import { summarizeTool } from "./stream-parser.js";
+import { summarizeTool } from "./tool-summary.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
 export type { DemoTask } from "./demo-planner.js";

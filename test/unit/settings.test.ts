@@ -76,6 +76,10 @@ describe("settings and the config file", () => {
     expect(config.team![0]).not.toHaveProperty("model");
     const passing = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, passEnv: ["NPM_TOKEN"] });
     expect(passing.passEnv).toEqual(["NPM_TOKEN"]);
+    // The runtime is set in the file only: saving Settings keeps it.
+    const codex = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, runtime: "codex" });
+    expect(codex.runtime).toBe("codex");
+    expect(passing.runtime).toBe("claude");
   });
 
   it("keeps the lead's own model, or none (the team's)", () => {
