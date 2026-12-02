@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { configFor, currentSettings, planCheckerChange, planTeamChange } from "../../src/server/core/settings.js";
 import { initialState, makeChecker } from "../../src/server/core/team.js";
-import { configSchema } from "../../src/shared/schemas.js";
+import { configSchema, DEFAULT_ALLOWED_DOMAINS } from "../../src/shared/schemas.js";
 import type { Task } from "../../src/shared/types.js";
 
 const team = () => initialState("acme", 2, false).agents;
@@ -59,6 +59,8 @@ describe("settings and the config file", () => {
       mcpServers: {},
       env: {},
       keepAgentsRunning: true,
+      approvePlans: true,
+      sandbox: { enabled: true, allowedDomains: DEFAULT_ALLOWED_DOMAINS },
       qa: { enabled: false, name: "Margaret" },
       security: { enabled: false, name: "Radia" },
       accessibility: { enabled: false, name: "Vint" },
@@ -73,6 +75,13 @@ describe("settings and the config file", () => {
     expect(config.team![0]).not.toHaveProperty("model");
     const passing = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, passEnv: ["NPM_TOKEN"] });
     expect(passing.passEnv).toEqual(["NPM_TOKEN"]);
+  });
+
+  it("asks before starting plans unless turned off, and keeps the choice", () => {
+    expect(base.approvePlans).toBe(true);
+    const form = { team: [{ name: "Ada", skill: "frontend" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
+    expect(configFor({ ...form, approvePlans: false }, base).approvePlans).toBe(false);
+    expect(currentSettings(team(), { ...base, approvePlans: false }).approvePlans).toBe(false);
   });
 
   it("refuses two workers with the same name", () => {

@@ -1,6 +1,7 @@
 import type {
   ActionItem,
   Agent,
+  Choice,
   LogEntry,
   Message,
   Party,
@@ -221,6 +222,11 @@ export class Store {
     return this.state.tasks.filter((t) => statuses.includes(t.status));
   }
 
+  /** Tasks the lead can hand out now: spec checked, nothing to wait for, and in a plan the human started. */
+  assignable(): Task[] {
+    return this.state.tasks.filter((t) => t.status === "spec_ready" && !t.awaitingApproval);
+  }
+
   /** Replaces the workers (Settings changed the team). The lead stays. */
   replaceWorkers(workers: Agent[], checkers: Agent[] = this.checkers()) {
     this.state.agents = [this.lead(), ...workers.map((w) => ({ ...w })), ...checkers.map((c) => ({ ...c }))];
@@ -271,8 +277,18 @@ export class Store {
 
   // ---- action items ----
 
-  addActionItem(agentId: string, question: string): ActionItem {
-    const item: ActionItem = { id: newId("ask"), agentId, question, answer: null, at: Date.now() };
+  /** `about` marks what answering does beyond telling the agent: start a plan, or allow a website. */
+  addActionItem(agentId: string, question: string, options?: Choice[], about: Pick<ActionItem, "plan" | "website"> = {}): ActionItem {
+    const item: ActionItem = {
+      id: newId("ask"),
+      agentId,
+      question,
+      ...(options ? { options: options.map((o) => ({ ...o })) } : {}),
+      ...(about.plan ? { plan: { taskIds: [...about.plan.taskIds] } } : {}),
+      ...(about.website ? { website: { ...about.website } } : {}),
+      answer: null,
+      at: Date.now(),
+    };
     this.state.actionItems.push(item);
     this.emit({ type: "action", item: { ...item } });
     return item;
