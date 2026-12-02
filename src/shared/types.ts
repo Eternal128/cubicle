@@ -177,6 +177,16 @@ export interface Task {
   reviews?: Partial<Record<AuditGate, CodeReview>>;
   /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */
   reviewStart?: string;
+  /** What it cost so far: every turn of a builder or checker that held it, from Claude Code's reports. */
+  costUsd?: number;
+  turns?: number;
+  /** The same cost, split by who spent it: the builder ("worker") and each checker. */
+  costByRole?: Partial<Record<Role, number>>;
+  /**
+   * What Cubicle checked, in Markdown: the plan, each check and the cost.
+   * Posted as one comment on the PR (and kept up to date); kept here too, for a branch with no PR.
+   */
+  evidence?: string;
   createdAt: number;
   updatedAt: number;
 }
