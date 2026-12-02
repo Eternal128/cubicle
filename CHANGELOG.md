@@ -22,6 +22,9 @@
 - When a command needs another website, the agent asks you in Needs you with the reason: **Allow** adds it for every agent (and saves it), **Keep blocked** tells them to find another way.
 - In Settings → Running: turn the sandbox on or off, and edit the list of websites.
 
+### QA's tests don't get your shell's secrets either
+- The QA tester's test command runs the builder's code, so it now starts from the same environment as agents and the desk console: your shell minus tokens, keys and passwords, plus what you name in `passEnv` or set in Settings → Environment. Before, it got your whole shell.
+
 ### Start a plan with one click
 - The lead now shows you its plan before anyone starts, like Claude Code does: a card in Needs you lists the tasks, with **Start** and **Keep planning**. Click Start (or press 1) and the tasks go out. Type what to change instead, and the lead revises the plan and shows it again.
 - Cubicle enforces it, not the lead: a task in a plan you haven't started can't be assigned, and the plan card can't be dismissed.

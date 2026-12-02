@@ -106,6 +106,11 @@ export async function listenOnFreePort(server: Server, port: number): Promise<vo
 export async function createApp(options: AppOptions): Promise<App> {
   const { config, demo } = options;
   let storeRef: Store | null = null; // for the demo's pretend merger, which is created before the store
+  let liveConfig = config;
+  // What commands run in a desk get (the console, QA's tests): the same as
+  // agents, your shell minus its secrets plus what you configured, since a
+  // desk holds agent-written code.
+  const deskEnv = () => ({ ...agentEnv(process.env, liveConfig.passEnv, liveConfig.env).env, ...liveConfig.env });
 
   const workspace: Workspace = demo
     ? new MemoryWorkspace(undefined, undefined, {
@@ -114,7 +119,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         // Like a person: merge only once the task is ready for review (past its checks).
         readyToMerge: (url) => storeRef?.tasks().some((t) => t.prUrl === url && t.status === "review") ?? false,
       })
-    : await GitWorkspace.open(options.repoDir, config.baseBranch);
+    : await GitWorkspace.open(options.repoDir, config.baseBranch, deskEnv);
 
   // .cubicle/ holds state, logs and secrets: private to you before anything is written to it.
   const tightened = demo ? [] : makePrivate(join(workspace.root, ".cubicle"));
@@ -126,7 +131,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   if (config.officeName) store.setOfficeName(config.officeName);
   const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));
   detectStack();
-  let liveConfig = config;
 
   // Late-bound so runtime and tools can reference each other through the orchestrator.
   let tools: ToolHost | null = null;
@@ -204,7 +208,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   // The desk console runs in a worker's worktree when it has one, otherwise the repo.
   const consoles: ConsoleHost = demo
     ? new DemoConsoles((id) => store.agent(id)?.branch ?? null)
-    : new Consoles(() => ({ ...agentEnv(process.env, liveConfig.passEnv, liveConfig.env).env, ...liveConfig.env }));
+    : new Consoles(deskEnv);
   const consoleCwd = (agentId: string) => {
     const agent = store.agent(agentId);
     if (agent?.role === "worker" && workspace instanceof GitWorkspace) {
