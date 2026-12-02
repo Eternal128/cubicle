@@ -1,5 +1,5 @@
 {
-  "name": "@eternal128/cubicle",
+  "name": "cubicle-ai",
   "version": "1.0.0",
   "description": "An AI dev team that checks its own work: you approve the plan, agents build it, five checkers test and review every change, and you get pull requests worth merging.",
   "author": "James William Hanzell (https://github.com/Eternal128)",
@@ -19,7 +19,8 @@
     "developer-tools"
   ],
   "bin": {
-    "cubicle": "dist/server/cli.js"
+    "cubicle": "dist/server/cli.js",
+    "cubicle-ai": "dist/server/cli.js"
   },
   "files": [
     "dist/server",

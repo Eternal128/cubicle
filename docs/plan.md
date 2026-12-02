@@ -12,7 +12,7 @@ This file is the plan: what we build, how the code is organised, and in what ord
 | Goal | What it means in practice |
 | --- | --- |
 | **It really works** | Real Claude Code agents change real code and open real pull requests. It's not a mock-up. |
-| **Anyone can try it in 10 seconds** | `npx @eternal128/cubicle --demo` runs a full simulated team with no API key, no Docker and no cost. A hosted web demo does the same in the browser. |
+| **Anyone can try it in 10 seconds** | `npx cubicle-ai --demo` runs a full simulated team with no API key, no Docker and no cost. A hosted web demo does the same in the browser. |
 | **Safe by default** | Agents never touch your working copy, never push to `main` and never merge. Each agent has a spending cap and a tool allow-list. |
 | **You stay in charge** | Anything an agent needs from you (a decision, a key, an approval) shows up as an action item. Nothing waits silently. |
 | **Easy to read** | Clear module boundaries, typed contracts, tests at every layer, and decision records that explain the "why". |
