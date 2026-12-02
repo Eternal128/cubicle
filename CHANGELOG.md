@@ -2,7 +2,13 @@
 
 ## Unreleased
 
+### You settle what the team can't
+
+- A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
+- Checkers can mark a problem as outside the task (it was already there, or the task never asked about it). It no longer goes back to the builder: you get the same card, with **Make it a follow-up** recommended. The task's own problems still go back as usual.
+
 ### Fixes
+
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 
 ## 1.0.1
