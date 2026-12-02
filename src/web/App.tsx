@@ -146,7 +146,7 @@ export function App() {
           {!replaying && <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />}
         </div>
 
-        <Caption state={state} onSelect={select} />
+        <Caption state={state} onSelect={select} clock={replay.state ? replay.clock : undefined} />
 
         {replaying && <ReplayBar replay={replay} waiting={openQuestions(live).length + readyToMerge(live).length} />}
         <div className="overlay overlay-dock" hidden={replaying}>

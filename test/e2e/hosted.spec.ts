@@ -192,6 +192,8 @@ test("you can replay the session, scrub back to the start, and return to live", 
   await expect(page.locator(".drawer")).toHaveCount(0);
   await expect(page.locator("#chat-input")).toHaveCount(0); // read-only while replaying
   await expect(page.getByRole("button", { name: /Task board/ })).toBeHidden();
+  // What was said shows in the caption as it plays back, on the replay's clock.
+  await expect(page.locator(".caption")).toBeVisible({ timeout: 15_000 });
 
   // Back to the very start: the team is just starting, nothing said yet.
   await bar.getByRole("button", { name: "Pause" }).click();
