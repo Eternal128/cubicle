@@ -72,6 +72,8 @@ export interface App {
   tightened: string[];
   /** The current setting: should agents mid-turn keep working when Cubicle closes? */
   keepAgentsRunning(): boolean;
+  /** Starts the team if it's stopped and gives the lead a request: the same as typing it in the chat. */
+  ask(request: string): void;
   /** Secret-looking variables in your shell that agents don't get. */
   withheldEnv: string[];
 }
@@ -139,6 +141,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         workerAllowedTools: config.workerAllowedTools,
         mcpServers: config.mcpServers,
         env: config.env,
+        sandbox: config.sandbox,
         passEnv: config.passEnv,
       });
 
@@ -175,7 +178,18 @@ export async function createApp(options: AppOptions): Promise<App> {
     store,
     workspace,
     (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
-    () => liveConfig.testCommand ?? store.stack()?.test ?? null,
+    {
+      testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
+      approvePlans: () => liveConfig.approvePlans,
+      sandbox: () => liveConfig.sandbox,
+      allowWebsite: (domain) => {
+        const sandbox = { ...liveConfig.sandbox, allowedDomains: [...new Set([...liveConfig.sandbox.allowedDomains, domain])] };
+        liveConfig = { ...liveConfig, sandbox };
+        const { model, workerAllowedTools, mcpServers, env } = liveConfig;
+        runtime.configure?.({ model, workerAllowedTools, mcpServers, env, sandbox }); // all of it: configure() treats a missing model as "default"
+        if (!demo) saveConfig(workspace.root, liveConfig);
+      },
+    },
   );
 
   const settings = {
@@ -185,7 +199,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       if (!demo) saveConfig(workspace.root, liveConfig);
     },
   };
-  const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root));
+  const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root, undefined, undefined, { sandbox: liveConfig.sandbox.enabled }));
 
   // The desk console runs in a worker's worktree when it has one, otherwise the repo.
   const consoles: ConsoleHost = demo
@@ -237,6 +251,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     tightened,
     withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning,
+    ask(request) {
+      if (!store.running) orchestrator.start();
+      tools.humanMessage(request);
+    },
     async close(closeOptions = {}) {
       clearInterval(sync);
       consoles.stopAll();
