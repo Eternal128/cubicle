@@ -73,6 +73,7 @@ function checkerSetting(agent: Agent | undefined, saved: string): { enabled: boo
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
+    Partial<Pick<CubicleConfig, "leadModel">> &
     Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | "approvePlans" | "sandbox" | CheckerRole | "testCommand">>,
 ): Settings {
   return {
@@ -80,6 +81,7 @@ export function currentSettings(
       .filter((a) => a.role === "worker")
       .map((a) => ({ name: a.name, skill: a.skill ?? "frontend", ...(a.model ? { model: a.model } : {}) })),
     ...(config.model ? { model: config.model } : {}),
+    ...(config.leadModel ? { leadModel: config.leadModel } : {}),
     turnBudgetUsd: config.turnBudgetUsd,
     agentBudgetUsd: config.agentBudgetUsd,
     workerAllowedTools: [...config.workerAllowedTools],
@@ -124,6 +126,7 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     workers: settings.team.length,
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),
     ...(settings.model?.trim() ? { model: settings.model.trim() } : {}),
+    ...(settings.leadModel?.trim() ? { leadModel: settings.leadModel.trim() } : {}),
     turnBudgetUsd: settings.turnBudgetUsd,
     agentBudgetUsd: settings.agentBudgetUsd,
     workerAllowedTools: settings.workerAllowedTools,
@@ -167,6 +170,7 @@ export function applySettings(
     checkers.flatMap((c) => (c.agent ? [c.added ? fresh(c.agent) : c.agent] : [])),
   );
   deps.orchestrator.setBudgets(config.turnBudgetUsd, config.agentBudgetUsd);
+  deps.store.updateAgent(deps.store.lead().id, { model: config.leadModel ?? null });
   deps.runtime.configure?.({ model: config.model, workerAllowedTools: config.workerAllowedTools, mcpServers: config.mcpServers, env: config.env, sandbox: config.sandbox });
   deps.store.setOfficeName(config.officeName ?? null);
   return config;
