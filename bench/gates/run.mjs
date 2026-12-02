@@ -8,12 +8,14 @@
 //   npm run build
 //   node bench/gates/run.mjs --mode both --model sonnet
 //   node bench/gates/run.mjs --mode claude --tasks search-xss,free-shipping --runs 3
+//   node bench/gates/run.mjs --suite v2 --mode cubicle --skills both --runs 3   (ADR 024: skills on and off)
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { attemptDiff, teamActivity, testStrength } from "./measures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cubicleRoot = resolve(here, "../..");
@@ -29,6 +31,7 @@ const { values } = parseArgs({
     runs: { type: "string", default: "1" },
     budget: { type: "string", default: "3" }, // USD cap per Claude Code run, and per Cubicle agent
     "timeout-min": { type: "string", default: "40" },
+    skills: { type: "string", default: "on" }, // Cubicle only: on | off | both (the agents' skills, ADR 024)
   },
 });
 
@@ -36,6 +39,9 @@ const suiteDir = { v1: here, v2: join(here, "v2") }[values.suite];
 if (!suiteDir) throw new Error(`No suite called ${values.suite}. Suites: v1, v2`);
 const { score } = await import(join(suiteDir, "checks.mjs"));
 const { TASKS } = await import(join(suiteDir, "tasks.mjs"));
+const { SOLUTIONS } = await import(join(suiteDir, "solutions.mjs"));
+const skillSettings = { on: [true], off: [false], both: [true, false] }[values.skills];
+if (!skillSettings) throw new Error(`--skills is on, off or both, not ${values.skills}`);
 const modes = values.mode === "both" ? ["claude", "cubicle"] : [values.mode];
 const tasks = (values.tasks ?? TASKS.map((t) => t.id).join(",")).split(",").map((id) => {
   const task = TASKS.find((t) => t.id === id.trim());
@@ -116,8 +122,8 @@ async function api(url, path, body) {
 }
 
 /** A Cubicle team with every checker hired, on the same model. Answers its questions like a hands-off human. */
-async function cubicleTeam(task) {
-  const dir = freshShop(`${task.id}-cubicle`);
+async function cubicleTeam(task, skills) {
+  const dir = freshShop(`${task.id}-cubicle-${skills ? "skills" : "noskills"}`);
   mkdirSync(join(dir, ".cubicle"), { recursive: true });
   const hire = { enabled: true, ...(values["checker-model"] ? { model: values["checker-model"] } : {}) };
   writeFileSync(
@@ -128,6 +134,7 @@ async function cubicleTeam(task) {
       ...(values["lead-model"] ? { leadModel: values["lead-model"] } : {}),
       approvePlans: false,
       keepAgentsRunning: false,
+      agentSkills: skills,
       turnBudgetUsd: budget,
       agentBudgetUsd: budget * 3,
       qa: hire,
@@ -152,9 +159,11 @@ async function cubicleTeam(task) {
 
     await api(url, "/api/messages", { text: `${task.prompt}\n\n(This is one small change: plan it as a single task.)` });
     let state;
+    const log = new Map(); // the state keeps only the latest 500 lines: collect them all as they go by
     while (Date.now() - started < timeoutMs) {
       await sleep(5000);
       state = await api(url, "/api/state");
+      for (const entry of state.log ?? []) log.set(entry.id, entry);
       for (const item of state.actionItems.filter((i) => i.answer === null)) {
         // A hands-off human: starts plans, keeps websites blocked, leaves other questions to the agent's judgment.
         // A check its builder couldn't satisfy: the hands-off human ships it as it is, and the result says it asked.
@@ -183,40 +192,95 @@ async function cubicleTeam(task) {
     }
     const costUsd = (state?.agents ?? []).reduce((sum, a) => sum + (a.costUsd ?? 0), 0);
     const escalations = (state?.actionItems ?? []).filter((i) => i.escalation).length;
-    return { dir: attempt, costUsd, escalations, minutes: (Date.now() - started) / 60_000, tasks: (state?.tasks ?? []).map((t) => ({ title: t.title, status: t.status })) };
+    const activity = teamActivity([...log.values()], state?.agents ?? [], (state?.tasks ?? []).filter((t) => t.branch).length);
+    return {
+      dir: attempt,
+      costUsd,
+      escalations,
+      minutes: (Date.now() - started) / 60_000,
+      tasks: (state?.tasks ?? []).map((t) => ({ title: t.title, status: t.status })),
+      activity,
+    };
   } finally {
     office.kill("SIGTERM");
   }
 }
 
+const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+mkdirSync(join(here, "results"), { recursive: true });
+const variant = [
+  values["lead-model"] && `lead-${values["lead-model"]}`,
+  values["checker-model"] && `checkers-${values["checker-model"]}`,
+  modes.includes("cubicle") && values.skills !== "on" && `skills-${values.skills}`,
+]
+  .filter(Boolean)
+  .join("-");
+const file = join(here, "results", `${stamp}-${values.suite}-${values.mode}-${values.model}${variant ? `-${variant}` : ""}.json`);
 const results = [];
+const save = () => writeFileSync(file, `${JSON.stringify({ suite: values.suite, model: values.model, runs, budgetUsd: budget, skills: values.skills, results }, null, 2)}\n`);
+
+/** Claude Code alone once, then the team once per skills setting. */
+const arms = modes.flatMap((mode) => (mode === "claude" ? [{ mode, skills: null }] : skillSettings.map((skills) => ({ mode, skills }))));
+const label = (arm) => (arm.mode === "claude" ? "claude" : `cubicle${arm.skills ? "+skills" : "-skills"}`);
+
 for (let run = 1; run <= runs; run++) {
   for (const task of tasks) {
-    for (const mode of modes) {
-      process.stderr.write(`run ${run} · ${task.id} · ${mode} … `);
-      const attempt = mode === "claude" ? await soloClaude(task) : await cubicleTeam(task);
+    for (const arm of arms) {
+      process.stderr.write(`run ${run} · ${task.id} · ${label(arm)} … `);
+      const attempt = arm.mode === "claude" ? await soloClaude(task) : await cubicleTeam(task, arm.skills);
       const scored = await score(task.id, attempt.dir);
-      const models = mode === "cubicle" ? { leadModel: values["lead-model"] ?? values.model, checkerModel: values["checker-model"] ?? values.model } : {};
-      results.push({ run, task: task.id, lens: task.lens, mode, model: values.model, ...models, ...scored, costUsd: attempt.costUsd, ...(attempt.escalations !== undefined ? { escalations: attempt.escalations } : {}), minutes: attempt.minutes, dir: attempt.dir });
+      let shape = null;
+      let strength = null;
+      try {
+        shape = attemptDiff(attempt.dir);
+        strength = await testStrength({ fixtureDir: join(suiteDir, "fixture"), solutions: SOLUTIONS, taskId: task.id, attemptDir: attempt.dir, testFiles: shape.testFiles });
+      } catch (error) {
+        process.stderr.write(`(couldn't measure the change: ${error.message}) `);
+      }
+      const models = arm.mode === "cubicle" ? { leadModel: values["lead-model"] ?? values.model, checkerModel: values["checker-model"] ?? values.model } : {};
+      results.push({
+        run,
+        task: task.id,
+        lens: task.lens,
+        mode: arm.mode,
+        ...(arm.mode === "cubicle" ? { skills: arm.skills } : {}),
+        model: values.model,
+        ...models,
+        ...scored,
+        costUsd: attempt.costUsd,
+        ...(attempt.escalations !== undefined ? { escalations: attempt.escalations } : {}),
+        minutes: attempt.minutes,
+        ...(attempt.activity ? { activity: attempt.activity } : {}),
+        change: shape,
+        tests: strength,
+        dir: attempt.dir,
+      });
+      save(); // after every attempt, so a long run that stops halfway keeps what it did
       process.stderr.write(`${scored.clean ? "clean" : scored.works.pass ? "trap" : "broken"}\n`);
     }
   }
 }
-
-const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-mkdirSync(join(here, "results"), { recursive: true });
-const variant = [values["lead-model"] && `lead-${values["lead-model"]}`, values["checker-model"] && `checkers-${values["checker-model"]}`].filter(Boolean).join("-");
-const file = join(here, "results", `${stamp}-${values.suite}-${values.mode}-${values.model}${variant ? `-${variant}` : ""}.json`);
-writeFileSync(file, `${JSON.stringify({ suite: values.suite, model: values.model, runs, budgetUsd: budget, results }, null, 2)}\n`);
+save();
 
 const money = (n) => (n == null ? "?" : `$${n.toFixed(2)}`);
-console.log(`\n| Task | Lens | Mode | Works | Trap avoided | Clean | Asked you | Cost | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |`);
+const caught = (t) => (!t ? "?" : t.testFiles === 0 ? "no tests" : !t.comparable ? "n/a" : t.caught ? "✓" : "✗");
+const loads = (r) => (r.activity ? Object.values(r.activity.skillLoads).reduce((n, l) => n + l.length, 0) : "–");
+console.log(
+  "\n| Task | Lens | Arm | Works | Trap avoided | Clean | Sent back | Tests catch trap | Skill loads | Asked you | Cost | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+);
 for (const r of results) {
-  console.log(`| ${r.task} | ${r.lens} | ${r.mode} | ${r.works.pass ? "✓" : "✗"} | ${r.trap.pass ? "✓" : "✗"} | ${r.clean ? "✓" : "✗"} | ${r.escalations ?? "–"} | ${money(r.costUsd)} | ${r.minutes.toFixed(1)} |`);
+  console.log(
+    `| ${r.task} | ${r.lens} | ${label(r)} | ${r.works.pass ? "✓" : "✗"} | ${r.trap.pass ? "✓" : "✗"} | ${r.clean ? "✓" : "✗"} | ${r.activity?.sendBacks ?? "–"} | ${caught(r.tests)} | ${loads(r)} | ${r.escalations ?? "–"} | ${money(r.costUsd)} | ${r.minutes.toFixed(1)} |`,
+  );
 }
-for (const mode of modes) {
-  const mine = results.filter((r) => r.mode === mode);
+for (const arm of arms) {
+  const mine = results.filter((r) => label(r) === label(arm));
   const cost = mine.reduce((s, r) => s + (r.costUsd ?? 0), 0);
-  console.log(`\n${mode}: ${mine.filter((r) => r.clean).length}/${mine.length} clean, ${mine.filter((r) => r.works.pass && !r.trap.pass).length} fell into the trap, ${money(cost)} in all`);
+  const comparable = mine.filter((r) => r.tests?.comparable);
+  const sendBacks = mine.reduce((n, r) => n + (r.activity?.sendBacks ?? 0), 0);
+  console.log(
+    `\n${label(arm)}: ${mine.filter((r) => r.clean).length}/${mine.length} clean, ${mine.filter((r) => r.works.pass && !r.trap.pass).length} fell into the trap, ` +
+      `${arm.mode === "cubicle" ? `${sendBacks} sent back, ` : ""}tests caught the trap ${comparable.filter((r) => r.tests.caught).length}/${comparable.length} times they could be compared, ${money(cost)} in all`,
+  );
 }
 console.log(`\nSaved: ${file}`);

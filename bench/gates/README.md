@@ -59,16 +59,29 @@ node bench/gates/run.mjs --mode both --model sonnet
 | `--runs` | `1` | Repeat everything; models vary, so 3 runs make a fairer number |
 | `--budget` | `3` | USD cap per Claude Code run, and per Cubicle turn (an agent's total cap is 3x) |
 | `--timeout-min` | `40` | Give up on one attempt after this long |
+| `--skills` | `on` | Cubicle only: the agents' skills ([ADR 024](../../docs/decisions/024-agent-skills.md)) `on`, `off`, or `both` (each task once with and once without) |
 
 - **Claude Code alone** gets one headless session in a fresh copy of the shop. It may edit files and run the tests.
 - **The Cubicle team** has a lead, one builder, QA, the security, accessibility and performance auditors, and the code reviewer. It works on its own `feat/` branch.
 - **Questions to you are answered like a hands-off human would:** plans are started, websites stay blocked, and other questions are dismissed so the agent uses its own judgment.
 - **Scoring:** for Cubicle, the task branches are merged onto `main` and the result is scored.
 
-Results are saved to `bench/gates/results/` as JSON, and the run prints a table. What past runs showed is in [RESULTS.md](RESULTS.md).
+## Beyond clean or not
+
+Sonnet alone is clean on most tasks, so each attempt also records how it got there:
+
+| Measure | What it is |
+| --- | --- |
+| Sent back | Cubicle only: PRs a builder opened after the task's first, each one answering QA or a check that returned the work |
+| Tests catch trap | The attempt's own test files, run beside the good and the trap-falling reference solutions in fresh copies of the shop. ✓: they pass on the good one and fail on the trap. "n/a": they fail on the good one too (they test the attempt's own helpers), so they can't be compared |
+| Lowered bar | Added lines that make checks easier rather than code correct: a skipped or focused test, a silenced checker, an empty catch, a deleted test file |
+| Change size | Files, and lines of code and of tests, against the untouched shop |
+| Skill loads | Cubicle only: which skills each role loaded, from the office's log |
+
+Results are saved to `bench/gates/results/` as JSON after every attempt (a long run that stops halfway keeps what it did), and the run prints a table. What past runs showed is in [RESULTS.md](RESULTS.md).
 
 ```
-| Task | Lens | Mode | Works | Trap avoided | Clean | Cost | Minutes |
+| Task | Lens | Arm | Works | Trap avoided | Clean | Sent back | Tests catch trap | Skill loads | Asked you | Cost | Minutes |
 ```
 
 ## Read it honestly
