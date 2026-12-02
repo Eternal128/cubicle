@@ -176,7 +176,9 @@ const rowsCache = new Map<string, readonly string[]>();
 
 /** The rows for one frame. Side frames face right; flip the sprite for left. Same inputs, same (shared, read-only) array. */
 export function personRows(style: HairStyle, facing: Facing, frame: Frame, costume?: Costume): readonly string[] {
-  const key = `${style}|${facing}|${frame}|${costume?.cape ? "cape" : ""}|${costume?.monocle ? "monocle" : ""}`;
+  // Every costume field that's on goes in the key, so a field added later can't share a cached drawing by mistake.
+  const worn = costume ? (Object.keys(costume) as (keyof Costume)[]).filter((k) => costume[k]).sort().join("+") : "";
+  const key = `${style}|${facing}|${frame}|${worn}`;
   const hit = rowsCache.get(key);
   if (hit) return hit;
   const rows = Object.freeze(buildRows(style, facing, frame, costume));
