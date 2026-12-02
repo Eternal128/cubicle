@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### The hosted demo deploys again
+- Vercel now builds a pull request's preview only when the push can change the demo. Docs, tests, CI and "merge main into this branch" pushes are skipped, and main always builds. With many open pull requests, every push had started a preview build, Vercel's daily build cap ran out, and main's own deploy failed with "Deployment rate limited", so the live demo stopped updating.
+
 ### One command to start
 - `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
 - Nothing to install first: `npx @eternal128/cubicle "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
