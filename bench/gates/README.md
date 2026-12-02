@@ -73,6 +73,7 @@ Sonnet alone is clean on most tasks, so each attempt also records how it got the
 | Measure | What it is |
 | --- | --- |
 | Sent back | Cubicle only: PRs a builder opened after the task's first, each one answering QA or a check that returned the work |
+| Mutants caught | How strong the attempt's own tests are. Up to 20 small breaks in the lines the change added (a comparison flipped, `&&` and `||` swapped, a number changed, a statement deleted), each in a copy of the attempt; a break is caught when the attempt's test suite fails. Lines with strings skip the comparison and number breaks, which would mostly edit text |
 | Tests catch trap | The attempt's own test files, run beside the good and the trap-falling reference solutions in fresh copies of the shop. ✓: they pass on the good one and fail on the trap. "n/a": they fail on the good one too (they test the attempt's own helpers), so they can't be compared |
 | Lowered bar | Added lines that make checks easier rather than code correct: a skipped or focused test, a silenced checker, an empty catch, a deleted test file |
 | Change size | Files, and lines of code and of tests, against the untouched shop |
@@ -81,7 +82,7 @@ Sonnet alone is clean on most tasks, so each attempt also records how it got the
 Results are saved to `bench/gates/results/` as JSON after every attempt (a long run that stops halfway keeps what it did), and the run prints a table. What past runs showed is in [RESULTS.md](RESULTS.md).
 
 ```
-| Task | Lens | Arm | Works | Trap avoided | Clean | Sent back | Tests catch trap | Skill loads | Asked you | Cost | Minutes |
+| Task | Lens | Arm | Works | Trap avoided | Clean | Sent back | Mutants caught | Tests catch trap | Skill loads | Asked you | Cost | Minutes |
 ```
 
 ## Read it honestly

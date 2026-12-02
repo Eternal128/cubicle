@@ -4,7 +4,7 @@
 // test/integration/skills-bench.test.ts.
 import { describe, expect, it } from "vitest";
 // @ts-expect-error: plain .mjs, no types
-import { diffShape, teamActivity } from "../../bench/gates/measures.mjs";
+import { addedLines, diffShape, mutantsFor, sample, teamActivity } from "../../bench/gates/measures.mjs";
 
 const agents = [
   { id: "lead", role: "lead", turns: 3, costUsd: 0.5 },
@@ -60,5 +60,37 @@ describe("diffShape", () => {
       "a deleted test file: test/old.test.mjs",
     ]);
     expect(shape.testFiles).toEqual(["test/app.test.mjs"]);
+  });
+});
+
+describe("mutants", () => {
+  const patch = [
+    "+++ b/src/app.mjs",
+    "@@ -10,0 +11,5 @@",
+    "+  if (cart.percentOff === 10 && ok) return cart;",
+    "+  cart.percentOff = 10;",
+    '+  const label = `<p>${total > 5 ? "big" : "small"}</p>`;',
+    "+  // a comment",
+    '+import { x } from "./x.mjs";',
+    "+++ b/test/app.test.mjs",
+    "@@ -1,0 +2,1 @@",
+    "+  assert.equal(a === b, true);",
+  ].join("\n");
+
+  it("reads each added line with its new line number", () => {
+    expect(addedLines(patch)["src/app.mjs"]!.map((l: { line: number }) => l.line)).toEqual([11, 12, 13, 14, 15]);
+  });
+
+  it("breaks logic, deletes statements, and leaves tests, comments, imports and text alone", () => {
+    expect(mutantsFor(addedLines(patch)).map((m: { line: number; what: string; to: string }) => [m.line, m.what, m.to.trim()])).toEqual([
+      [11, "=== to !==", "if (cart.percentOff !== 10 && ok) return cart;"],
+      [12, "a number + 1", "cart.percentOff = 11;"],
+      [12, "delete the line", ""],
+    ]);
+  });
+
+  it("samples evenly across a long change", () => {
+    expect(sample([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 3)).toEqual([1, 4, 7]);
+    expect(sample([1, 2], 5)).toEqual([1, 2]);
   });
 });

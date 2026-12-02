@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { attemptDiff, teamActivity, testStrength } from "./measures.mjs";
+import { attemptDiff, mutationScore, teamActivity, testStrength } from "./measures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cubicleRoot = resolve(here, "../..");
@@ -231,9 +231,11 @@ for (let run = 1; run <= runs; run++) {
       const scored = await score(task.id, attempt.dir);
       let shape = null;
       let strength = null;
+      let mutation = null;
       try {
         shape = attemptDiff(attempt.dir);
         strength = await testStrength({ fixtureDir: join(suiteDir, "fixture"), solutions: SOLUTIONS, taskId: task.id, attemptDir: attempt.dir, testFiles: shape.testFiles });
+        mutation = mutationScore(attempt.dir);
       } catch (error) {
         process.stderr.write(`(couldn't measure the change: ${error.message}) `);
       }
@@ -253,6 +255,7 @@ for (let run = 1; run <= runs; run++) {
         ...(attempt.activity ? { activity: attempt.activity } : {}),
         change: shape,
         tests: strength,
+        mutation,
         dir: attempt.dir,
       });
       save(); // after every attempt, so a long run that stops halfway keeps what it did
@@ -264,13 +267,14 @@ save();
 
 const money = (n) => (n == null ? "?" : `$${n.toFixed(2)}`);
 const caught = (t) => (!t ? "?" : t.testFiles === 0 ? "no tests" : !t.comparable ? "n/a" : t.caught ? "✓" : "✗");
+const mutants = (m) => (!m ? "?" : m.score === null ? (m.baseline === "fail" ? "tests fail" : "none") : `${m.killed}/${m.mutants}`);
 const loads = (r) => (r.activity ? Object.values(r.activity.skillLoads).reduce((n, l) => n + l.length, 0) : "–");
 console.log(
-  "\n| Task | Lens | Arm | Works | Trap avoided | Clean | Sent back | Tests catch trap | Skill loads | Asked you | Cost | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  "\n| Task | Lens | Arm | Works | Trap avoided | Clean | Sent back | Mutants caught | Tests catch trap | Skill loads | Asked you | Cost | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 );
 for (const r of results) {
   console.log(
-    `| ${r.task} | ${r.lens} | ${label(r)} | ${r.works.pass ? "✓" : "✗"} | ${r.trap.pass ? "✓" : "✗"} | ${r.clean ? "✓" : "✗"} | ${r.activity?.sendBacks ?? "–"} | ${caught(r.tests)} | ${loads(r)} | ${r.escalations ?? "–"} | ${money(r.costUsd)} | ${r.minutes.toFixed(1)} |`,
+    `| ${r.task} | ${r.lens} | ${label(r)} | ${r.works.pass ? "✓" : "✗"} | ${r.trap.pass ? "✓" : "✗"} | ${r.clean ? "✓" : "✗"} | ${r.activity?.sendBacks ?? "–"} | ${mutants(r.mutation)} | ${caught(r.tests)} | ${loads(r)} | ${r.escalations ?? "–"} | ${money(r.costUsd)} | ${r.minutes.toFixed(1)} |`,
   );
 }
 for (const arm of arms) {
@@ -278,9 +282,12 @@ for (const arm of arms) {
   const cost = mine.reduce((s, r) => s + (r.costUsd ?? 0), 0);
   const comparable = mine.filter((r) => r.tests?.comparable);
   const sendBacks = mine.reduce((n, r) => n + (r.activity?.sendBacks ?? 0), 0);
+  const scored = mine.filter((r) => r.mutation?.score != null);
+  const killed = scored.reduce((n, r) => n + r.mutation.killed, 0);
+  const tried = scored.reduce((n, r) => n + r.mutation.mutants, 0);
   console.log(
     `\n${label(arm)}: ${mine.filter((r) => r.clean).length}/${mine.length} clean, ${mine.filter((r) => r.works.pass && !r.trap.pass).length} fell into the trap, ` +
-      `${arm.mode === "cubicle" ? `${sendBacks} sent back, ` : ""}tests caught the trap ${comparable.filter((r) => r.tests.caught).length}/${comparable.length} times they could be compared, ${money(cost)} in all`,
+      `${arm.mode === "cubicle" ? `${sendBacks} sent back, ` : ""}tests caught ${killed}/${tried} mutants, tests caught the trap ${comparable.filter((r) => r.tests.caught).length}/${comparable.length} times they could be compared, ${money(cost)} in all`,
   );
 }
 console.log(`\nSaved: ${file}`);

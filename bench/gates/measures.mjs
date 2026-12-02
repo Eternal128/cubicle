@@ -1,9 +1,10 @@
 // What the skills benchmark measures beyond clean or not (ADR 024): how a
 // team got there. Pure functions read the office's log and the attempt's
-// diff; testStrength runs the attempt's own tests against the benchmark's
-// good and trap-falling reference solutions, to see if they'd catch the trap.
+// diff. mutationScore breaks the attempt's own new code in small ways and
+// counts how often its tests notice; testStrength runs its tests against the
+// benchmark's good and trap-falling reference solutions, when they can be.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -103,4 +104,101 @@ export async function testStrength({ fixtureDir, solutions, taskId, attemptDir, 
   const onGood = run("good");
   const onBad = run("bad");
   return { testFiles: files.length, comparable: onGood === "pass", caught: onGood === "pass" && onBad === "fail", onGood, onBad };
+}
+
+// ---- Mutation score: do the attempt's own tests notice its code breaking? ----
+
+/**
+ * Small breaks to try on a line of code, in order. Comparison and number
+ * changes are skipped on lines with a string in them, where they'd mostly
+ * edit text (an HTML tag, a message) rather than logic.
+ */
+const MUTATORS = [
+  ["=== to !==", /===/, "!=="],
+  ["!== to ===", /!==/, "==="],
+  ["&& to ||", /&&/, "||"],
+  ["|| to &&", /\|\|/, "&&"],
+  ["true to false", /\btrue\b/, "false"],
+  ["false to true", /\bfalse\b/, "true"],
+  ["<= to <", /<=/, "<", { noStrings: true }],
+  [">= to >", />=/, ">", { noStrings: true }],
+  ["< to <=", /(?<![<=])<(?![=<])/, "<=", { noStrings: true }],
+  ["> to >=", /(?<![>=-])>(?![=>])/, ">=", { noStrings: true }],
+  ["a number + 1", /\b(\d+)\b/, (_, n) => String(Number(n) + 1), { noStrings: true }],
+];
+
+/** A statement worth deleting: an assignment or a call, not a declaration, a return or a brace. */
+const DELETABLE = /^(?!(const|let|var|return|import|export|function|class|async|await|if|else|for|while|switch|case|try|catch|throw)\b)[\w$.[\]]+.*;\s*$/;
+
+/** The lines a change added to each file, by their new line numbers, from `git diff -U0` text. */
+export function addedLines(patch) {
+  const added = {};
+  let file = null;
+  let line = 0;
+  for (const text of patch.split("\n")) {
+    if (text.startsWith("+++ ")) file = text.startsWith("+++ b/") ? text.slice(6) : null;
+    else if (text.startsWith("@@")) line = Number(/\+(\d+)/.exec(text)?.[1] ?? 0);
+    else if (file && text.startsWith("+")) (added[file] ??= []).push({ line: line++, text: text.slice(1) });
+  }
+  return added;
+}
+
+/** Every mutant for these added lines: { file, line, what, from, to }. Pure, so it can be tested. */
+export function mutantsFor(added) {
+  const mutants = [];
+  for (const [file, lines] of Object.entries(added)) {
+    if (isTest(file) || !/\.[cm]?[jt]sx?$/.test(file)) continue;
+    for (const { line, text } of lines) {
+      const code = text.trim();
+      if (!code || code.startsWith("//") || code.startsWith("*") || code.startsWith("/*") || /^import\b/.test(code)) continue;
+      const strings = /["'`]/.test(code);
+      const mutator = MUTATORS.find(([, re, , opts]) => re.test(text) && !(opts?.noStrings && strings));
+      if (mutator) mutants.push({ file, line, what: mutator[0], from: text, to: text.replace(mutator[1], mutator[2]) });
+      if (DELETABLE.test(code)) mutants.push({ file, line, what: "delete the line", from: text, to: "" });
+    }
+  }
+  return mutants;
+}
+
+/** Up to `limit` mutants, spread evenly over the change, so a long change isn't judged by its first lines. */
+export function sample(mutants, limit) {
+  if (mutants.length <= limit) return mutants;
+  return Array.from({ length: limit }, (_, i) => mutants[Math.floor((i * mutants.length) / limit)]);
+}
+
+function runTests(dir, timeoutMs) {
+  return spawnSync(process.execPath, ["--test"], { cwd: dir, encoding: "utf8", timeout: timeoutMs }).status === 0;
+}
+
+/**
+ * The attempt's mutation score: each mutant is one small break in a line the
+ * change added, made in a copy of the attempt, and the attempt's whole test
+ * suite runs against it. Killed: a test failed. A suite that fails before any
+ * break can't be scored.
+ */
+export function mutationScore(attemptDir, { limit = 20, timeoutMs = 60_000 } = {}) {
+  const git = (...args) => execFileSync("git", args, { cwd: attemptDir, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const base = git("rev-list", "--max-parents=0", "HEAD").trim().split("\n")[0];
+  const mutants = sample(mutantsFor(addedLines(git("diff", "--cached", "-U0", base))), limit);
+  const copy = () => {
+    const dir = mkdtempSync(join(tmpdir(), "gate-mutant-"));
+    cpSync(attemptDir, dir, { recursive: true, filter: (src) => !/[/\\](\.git|node_modules|\.cubicle)$/.test(src) });
+    return dir;
+  };
+  if (mutants.length === 0) return { mutants: 0, killed: 0, score: null, baseline: null, survived: [] };
+  if (!runTests(copy(), timeoutMs)) return { mutants: mutants.length, killed: 0, score: null, baseline: "fail", survived: [] };
+  const survived = [];
+  let killed = 0;
+  for (const m of mutants) {
+    const dir = copy();
+    const path = join(dir, m.file);
+    const lines = readFileSync(path, "utf8").split("\n");
+    if (lines[m.line - 1] !== m.from) continue; // the file moved on under us; skip rather than guess
+    lines[m.line - 1] = m.to;
+    writeFileSync(path, lines.join("\n"));
+    if (runTests(dir, timeoutMs)) survived.push(`${m.file}:${m.line} ${m.what}`);
+    else killed++;
+  }
+  const tried = killed + survived.length;
+  return { mutants: tried, killed, score: tried ? killed / tried : null, baseline: "pass", survived };
 }
