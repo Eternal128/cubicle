@@ -177,7 +177,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   tools = new ToolHost(
     store,
     workspace,
-    (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
+    (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
     {
       testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
       approvePlans: () => liveConfig.approvePlans,

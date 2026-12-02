@@ -1,6 +1,6 @@
 // Drives Cubicle's tools through the real MCP protocol, the way Claude Code does.
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/server/app.js";
 import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
 import { demoApp, mcpClient, text, type ToolCall } from "../helpers.js";
@@ -178,6 +178,39 @@ describe("MCP tools", () => {
     expect(await sandboxSites()).not.toEqual(expect.arrayContaining(["tracker.example.com"]));
     expect(await sandboxSites()).not.toContain("cdn.example.com");
     expect((await lead.listTools()).tools.map((t) => t.name)).not.toContain("request_website"); // no shell, no sandbox to ask past
+  });
+
+  it("tells every agent that asked for the same website what the human decided", async () => {
+    const linus = await mcpClient(app, "linus");
+    try {
+      const notify = vi.spyOn(app.orchestrator, "notify");
+      const heard = (domain: string) => notify.mock.calls.filter(([, from, said]) => from === "human" && said.includes(domain)).map(([id, , said]) => [id, said]);
+
+      await call(ada, "request_website", { domain: "api.stripe.com", why: "The tests call Stripe." });
+      expect(text(await call(linus, "request_website", { domain: "api.stripe.com", why: "Checkout needs it." }))).toBe(
+        "Ada already asked the human about api.stripe.com. You'll hear the answer too, in a later turn. End your turn, or carry on with work that doesn't need it.",
+      );
+      expect(text(await call(linus, "request_website", { domain: "api.stripe.com", why: "Still." }))).toMatch(/^Ada already asked/);
+      const open = app.store.snapshot().actionItems.filter((i) => i.answer === null);
+      expect(open).toHaveLength(1); // one question for the human, not two
+      expect(open[0]!.website).toEqual({ domain: "api.stripe.com", alsoAsked: ["linus"] });
+
+      app.tools.answer(open[0]!.id, "Allow");
+      const allowed = "The human allowed api.stripe.com. Run the command again; it can reach the site now.";
+      expect(heard("api.stripe.com")).toEqual([
+        ["ada", allowed],
+        ["linus", allowed],
+      ]);
+
+      // Keeping one blocked reaches everyone too, with what the human said.
+      await call(linus, "request_website", { domain: "tracker.example.com", why: "Analytics." });
+      await call(ada, "request_website", { domain: "tracker.example.com", why: "Same." });
+      app.tools.answer(app.store.snapshot().actionItems.find((i) => i.answer === null)!.id, "No, we don't send data there.");
+      expect(heard("tracker.example.com").map(([id]) => id)).toEqual(["linus", "ada"]);
+      expect(heard("tracker.example.com")[1]![1]).toMatch(/^The human kept tracker\.example\.com blocked\. They said: No, we don't send data there\./);
+    } finally {
+      await linus.close();
+    }
   });
 
   it("turns ask_human into an action item", async () => {

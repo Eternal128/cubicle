@@ -294,6 +294,16 @@ export class Store {
     return item;
   }
 
+  /** Another agent needs the website an open question is about: it hears the answer too. */
+  addWebsiteAsker(id: string, agentId: string): ActionItem {
+    const item = this.state.actionItems.find((i) => i.id === id);
+    if (!item?.website) throw new Error(`Action item ${id} isn't about a website`);
+    if (item.agentId === agentId || item.website.alsoAsked?.includes(agentId)) return item;
+    item.website = { ...item.website, alsoAsked: [...(item.website.alsoAsked ?? []), agentId] };
+    this.emit({ type: "action", item: { ...item } });
+    return item;
+  }
+
   answerActionItem(id: string, answer: string): ActionItem {
     const item = this.state.actionItems.find((i) => i.id === id);
     if (!item) throw new Error(`Unknown action item ${id}`);

@@ -51,8 +51,13 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
   return parts.filter(Boolean).join(", ") || "open";
 }
 
-/** Delivers a message to an agent's inbox and wakes it up. */
-export type Notify = (agentId: string, from: string, text: string, messageId?: string) => void;
+/**
+ * Delivers a message to an agent's inbox and wakes it up. `nextTurn` keeps it
+ * out of a turn that's running: for news that only holds from the next turn,
+ * like a website the sandbox now allows (Claude Code reads the sandbox's
+ * settings when a turn starts).
+ */
+export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { nextTurn?: boolean }) => void;
 
 /** A task's check is next: it's pending, and every check before it passed or was skipped (review comes after QA). */
 function isNext(task: Task, gate: CheckGate): boolean {
@@ -230,7 +235,12 @@ export class ToolHost {
       return `${input.domain} is already allowed. If the command still fails, the problem is something else: read its error again.`;
     }
     const open = this.store.snapshot().actionItems.find((i) => i.answer === null && i.website?.domain === input.domain);
-    if (open) return `The human hasn't answered about ${input.domain} yet. End your turn, or carry on with work that doesn't need it.`;
+    if (open?.agentId === agent.id) return `The human hasn't answered about ${input.domain} yet. End your turn, or carry on with work that doesn't need it.`;
+    if (open) {
+      this.store.addWebsiteAsker(open.id, agent.id);
+      const asker = this.store.agent(open.agentId)?.name ?? "Someone";
+      return `${asker} already asked the human about ${input.domain}. You'll hear the answer too, in a later turn. End your turn, or carry on with work that doesn't need it.`;
+    }
     this.store.addActionItem(
       agent.id,
       `My commands are sandboxed, and ${input.domain} is blocked. ${input.why} Allow it?`,
@@ -243,19 +253,24 @@ export class ToolHost {
     return "Asked. The answer will arrive in a later turn. End your turn now unless you have other work you can do without it.";
   }
 
-  /** Allow adds the site to the sandbox; anything else keeps it blocked. */
+  /**
+   * Allow adds the site to the sandbox; anything else keeps it blocked. Every
+   * agent that asked hears the answer. An allow waits for each one's next
+   * turn: a turn already running keeps the sandbox it started with, so "run
+   * it again" would fail until then.
+   */
   private answerWebsite(itemId: string, domain: string, answer: string): void {
     const item = this.store.answerActionItem(itemId, answer);
+    const askers = [item.agentId, ...(item.website?.alsoAsked ?? [])];
     if (isAllow(answer)) {
       this.options.allowWebsite?.(domain);
-      this.notify(item.agentId, "human", `The human allowed ${domain}. Run the command again; it can reach the site now.`);
+      for (const id of askers) this.notify(id, "human", `The human allowed ${domain}. Run the command again; it can reach the site now.`, undefined, { nextTurn: true });
       return;
     }
-    this.notify(
-      item.agentId,
-      "human",
-      `The human kept ${domain} blocked.${answer.trim().toLowerCase() === WEBSITE_KEEP.toLowerCase() ? "" : ` They said: ${answer}`} Find another way to do it, or leave that part out and say so in your pull request.`,
-    );
+    const said = answer.trim().toLowerCase() === WEBSITE_KEEP.toLowerCase() ? "" : ` They said: ${answer}`;
+    for (const id of askers) {
+      this.notify(id, "human", `The human kept ${domain} blocked.${said} Find another way to do it, or leave that part out and say so in your pull request.`);
+    }
   }
 
   // ---- lead ----

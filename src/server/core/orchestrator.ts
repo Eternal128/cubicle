@@ -48,10 +48,11 @@ export class Orchestrator {
    * goes straight in and it sees it after its current step. Otherwise it waits
    * in the inbox and starts (or joins) the next turn. `messageId` is the chat
    * message, when there is one, so the UI can show Sent, Waiting and Seen.
+   * `nextTurn` always uses the inbox, for news a running turn can't act on.
    */
-  notify(agentId: string, from: string, text: string, messageId?: string) {
+  notify(agentId: string, from: string, text: string, messageId?: string, options: { nextTurn?: boolean } = {}) {
     const agent = this.store.agent(agentId);
-    if (agent && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
+    if (agent && !options.nextTurn && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
       if (this.runtime.deliver(agentId, id, liveMessage(from, text))) {
         this.liveSent.set(id, { from, text });
