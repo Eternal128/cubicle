@@ -1,6 +1,7 @@
 // zod schemas for everything that crosses a boundary: REST bodies from the UI
 // and tool inputs from agents. Server code parses with these; the UI uses the
 // inferred types so both sides agree.
+import { COST_PROFILES } from "./cost-profiles.js";
 import { z } from "zod";
 import { CHECKERS, type CheckerRole, noun } from "./checkers.js";
 import { MAX_WORKERS, WORKER_NAMES } from "./names.js";
@@ -279,6 +280,12 @@ export const configSchema = z
     model: z.string().optional(),
     /** The lead's own model, when it should differ from the team's (planning can often use a cheaper one). */
     leadModel: z.string().trim().min(1).max(60).optional(),
+    /**
+     * Which model and effort each role gets when no model is set for it: see
+     * shared/cost-profiles.ts. "max" is every agent on the team model at
+     * Claude Code's default effort.
+     */
+    costProfile: z.enum(COST_PROFILES).default("balanced"),
     /** Max spend for a single turn, in USD. */
     turnBudgetUsd: z.number().positive().max(50).default(1),
     /** Max total spend per agent, in USD. At the cap the agent stops and asks you. */
@@ -355,6 +362,7 @@ export const settingsBody = z.strictObject({
     .max(MAX_WORKERS, `At most ${MAX_WORKERS} workers fit in the office.`),
   model: z.string().trim().max(60).optional(),
   leadModel: z.string().trim().max(60).optional(),
+  costProfile: z.enum(COST_PROFILES).default("balanced"),
   turnBudgetUsd: z.number().positive().max(50),
   agentBudgetUsd: z.number().positive().max(500),
   workerAllowedTools: z.array(z.string().trim().min(1).max(200)).max(50),

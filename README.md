@@ -50,7 +50,7 @@ Coding agents are fast, but one agent in one terminal is one task at a time, and
 - **Real parallel work, no collisions.** Every builder gets their own [git worktree](https://git-scm.com/docs/git-worktree) and `feat/` branch. Your own checkout is never touched.
 - **Checked, not just "done".** Each task starts with a spec Cubicle checks. A QA tester writes tests for it, and Cubicle runs your test suite itself. A reviewer reads every change, and security, accessibility and performance auditors read the risky ones.
 - **You stay in charge.** Agents can't push to `main` or merge, and there's no merge tool. When they need a decision, they stop and ask you.
-- **Costs you can see and cap.** There's a spending cap per turn and per agent, and the top bar shows what's been spent. Idle agents cost nothing.
+- **Costs you can see and cap.** Each role gets the model and effort its work needs: Opus where one decision steers a lot of work, Sonnet for the bulk. There's a spending cap per turn and per agent, and the top bar shows what's been spent. Idle agents cost nothing.
 - **You can see everything.** Click anyone to see what they're doing, every command they ran, and what each turn cost.
 
 ## How it works
@@ -162,7 +162,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 ```json
 {
   "workers": 2,
-  "model": "sonnet",
+  "costProfile": "balanced",
   "turnBudgetUsd": 1,
   "agentBudgetUsd": 5,
   "workerAllowedTools": ["Bash(make test:*)"],
@@ -176,7 +176,8 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | --- | --- | --- |
 | `workers` | 2 | How many builders, 1 to 8 |
 | `team` | Ada (frontend), Linus (backend), Grace (testing), Alan (DevOps), Barbara (docs), … | Name, specialty and model for each builder. When set, its length is the team size |
-| `model` | Claude Code's default | Which Claude model the agents use |
+| `costProfile` | `balanced` | Which model and effort each role gets. `balanced`: Opus plans, does the last review and audits security; Sonnet builds, tests and does the other audits, at medium effort, and redoes sent-back work at high effort. `economy`: Sonnet for all but security, at low effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort |
+| `model` | set by `costProfile` | One model for every agent, over the profile's choice (the profile still sets effort). A model set for a seat, `leadModel` or a checker wins over both |
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it |
 | `qa`, `reviewer`, `security`, `accessibility`, `performance` | not hired | The checkers. `{ "enabled": true }` hires one; `name` and `model` are optional |
@@ -303,7 +304,7 @@ What leaves your machine (no telemetry, ever), how each agent is contained, and 
 ## FAQ
 
 **What does it cost?**
-Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The demo costs nothing.
+Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The default `balanced` cost profile keeps Opus for planning, the last review and security, and puts building and testing on Sonnet; each builder and checker also starts every new task with a fresh session, so it doesn't pay to re-read old ones. Set `"costProfile": "max"` for every agent on the top model. The demo costs nothing.
 
 **Does my code leave my machine?**
 Cubicle runs locally and sends nothing anywhere: no account, no telemetry. The agents are Claude Code, which sends what it reads to Anthropic to do its work, just as when you use Claude Code yourself. Branches and pull requests go to your GitHub. The hosted demo runs entirely in your browser, and a test checks it makes no API calls.

@@ -69,6 +69,7 @@ export class Store {
         ? {
             ...a,
             sessionId: old.sessionId,
+            sessionTaskId: old.sessionTaskId,
             costUsd: old.costUsd,
             turns: old.turns,
             taskId: old.taskId,

@@ -1,5 +1,6 @@
 // The AgentRuntime port: how the core runs one turn of an agent without
 // knowing whether it's Claude Code, a scripted demo, or something else.
+import type { TurnSpend } from "../../shared/cost-profiles.js";
 import type { Agent, TokenUsage } from "../../shared/types.js";
 
 /** What happened during a turn, in order. The orchestrator turns these into desk status and log lines. */
@@ -47,6 +48,8 @@ export interface TurnRequest {
   mcpToken: string;
   /** Spend cap for this turn, in USD. */
   budgetUsd: number;
+  /** The model and effort for this turn, from the cost profile. Left out: the agent's or team's model, Claude Code's default effort. */
+  spend?: TurnSpend;
   signal: AbortSignal;
 }
 

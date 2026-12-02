@@ -181,6 +181,7 @@ export function codexArgs(
   writeDirs: string[] = [],
 ): string[] {
   const reader = readsOnly(request.agent.role);
+  // request.spend (the cost profile) is ignored: its models and efforts are Claude's.
   const model = codexModel(request.agent.model, options.model);
   return [
     "exec",

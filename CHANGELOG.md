@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### The same team for less
+
+- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort. `balanced`, the new default, keeps Opus where one decision steers a lot of work (the lead's plan, the last review, the security audit) and gives building, testing and the accessibility and performance audits to Sonnet at medium effort. `economy` puts everyone but security on Sonnet at low effort. `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- A builder whose work QA or a check sends back tries again one effort level higher, up to high. Thinking goes where a check has shown the task is hard.
+- A builder or checker starting a different task starts a fresh Claude Code session. Before, each one resumed a single session forever and re-read every earlier task on every step. Within a task the session is kept, so review rounds still remember the work. The lead keeps its session.
+- Agents share one cached copy of Claude Code's instructions: Cubicle passes `--exclude-dynamic-system-prompt-sections`, which moves each agent's folder and git status out of them.
+- A model you set for a seat, the lead, a checker or the whole team still wins over the profile. Cubicle checks `claude --help` once and leaves out `--effort` and the cache flag if your Claude Code doesn't have them yet.
+- Each turn's log line says which model and effort it ran on.
+
 ### You settle what the team can't
 
 - A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
@@ -30,6 +39,7 @@
 - Run the team on OpenAI's Codex CLI instead of Claude Code: `"runtime": "codex"` in `.cubicle/config.json`. Each turn is a `codex exec --json` run in the agent's desk, resuming its session, with Cubicle's MCP tools. Builders write only in their desk, the lead and checkers only read, and no Codex agent gets a network. See [ADR 022](docs/decisions/022-codex-runtime.md) and the README.
 - Codex reports tokens, not dollars. A Codex agent's cost shows as "Unknown", never $0.00, and its token count shows in its panel. The $ budgets can't stop a Codex agent; `cubicle doctor` warns about it.
 - A task worked on by Codex says its cost is unknown on its PR comment and in `cubicle report`, rather than adding up to $0.
+- Cost profiles pick Claude models, so they don't apply to Codex: every Codex agent uses the model you set, or Codex's default.
 - `cubicle doctor` checks for `codex` on PATH and signed in when the runtime is Codex.
 - Built from Codex 0.173.0's source and docs, and tested against a fake `codex` only. It hasn't been run against the real CLI yet; the ADR lists what still needs checking.
 
