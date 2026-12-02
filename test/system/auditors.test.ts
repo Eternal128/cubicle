@@ -127,7 +127,7 @@ describe("the auditors", () => {
 });
 
 describe("hiring, pausing and letting go of auditors", () => {
-  const deps = () => ({ store: app.store, orchestrator: app.orchestrator, runtime: { configure: () => undefined } as never });
+  const deps = () => ({ store: app.store, orchestrator: app.orchestrator, runtime: { configure: () => undefined } as never, tools: app.tools });
   const config = () => configSchema.parse({ workers: 2, ...Object.fromEntries(CHECKERS.map((c) => [c.role, { enabled: true }])) });
 
   it("waits for a paused auditor, and starts as soon as they're back", async () => {
