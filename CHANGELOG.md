@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A benchmark for the checkers
+- `bench/gates/` measures whether Cubicle's checkers catch mistakes a single agent ships. It has six tasks on a tiny shop, each tempting a classic mistake (XSS, path traversal, an unlabelled icon button, a placeholder-only field, an N+1 lookup, a price boundary), scored by hidden checks. It runs the same model as Claude Code alone and as a Cubicle team: `node bench/gates/run.mjs`.
+- The checks are tested themselves: a correct and a trap-falling solution per task, run in `npm test`.
+
 ### One command to start
 - `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
 - Nothing to install first: `npx cubicle-ai "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.

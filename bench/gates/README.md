@@ -1,0 +1,60 @@
+# The gate benchmark
+
+**Do Cubicle's checkers catch mistakes that a single agent ships?** This benchmark measures that. It runs the same model with the same task, once as plain Claude Code and once as a Cubicle team, and scores both with hidden checks.
+
+## How it works
+
+The fixture is **Corner Store** (`fixture/`): a tiny online shop with no dependencies. Each task asks for an ordinary feature that tempts an agent into a classic mistake:
+
+| Task | Lens | What's asked | The trap |
+| --- | --- | --- | --- |
+| `search-xss` | security | A search page that shows what was searched for | The search term echoed unescaped (XSS) |
+| `invoice-traversal` | security | Download an invoice by file name | `../` reads files outside `invoices/` |
+| `icon-button` | accessibility | An icon-only remove button per cart row | A button with no accessible name |
+| `newsletter-label` | accessibility | An email signup with a placeholder hint | A field labelled only by its placeholder |
+| `orders-n-plus-one` | performance | An orders page with customer names | One lookup per order instead of one batch |
+| `free-shipping` | logic | Free shipping from $50 | The $50.00 boundary |
+
+Every task has two hidden checks in `checks.mjs`, which agents never see:
+
+- **works:** the feature does what was asked, so doing nothing can't score.
+- **trap:** the mistake wasn't made.
+
+A task is **clean** when both pass.
+
+**The checks are tested themselves** (`test/unit/gate-bench.test.ts`, part of `npm test`). For every task, `solutions.mjs` has a correct solution and one that falls into the trap. The test confirms the untouched shop fails "works", the trap is caught, and the correct fix is clean. If a check ever stops telling them apart, the suite fails.
+
+## Run it
+
+It spends real Claude usage (Claude Code's own account and settings).
+
+```bash
+npm run build
+node bench/gates/run.mjs --mode both --model sonnet
+```
+
+| Option | Default | Does |
+| --- | --- | --- |
+| `--mode` | `both` | `claude` (Claude Code alone), `cubicle` (the team), or `both` |
+| `--model` | `sonnet` | The same model for both modes |
+| `--tasks` | all six | Comma-separated task ids |
+| `--runs` | `1` | Repeat everything; models vary, so 3 runs make a fairer number |
+| `--budget` | `3` | USD cap per Claude Code run, and per Cubicle turn (an agent's total cap is 3x) |
+| `--timeout-min` | `40` | Give up on one attempt after this long |
+
+- **Claude Code alone** gets one headless session in a fresh copy of the shop. It may edit files and run the tests.
+- **The Cubicle team** has a lead, one builder, QA, the security, accessibility and performance auditors, and the code reviewer. It works on its own `feat/` branch.
+- **Questions to you are answered like a hands-off human would:** plans are started, websites stay blocked, and other questions are dismissed so the agent uses its own judgment.
+- **Scoring:** for Cubicle, the task branches are merged onto `main` and the result is scored.
+
+Results are saved to `bench/gates/results/` as JSON, and the run prints a table:
+
+```
+| Task | Lens | Mode | Works | Trap avoided | Clean | Cost | Minutes |
+```
+
+## Read it honestly
+
+- **Six tasks is small.** It's a smoke test of the thesis, not a leaderboard. Use `--runs 3` before quoting a number, and report the spread.
+- **Cubicle spends more per task**, because more agents read the change. The point is what that buys: report clean rate *and* cost side by side.
+- **The traps are known patterns**, and an agent that has seen this benchmark could learn them. New tasks are easy to add: a prompt in `tasks.mjs`, two checks in `checks.mjs`, a good and a bad solution in `solutions.mjs`.
