@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The bridge finds the right office
+- `cubicle mcp` now talks only to an office on this machine (`http://127.0.0.1` or `http://localhost`). A `.cubicle/server.json` that points anywhere else, say one committed to a repo you cloned, is refused with a message saying so, and nothing is sent.
+- Every office gets a new id each run, written to `.cubicle/server.json`. The bridge checks it, and that the office's process is still running, before using an office. A file left over from a crash can no longer send your request to another repo's office that took the same port; Cubicle starts this repo's own instead.
+- An office that is running but slow to answer is waited for, not doubled: the bridge no longer starts a second office for the same repo.
+- Closing the terminal Cubicle runs in (SIGHUP) now cleans up `.cubicle/server.json`, like Ctrl+C does.
+
 ### Agents can't loosen their own limits
 - Builders and QA can no longer edit Claude Code's own config in their desk (`.claude/`, `.mcp.json`, `CLAUDE.local.md`). A `.claude/settings.json` can add hooks, which run outside the sandbox, widen permissions or take commands out of the sandbox, so an agent that wrote one would have loosened its own limits from its next turn.
 - QA now ignores the `.claude/settings.json` in the builder's branch it tests, like the reviewer and the auditors already did.

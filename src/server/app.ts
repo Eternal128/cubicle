@@ -14,7 +14,7 @@ import { saveConfig } from "./config.js";
 import { applySettings, currentSettings } from "./core/settings.js";
 import { DEMO_CHECKS } from "./core/setup.js";
 import { runChecks } from "./doctor.js";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -55,6 +55,8 @@ export interface AppOptions {
 
 export interface App {
   url: string;
+  /** A new id every run, served at /api/office and written to .cubicle/server.json, so `cubicle mcp` finds this office and not another. */
+  instance: string;
   /** An agent's MCP secret (tests use it to act as an agent). */
   mcpToken(agentId: string): string;
   store: Store;
@@ -214,7 +216,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     return workspace.root;
   };
 
+  const instance = randomUUID();
   const server = createHttpServer({
+    instance,
     store,
     tools,
     orchestrator,
@@ -242,6 +246,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   return {
     url: `http://localhost:${port}`,
+    instance,
     mcpToken: tokenFor,
     store,
     tools,
