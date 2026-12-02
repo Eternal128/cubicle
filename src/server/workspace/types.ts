@@ -91,6 +91,13 @@ export interface Workspace {
   /** Posts a comment on the PR (an agent replying to review feedback). */
   replyToPullRequest(url: string, body: string): Promise<void>;
 
+  /**
+   * Posts a comment on the PR, or edits the one that already has `marker` in
+   * it, so the PR carries one copy that stays up to date (the checks' evidence).
+   * `body` must contain `marker`.
+   */
+  upsertPullRequestComment(url: string, marker: string, body: string): Promise<void>;
+
   /** Review decision, CI checks and merge conflicts for an open PR. */
   pullRequestHealth(url: string): Promise<PullRequestHealth>;
 
@@ -130,6 +137,8 @@ export interface Workspace {
    * at `maxChars`: what the reviewer reads. Returns whether it was cut.
    */
   branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
+  /** Every commit's patch on the branch (base..branch), oldest last: what pushing it would publish, history included. */
+  branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
 
   /**
    * Runs a command in a worker's desk and reports how it went: Cubicle's own
