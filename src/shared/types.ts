@@ -35,6 +35,8 @@ export interface Agent {
   branch: string | null;
   /** Claude Code session, resumed on every turn so the agent remembers. */
   sessionId: string | null;
+  /** The last running cost total Claude Code reported for this agent's session, to count only what each turn adds. */
+  sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
   costUsd: number;
   turns: number;
@@ -102,6 +104,11 @@ export interface ReviewFinding {
   issue: string;
   /** What to do about it. Required for critical and required findings. */
   fix?: string;
+  /**
+   * The problem was there before this change, or is outside what the task
+   * asked for. It doesn't go back to the builder: you decide what happens.
+   */
+  outsideTask?: boolean;
 }
 
 /** What a reviewer or auditor handed back, after Cubicle checked it. */
@@ -115,6 +122,8 @@ export interface CodeReview {
   commit: string;
   /** How many times this check has asked for changes to the task, this time included. */
   changesAsked: number;
+  /** You sent it back from a question about it (with what you said, if you typed it): the builder fixes all of it. */
+  human?: { note?: string };
   at: number;
 }
 
@@ -147,6 +156,8 @@ export interface Task {
   pr?: PrStatus;
   /** The lead's spec (every task created since specs began has one). */
   spec?: TaskSpec;
+  /** In a plan the human hasn't started yet: it can't be assigned until they do. */
+  awaitingApproval?: boolean;
   /** The builder's handoff: how each acceptance criterion was met, and how it was tested. */
   build?: BuildReport;
   /** The checks after building, in order. */
@@ -166,6 +177,16 @@ export interface Task {
   reviews?: Partial<Record<AuditGate, CodeReview>>;
   /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */
   reviewStart?: string;
+  /** What it cost so far: every turn of a builder or checker that held it, from Claude Code's reports. */
+  costUsd?: number;
+  turns?: number;
+  /** The same cost, split by who spent it: the builder ("worker") and each checker. */
+  costByRole?: Partial<Record<Role, number>>;
+  /**
+   * What Cubicle checked, in Markdown: the plan, each check and the cost.
+   * Posted as one comment on the PR (and kept up to date); kept here too, for a branch with no PR.
+   */
+  evidence?: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -199,10 +220,30 @@ export interface Message {
 }
 
 /** Something an agent needs from the human before it can go on. */
+/** One answer an agent offers with its question: the human can pick it with one click. */
+export interface Choice {
+  label: string;
+  /** What picking it means, in a line. */
+  description?: string;
+  /** The agent's pick, when it has one. */
+  recommended?: boolean;
+}
+
 export interface ActionItem {
   id: string;
   agentId: string;
   question: string;
+  /** Answers to pick from (the human can still type their own). */
+  options?: Choice[];
+  /** A plan to approve: these tasks wait until the human picks Start. */
+  plan?: { taskIds: string[] };
+  /** A website an agent's sandbox blocked: Allow adds it to the sandbox's list. */
+  website?: { domain: string };
+  /**
+   * A check and a builder that can't agree (asked for changes too many times,
+   * or only about things outside the task): you decide what happens to it.
+   */
+  escalation?: { taskId: string; gate: Exclude<CheckGate, "qa"> };
   answer: string | null;
   /** The human closed it without answering. */
   dismissed?: boolean;

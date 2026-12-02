@@ -7,7 +7,6 @@ import type { Agent, TeamState } from "../../shared/types.js";
 import type { Facing } from "./pixel/person.js";
 import { LoungeTag, NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
-import { setWalkers } from "../sound/useSounds.js";
 import { latestLine } from "./dialog.js";
 import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
 
@@ -148,7 +147,6 @@ export function People({
         drawnRef.current = next;
         setDrawn(next);
       }
-      setWalkers(Object.values(next).filter((d) => d.pose === "walking").length);
       frame = requestAnimationFrame(tick);
     };
 

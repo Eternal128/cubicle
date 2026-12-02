@@ -41,10 +41,22 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpUrl: () => "",
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
+  resumePlan: () => tools?.resumePlan(),
 });
-const host = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
-tools = host;
 let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
+const host = new ToolHost(
+  store,
+  workspace,
+  (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
+  {
+    approvePlans: () => config.approvePlans,
+    sandbox: () => config.sandbox,
+    allowWebsite: (domain) => {
+      config = { ...config, sandbox: { ...config.sandbox, allowedDomains: [...new Set([...config.sandbox.allowedDomains, domain])] } };
+    },
+  },
+);
+tools = host;
 store.setStack(DEMO_STACK);
 const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 
@@ -94,7 +106,7 @@ export const actions = {
   getSettings: async (): Promise<Settings> => currentSettings(store.agents(), config),
   saveSettings: (settings: Settings) =>
     attempt(() => {
-      config = applySettings({ store, orchestrator, runtime }, settings, config);
+      config = applySettings({ store, orchestrator, runtime, tools: host }, settings, config);
     }),
   setup: async (): Promise<SetupCheck[]> => DEMO_CHECKS,
   detectStack: () => attempt(() => store.setStack(DEMO_STACK)),

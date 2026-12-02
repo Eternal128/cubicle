@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findSecrets } from "../../src/server/core/secret-scan.js";
 import { GitWorkspace, githubRepoPath } from "../../src/server/workspace/git.js";
 
 let repo: string;
@@ -257,6 +258,95 @@ describe("GitWorkspace: what the reviewer reads", () => {
     expect(patch).toContain("diff --git a/theme.js b/theme.js");
     expect(patch).toContain("+export const theme = 'dark';");
     expect(await ws.branchDiff("feat/review-me", 40)).toEqual({ patch: patch.slice(0, 40), cut: true });
+  });
+});
+
+describe("GitWorkspace: what a push would publish", () => {
+  it("gives every commit's patch, so a key added and then deleted is still found", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/config");
+    const key = ["AKIA", "Q7ZR".repeat(4)].join(""); // built at runtime: this file never holds a whole key
+    writeFileSync(join(desk.path, "config.js"), `export const key = "${key}";\n`);
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add config");
+    writeFileSync(join(desk.path, "config.js"), "export const key = process.env.KEY;\n");
+    git(desk.path, "commit", "-q", "-am", "Read the key from the environment");
+
+    expect((await ws.branchDiff("feat/config", 40_000)).patch).not.toContain(key); // the final diff looks clean
+    const { patch } = await ws.branchHistoryPatch("feat/config", 1_000_000);
+    expect(findSecrets(patch)).toEqual([{ kind: "an AWS access key", file: "config.js", line: 1 }]);
+  });
+});
+
+// A stand-in for the gh CLI: answers `auth status` and the issue-comments API from
+// a JSON file, and records every call. No network, and no real GitHub account.
+const FAKE_GH = `#!/usr/bin/env node
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const { join } = require("node:path");
+const dir = process.env.FAKE_GH_DIR;
+const args = process.argv.slice(2);
+appendFileSync(join(dir, "calls.jsonl"), JSON.stringify(args) + "\\n");
+if (args[0] === "auth") process.exit(0);
+const comments = JSON.parse(readFileSync(join(dir, "comments.json"), "utf8"));
+const method = args.includes("--method") ? args[args.indexOf("--method") + 1] : "GET";
+const path = args.find((a) => a.startsWith("repos/"));
+const body = (args.find((a) => a.startsWith("body=")) ?? "").slice(5);
+if (method === "GET") process.stdout.write(JSON.stringify(comments));
+else if (method === "POST") comments.push({ id: 100 + comments.length, body });
+else if (method === "PATCH") comments.find((c) => c.id === Number(path.split("/").pop())).body = body;
+writeFileSync(join(dir, "comments.json"), JSON.stringify(comments));
+`;
+
+describe.skipIf(process.platform === "win32")("GitWorkspace: the checks' evidence comment, through gh", () => {
+  let ghDir: string;
+  let path: string | undefined;
+  beforeEach(() => {
+    ghDir = mkdtempSync(join(tmpdir(), "cubicle-gh-"));
+    writeFileSync(join(ghDir, "gh"), FAKE_GH, { mode: 0o755 });
+    writeFileSync(join(ghDir, "comments.json"), JSON.stringify([{ id: 1, body: "Looks good to me" }]));
+    path = process.env.PATH;
+    process.env.PATH = `${ghDir}:${path}`;
+    process.env.FAKE_GH_DIR = ghDir;
+    git(repo, "remote", "add", "origin", "https://github.com/acme/shop.git");
+  });
+  afterEach(() => {
+    process.env.PATH = path;
+    delete process.env.FAKE_GH_DIR;
+    rmSync(ghDir, { recursive: true, force: true });
+  });
+  const comments = () => JSON.parse(readFileSync(join(ghDir, "comments.json"), "utf8")) as { id: number; body: string }[];
+  const calls = () =>
+    readFileSync(join(ghDir, "calls.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as string[]);
+
+  it("posts the comment once, then edits that same comment", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const url = "https://github.com/acme/shop/pull/7";
+    await ws.upsertPullRequestComment(url, "<!-- mark -->", "First\n\n<!-- mark -->");
+    expect(comments()).toEqual([
+      { id: 1, body: "Looks good to me" },
+      { id: 101, body: "First\n\n<!-- mark -->" },
+    ]);
+    await ws.upsertPullRequestComment(url, "<!-- mark -->", "@second, with = signs\n\n<!-- mark -->");
+    expect(comments()).toEqual([
+      { id: 1, body: "Looks good to me" },
+      { id: 101, body: "@second, with = signs\n\n<!-- mark -->" },
+    ]);
+    const writes = calls().filter((c) => c.includes("--method"));
+    expect(writes.map((c) => c.slice(0, 4))).toEqual([
+      ["api", "--method", "POST", "repos/acme/shop/issues/7/comments"],
+      ["api", "--method", "PATCH", "repos/acme/shop/issues/comments/101"],
+    ]);
+    // -f, not -F: a body starting with @ is text, never a file to read.
+    expect(writes[1]).toContain("-f");
+  });
+
+  it("does nothing for a link that isn't a pull request", async () => {
+    const ws = await GitWorkspace.open(repo);
+    await ws.upsertPullRequestComment("https://github.com/acme/shop/compare/main...feat/x?expand=1", "<!-- mark -->", "x <!-- mark -->");
+    expect(calls().filter((c) => c[0] === "api")).toEqual([]);
   });
 });
 

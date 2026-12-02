@@ -11,7 +11,7 @@ import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
-import { criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
+import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
 import { summarizeTool } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
@@ -151,7 +151,9 @@ export class ScriptedRuntime implements AgentRuntime {
     yield { type: "thinking" };
     await this.pause(signal);
 
-    const requests = humanRequests(prompt).filter((r) => !isSmallTalk(r));
+    // Replies to the plan card come from the human too, but they aren't new requests.
+    const planReply = /^The human (started your plan|wants changes before the plan starts)/;
+    const requests = humanRequests(prompt).filter((r) => !isSmallTalk(r) && !planReply.test(r));
     const request = requests.at(-1);
 
     if (request) {
@@ -178,8 +180,19 @@ export class ScriptedRuntime implements AgentRuntime {
           tools.createTask(agent.id, { title: task.title, description: task.description, ...specFor(task) }),
         );
       }
+      if (store.tasks().some((t) => t.awaitingApproval)) {
+        // The human starts the plan from its card in Needs you; Cubicle shows it after this turn.
+        yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
+          tools.sendMessage(agent.id, {
+            to: "human",
+            text: `Plan: ${fresh.length} tasks, one PR each, for ${plan.topic}. It's in Needs you: click Start and I'll hand them out.`,
+          }),
+        );
+        yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}; waiting for the go-ahead.` };
+        return;
+      }
       const assigned = yield* this.assignFree(agent, signal);
-      const backlog = store.tasksWithStatus("spec_ready").length;
+      const backlog = store.assignable().length;
       const who = assigned.map(([w, t]) => `${w} has "${t}".`).join(" ");
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
@@ -191,7 +204,33 @@ export class ScriptedRuntime implements AgentRuntime {
       return;
     }
 
-    if (store.tasksWithStatus("spec_ready").length > 0 && store.workers().some((w) => !w.taskId)) {
+    // Checked before a change request: if both are in the inbox, the plan started after the change was asked for.
+    if (/The human started your plan/.test(prompt) && store.assignable().length > 0) {
+      const assigned = yield* this.assignFree(agent, signal);
+      const backlog = store.assignable().length;
+      yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
+        tools.sendMessage(agent.id, {
+          to: "human",
+          text: `Off we go. ${assigned.map(([w, t]) => `${w} has "${t}".`).join(" ")}${backlog ? ` ${backlog} more ${backlog === 1 ? "waits" : "wait"} for whoever frees up first.` : ""}`,
+        }),
+      );
+      yield { type: "done", costUsd: COST_PER_TURN, summary: "Started the plan." };
+      return;
+    }
+
+    const changes = /The human wants changes before the plan starts\.(?: They said: (.*))?/.exec(prompt);
+    if (changes) {
+      yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
+        tools.sendMessage(agent.id, {
+          to: "human",
+          text: changes[1] ? `Noted: "${changes[1].trim()}". The plan is adjusted; have another look in Needs you.` : "Tell me what to change, and I'll redraw the plan.",
+        }),
+      );
+      yield { type: "done", costUsd: COST_PER_TURN / 2, summary: "Revised the plan." };
+      return;
+    }
+
+    if (store.assignable().length > 0 && store.workers().some((w) => !w.taskId)) {
       yield* this.say(signal, "Ah, a free minion. Here's your next mission.");
       yield* this.assignFree(agent, signal);
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Assigned the next task." };
@@ -231,7 +270,7 @@ export class ScriptedRuntime implements AgentRuntime {
     const assigned: [string, string][] = [];
     for (const worker of store.workers()) {
       if (worker.taskId) continue;
-      const next = pickTaskFor(worker.skill, store.tasksWithStatus("spec_ready"));
+      const next = pickTaskFor(worker.skill, store.assignable());
       if (!next) break;
       const ok = yield* this.call(signal, "mcp__cubicle__assign_task", { taskId: next.id }, () =>
         tools.assignTask(lead.id, { taskId: next.id, workerName: worker.name }),
@@ -305,7 +344,7 @@ export class ScriptedRuntime implements AgentRuntime {
 
       if (script.question && question === "unasked") {
         yield* this.say(signal, "The task leaves one decision open, and it changes the result. I'll ask.");
-        yield* this.call(signal, "mcp__cubicle__ask_human", {}, () => tools.askHuman(agent.id, { question: script.question! }));
+        yield* this.call(signal, "mcp__cubicle__ask_human", {}, () => tools.askHuman(agent.id, { question: script.question!, ...(choicesFor(script.question!) ? { options: choicesFor(script.question!) } : {}) }));
         yield { type: "done", costUsd: COST_PER_TURN, summary: "Waiting for an answer." };
         return;
       }

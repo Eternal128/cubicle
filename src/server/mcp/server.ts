@@ -11,6 +11,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
   askHumanInput,
+  requestWebsiteInput,
   assignTaskInput,
   createTaskInput,
   editTaskInput,
@@ -40,8 +41,8 @@ const AUDITOR_TOOLS = ["list_tasks", "get_my_task", "submit_review", "send_messa
 
 export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
   lead: ["list_tasks", "create_task", "edit_task", "assign_task", "send_message", "ask_human"],
-  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human"],
-  qa: ["list_tasks", "get_my_task", "report_tests", "send_message", "ask_human"],
+  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human", "request_website"],
+  qa: ["list_tasks", "get_my_task", "report_tests", "send_message", "ask_human", "request_website"],
   // The auditors and the reviewer read and judge; they share one hand-back tool.
   security: AUDITOR_TOOLS,
   accessibility: AUDITOR_TOOLS,
@@ -70,11 +71,24 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
     "ask_human",
     {
       description:
-        "Ask the human a question you can't answer yourself: a decision, an API key, an approval. It shows up as an action item. End your turn after asking.",
+        "Ask the human a question you can't answer yourself: a decision, an API key, an approval. When it's a choice, pass 2-4 options (your recommendation first, marked recommended) and the human picks one with a click; they can still type their own answer. End your turn after asking.",
       inputSchema: askHumanInput,
     },
     (input) => respond(() => tools.askHuman(id, input)),
   );
+
+  if (has("request_website")) {
+    // Only roles with a shell: theirs is the sandbox a website can be blocked by.
+    server.registerTool(
+      "request_website",
+      {
+        description:
+          "Your commands run in a sandbox that blocks websites not on its list. When a command fails because a site is blocked (a <sandbox_violations> note, or a 403 from the proxy), ask for that one site here with why the work needs it. Don't try to get around the sandbox. End your turn after asking, or carry on with work that doesn't need the site.",
+        inputSchema: requestWebsiteInput,
+      },
+      (input) => respond(() => tools.requestWebsite(id, input)),
+    );
+  }
 
   if (has("create_task")) {
     server.registerTool(
@@ -150,7 +164,7 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
       "submit_review",
       {
         description:
-          "Hand back the task you reviewed: approve, or request_changes with what must change. Every finding has a severity (critical, required, optional, nit), one of the five areas, and a file. Cubicle checks the verdict matches the findings.",
+          "Hand back the task you reviewed: approve, or request_changes with what must change. Every finding has a severity (critical, required, optional, nit), one of the five areas, and a file. Cubicle checks the verdict matches the findings. Mark a problem that was already there, or is outside the task, with outsideTask: true: the human decides about it, not the builder.",
         inputSchema: submitReviewInput,
       },
       (input) => respond(() => tools.submitReview(id, input)),

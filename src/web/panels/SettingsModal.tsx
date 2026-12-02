@@ -124,6 +124,17 @@ export function SettingsModal({
                   <small>Each worker can have their own on the Team tab.</small>
                 </label>
                 <label className="field">
+                  <span>Model for the lead</span>
+                  <select value={form.leadModel ?? ""} onChange={(e) => update({ leadModel: e.target.value || undefined })}>
+                    {MODELS.map((m) => (
+                      <option key={m} value={m}>
+                        {m || "Team model"}
+                      </option>
+                    ))}
+                  </select>
+                  <small>Planning small requests rarely needs the biggest model. A cheaper one here cuts the cost of every request.</small>
+                </label>
+                <label className="field">
                   <span>Budget per turn (US$)</span>
                   <input
                     type="number"
@@ -163,6 +174,12 @@ export function SettingsModal({
                     }
                   />
                   <small>One Claude Code permission rule per line, like your project's test command.</small>
+                </label>
+                <SandboxFields sandbox={form.sandbox} onChange={(sandbox) => update({ sandbox })} />
+                <label className="field field-check">
+                  <input type="checkbox" checked={form.approvePlans} onChange={(e) => update({ approvePlans: e.target.checked })} />
+                  <span>Ask me before starting a plan</span>
+                  <small>The lead shows you its plan first, and no one starts until you click Start. Turn off to let the team go straight to work.</small>
                 </label>
                 <label className="field field-check">
                   <input
@@ -599,5 +616,46 @@ function CheckerEditor({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The sandbox: on or off, and the websites agents' commands may reach. The
+ * list is edited as text and cleaned as you type, keeping the line you're on.
+ */
+function SandboxFields({ sandbox, onChange }: { sandbox: Settings["sandbox"]; onChange: (sandbox: Settings["sandbox"]) => void }) {
+  const [text, setText] = useState(sandbox.allowedDomains.join("\n"));
+  return (
+    <>
+      <label className="field field-check">
+        <input type="checkbox" checked={sandbox.enabled} onChange={(e) => onChange({ ...sandbox, enabled: e.target.checked })} />
+        <span>Run agents' commands in a sandbox</span>
+        <small>
+          Commands (and the scripts they start) can write only in the agent's own folder, can't read your SSH or cloud keys, and reach only
+          the websites below. When one needs another site, the agent asks you here.
+        </small>
+      </label>
+      {sandbox.enabled && (
+        <label className="field">
+          <span>Websites agents' commands can reach</span>
+          <textarea
+            rows={4}
+            value={text}
+            placeholder={"registry.npmjs.org\n*.example.com"}
+            onChange={(e) => {
+              setText(e.target.value);
+              onChange({
+                ...sandbox,
+                allowedDomains: e.target.value
+                  .split("\n")
+                  .map((l) => l.trim().toLowerCase())
+                  .filter(Boolean),
+              });
+            }}
+          />
+          <small>One per line. *.example.com covers all of example.com's subdomains. Package registries are here to start, so installs work.</small>
+        </label>
+      )}
+    </>
   );
 }

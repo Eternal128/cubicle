@@ -17,12 +17,20 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
 
   await page.locator(".suggestion").first().click();
   await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  // Nobody starts until you do: one click on the plan's card, or its number key.
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+  await needsYou.getByRole("button", { name: /^Start/ }).focus();
+  await page.keyboard.press("1");
+  await expect(page.getByRole("dialog")).toHaveCount(0); // the key picked Start; it didn't also open agent 1
   await expect(page.locator(".pixel-person.pose-walking, .pixel-person.status-working").first()).toBeVisible({ timeout: 15_000 });
 
-  const needsYou = page.getByRole("region", { name: /Needs you/ });
   await expect(needsYou).toContainText("business days", { timeout: 30_000 });
-  await needsYou.getByPlaceholder("Your answer…").fill("Business days only");
-  await needsYou.getByRole("button", { name: "Answer" }).click();
+  // The question comes with choices, like Claude Code's: one click answers it.
+  const choices = needsYou.getByRole("list", { name: /business days/ });
+  await expect(choices.getByRole("button")).toHaveCount(2);
+  await expect(choices.getByRole("button").first()).toContainText("Recommended");
+  await choices.getByRole("button", { name: /^Business days only/ }).click();
   await expect(needsYou).toBeHidden();
 
   expect(apiCalls).toEqual([]);
@@ -86,6 +94,31 @@ test("the team can be changed in Settings, and the office follows", async ({ pag
   await expect(page.locator("svg.office .plate-dim text").filter({ hasText: "Review room" })).toBeVisible();
   await expect(page.locator("svg.office .plate-dim text").filter({ hasText: "Not hired yet" })).toHaveCount(1);
   await expect(page.locator("svg.office .plate:not(.plate-dim) text").filter({ hasText: "Security office" })).toBeVisible();
+});
+
+test("agents' commands are sandboxed, and Settings lists the websites they can reach", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "Running" }).click();
+  await expect(settings.getByLabel("Run agents' commands in a sandbox")).toBeChecked();
+  const sites = settings.getByLabel("Websites agents' commands can reach");
+  await expect(sites).toHaveValue(/registry\.npmjs\.org/);
+
+  // Only plain domains: a URL is refused with how to write it.
+  await sites.fill("registry.npmjs.org\nhttps://api.stripe.com");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/A website is a domain like api\.example\.com/)).toBeVisible();
+  await sites.fill("registry.npmjs.org\n*.stripe.com");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Saved \(for this visit\)/)).toBeVisible();
+
+  // Turned off, the list goes away; the setup checklist says the sandbox is on while it is.
+  await settings.getByRole("tab", { name: "Setup" }).click();
+  await expect(settings.getByText(/commands write only in each agent's folder/)).toBeVisible();
+  await settings.getByRole("tab", { name: "Running" }).click();
+  await settings.getByLabel("Run agents' commands in a sandbox").uncheck();
+  await expect(sites).toHaveCount(0);
 });
 
 test("Settings shows the detected stack, allows its commands, and takes environment variables", async ({ page }) => {
@@ -157,8 +190,8 @@ test("people on the sofa share one row of names, and no two name tags overlap", 
 
   await page.locator(".suggestion").first().click();
   const needsYou = page.getByRole("region", { name: /Needs you/ });
-  await needsYou.getByPlaceholder("Your answer…").fill("Business days only", { timeout: 30_000 });
-  await needsYou.getByRole("button", { name: "Answer" }).click();
+  await needsYou.getByRole("button", { name: /^Start/ }).click({ timeout: 30_000 }); // the plan waits for a go-ahead
+  await needsYou.getByRole("list", { name: /business days/ }).getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
   // Everyone done: the three workers end up on the sofa.
   const lounge = page.locator(".tag-lounge");
   await expect(lounge).toContainText(/Ada.*Grace.*Linus|Ada.*Linus.*Grace|Grace.*Ada.*Linus|Grace.*Linus.*Ada|Linus.*Ada.*Grace|Linus.*Grace.*Ada/, { timeout: 45_000 });
@@ -176,3 +209,51 @@ test("people on the sofa share one row of names, and no two name tags overlap", 
   await lounge.getByText("Grace").click();
   await expect(page.getByRole("dialog", { name: /Grace/ })).toBeVisible();
 });
+
+test("a number key picks a choice without also opening an agent", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  const first = needsYou.locator(".choice").first();
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  const question = (await needsYou.locator(".question").first().textContent()) ?? "";
+  await first.focus();
+  await page.keyboard.press("1");
+  await expect(needsYou.locator(".question").filter({ hasText: question })).toHaveCount(0); // answered
+  await expect(page.getByRole("dialog")).toHaveCount(0); // and agent 1's panel stayed closed
+});
+
+// Everything floating on the left (the demo note, Needs you, the caption and
+// the dock) shares one column. When the dock wrapped to two rows, a caption at
+// a fixed height used to land on top of it, and a tall Needs you card on top
+// of both.
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 768],
+  [905, 834],
+  [800, 760],
+  [375, 812],
+] as const) {
+  test(`at ${width}px the caption, the dock, Needs you and the zoom buttons never cover each other`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/?speed=fast");
+    if (width < 761) await page.getByRole("button", { name: /Team chat/ }).click(); // phones start with the office
+    await page.locator(".suggestion").first().click();
+    if (width < 761) await page.getByRole("button", { name: /Hide the chat/ }).click(); // the chat covers the bottom on a phone
+    await expect(page.getByRole("region", { name: /Needs you/ })).toContainText("Here's my plan", { timeout: 30_000 });
+    await expect(page.locator(".caption")).toBeVisible({ timeout: 30_000 });
+    const overlaps = await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll(".overlay-top, .zoom-controls, .caption, .overlay-dock > *")]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => ({ name: el.className, box: el.getBoundingClientRect() }));
+      const hits: string[] = [];
+      boxes.forEach((a, i) =>
+        boxes.slice(i + 1).forEach((b) => {
+          if (a.box.left < b.box.right && b.box.left < a.box.right && a.box.top < b.box.bottom && b.box.top < a.box.bottom) hits.push(`${a.name} × ${b.name}`);
+        }),
+      );
+      return hits;
+    });
+    expect(overlaps).toEqual([]);
+  });
+}

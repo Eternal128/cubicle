@@ -1,9 +1,11 @@
 import type {
   ActionItem,
   Agent,
+  Choice,
   LogEntry,
   Message,
   Party,
+  Role,
   ServerEvent,
   Task,
   TaskSpec,
@@ -217,8 +219,24 @@ export class Store {
     return task;
   }
 
+  /** A turn's cost, counted toward the task its agent held, and split by the agent's role. */
+  addTaskCost(id: string, role: Role, costUsd: number) {
+    const task = this.task(id);
+    if (!task) return;
+    const round = (usd: number) => Math.round(usd * 10_000) / 10_000;
+    task.costUsd = round((task.costUsd ?? 0) + costUsd);
+    task.turns = (task.turns ?? 0) + 1;
+    task.costByRole = { ...task.costByRole, [role]: round((task.costByRole?.[role] ?? 0) + costUsd) };
+    this.emit({ type: "task", task: { ...task } });
+  }
+
   tasksWithStatus(...statuses: TaskStatus[]): Task[] {
     return this.state.tasks.filter((t) => statuses.includes(t.status));
+  }
+
+  /** Tasks the lead can hand out now: spec checked, nothing to wait for, and in a plan the human started. */
+  assignable(): Task[] {
+    return this.state.tasks.filter((t) => t.status === "spec_ready" && !t.awaitingApproval);
   }
 
   /** Replaces the workers (Settings changed the team). The lead stays. */
@@ -271,8 +289,19 @@ export class Store {
 
   // ---- action items ----
 
-  addActionItem(agentId: string, question: string): ActionItem {
-    const item: ActionItem = { id: newId("ask"), agentId, question, answer: null, at: Date.now() };
+  /** `about` marks what answering does beyond telling the agent: start a plan, or allow a website. */
+  addActionItem(agentId: string, question: string, options?: Choice[], about: Pick<ActionItem, "plan" | "website" | "escalation"> = {}): ActionItem {
+    const item: ActionItem = {
+      id: newId("ask"),
+      agentId,
+      question,
+      ...(options ? { options: options.map((o) => ({ ...o })) } : {}),
+      ...(about.plan ? { plan: { taskIds: [...about.plan.taskIds] } } : {}),
+      ...(about.website ? { website: { ...about.website } } : {}),
+      ...(about.escalation ? { escalation: { ...about.escalation } } : {}),
+      answer: null,
+      at: Date.now(),
+    };
     this.state.actionItems.push(item);
     this.emit({ type: "action", item: { ...item } });
     return item;

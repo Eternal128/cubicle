@@ -26,7 +26,7 @@ describe("StreamParser", () => {
       { type: "tool", name: "Bash", summary: "Running Push the branch" },
       { type: "tool_error", name: "Bash", message: "Permission denied: git push" },
       { type: "tool", name: "mcp__cubicle__open_pull_request", summary: "Opening a pull request" },
-      { type: "done", costUsd: 0.0421, summary: "Opened PR #4." },
+      { type: "done", costUsd: 0.0421, sessionTotal: true, summary: "Opened PR #4." },
     ]);
   });
 
@@ -34,7 +34,7 @@ describe("StreamParser", () => {
     const parser = new StreamParser();
     expect(parser.feed(JSON.stringify({ type: "result", subtype: "error_max_budget_usd", is_error: true, total_cost_usd: 1 }))).toEqual([
       { type: "error", message: "Hit this turn's spending cap" },
-      { type: "done", costUsd: 1, summary: null },
+      { type: "done", costUsd: 1, sessionTotal: true, summary: null },
     ]);
   });
 
