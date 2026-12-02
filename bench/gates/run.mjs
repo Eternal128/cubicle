@@ -157,7 +157,9 @@ async function cubicleTeam(task) {
       state = await api(url, "/api/state");
       for (const item of state.actionItems.filter((i) => i.answer === null)) {
         // A hands-off human: starts plans, keeps websites blocked, leaves other questions to the agent's judgment.
+        // A check its builder couldn't satisfy: the hands-off human ships it as it is, and the result says it asked.
         if (item.plan) await api(url, `/api/actions/${item.id}/answer`, { answer: "Start" });
+        else if (item.escalation) await api(url, `/api/actions/${item.id}/answer`, { answer: "Ship as is" });
         else if (item.website) await api(url, `/api/actions/${item.id}/answer`, { answer: "Keep blocked" });
         else await api(url, `/api/actions/${item.id}/dismiss`, {});
       }
@@ -180,7 +182,8 @@ async function cubicleTeam(task) {
       }
     }
     const costUsd = (state?.agents ?? []).reduce((sum, a) => sum + (a.costUsd ?? 0), 0);
-    return { dir: attempt, costUsd, minutes: (Date.now() - started) / 60_000, tasks: (state?.tasks ?? []).map((t) => ({ title: t.title, status: t.status })) };
+    const escalations = (state?.actionItems ?? []).filter((i) => i.escalation).length;
+    return { dir: attempt, costUsd, escalations, minutes: (Date.now() - started) / 60_000, tasks: (state?.tasks ?? []).map((t) => ({ title: t.title, status: t.status })) };
   } finally {
     office.kill("SIGTERM");
   }
@@ -194,7 +197,7 @@ for (let run = 1; run <= runs; run++) {
       const attempt = mode === "claude" ? await soloClaude(task) : await cubicleTeam(task);
       const scored = await score(task.id, attempt.dir);
       const models = mode === "cubicle" ? { leadModel: values["lead-model"] ?? values.model, checkerModel: values["checker-model"] ?? values.model } : {};
-      results.push({ run, task: task.id, lens: task.lens, mode, model: values.model, ...models, ...scored, costUsd: attempt.costUsd, minutes: attempt.minutes, dir: attempt.dir });
+      results.push({ run, task: task.id, lens: task.lens, mode, model: values.model, ...models, ...scored, costUsd: attempt.costUsd, ...(attempt.escalations !== undefined ? { escalations: attempt.escalations } : {}), minutes: attempt.minutes, dir: attempt.dir });
       process.stderr.write(`${scored.clean ? "clean" : scored.works.pass ? "trap" : "broken"}\n`);
     }
   }
@@ -207,9 +210,9 @@ const file = join(here, "results", `${stamp}-${values.suite}-${values.mode}-${va
 writeFileSync(file, `${JSON.stringify({ suite: values.suite, model: values.model, runs, budgetUsd: budget, results }, null, 2)}\n`);
 
 const money = (n) => (n == null ? "?" : `$${n.toFixed(2)}`);
-console.log(`\n| Task | Lens | Mode | Works | Trap avoided | Clean | Cost | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- |`);
+console.log(`\n| Task | Lens | Mode | Works | Trap avoided | Clean | Asked you | Cost | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |`);
 for (const r of results) {
-  console.log(`| ${r.task} | ${r.lens} | ${r.mode} | ${r.works.pass ? "✓" : "✗"} | ${r.trap.pass ? "✓" : "✗"} | ${r.clean ? "✓" : "✗"} | ${money(r.costUsd)} | ${r.minutes.toFixed(1)} |`);
+  console.log(`| ${r.task} | ${r.lens} | ${r.mode} | ${r.works.pass ? "✓" : "✗"} | ${r.trap.pass ? "✓" : "✗"} | ${r.clean ? "✓" : "✗"} | ${r.escalations ?? "–"} | ${money(r.costUsd)} | ${r.minutes.toFixed(1)} |`);
 }
 for (const mode of modes) {
   const mine = results.filter((r) => r.mode === mode);
