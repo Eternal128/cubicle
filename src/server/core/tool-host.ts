@@ -9,7 +9,8 @@ import { branchForTask, isValidBranch } from "../../shared/names.js";
 import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
 import type { SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
-import { findAiAttribution } from "../workspace/trailers.js";
+import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
+import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
 import { assignmentNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice } from "./prompts.js";
 import {
@@ -126,6 +127,11 @@ function planChangesNotice(answer: string): string {
 }
 
 export class ToolHost {
+  /** The evidence last posted on each task's PR, so it's only posted again when it changes. */
+  private evidencePosted = new Map<string, string>();
+  /** Evidence posts in flight, one at a time per task, so two can't both add a comment. */
+  private evidencePosting = new Map<string, Promise<void>>();
+
   constructor(
     private readonly store: Store,
     private readonly workspace: Workspace,
@@ -369,6 +375,7 @@ export class ToolHost {
     if (next) return this.dispatchAudit(task, next.gate);
     const passed = checks.filter((c) => c.status === "passed").map((c) => GATE_LABEL[c.gate]);
     this.moveTask(task, "review", { note: passed.length > 0 ? `Passed ${listed(passed)}: ready for you` : "Pull request open" });
+    await this.publishEvidence(task.id);
     this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`, undefined, { wake: this.leadHasWork() || this.allReady() });
   }
 
@@ -920,6 +927,7 @@ export class ToolHost {
     });
     this.store.updateAgent(agent.id, { taskId: null });
     if (next === "checks") await this.advanceChecks(task.id);
+    else if (spec) await this.publishEvidence(task.id); // every check was skipped: the PR still says so
     const lead = this.store.lead();
     const verb = previousPr && pr && previousPr === pr.url ? "Updated" : "Opened"; // a push after feedback or QA
     this.store.addMessage(agent.id, lead.id, `${verb} ${where} for "${task.title}".`);
@@ -1103,6 +1111,7 @@ export class ToolHost {
    * process is done with it.
    */
   async afterTurn(agentId: string): Promise<void> {
+    await this.refreshEvidence();
     const agent = this.store.agent(agentId);
     if (agent?.role === "lead") return this.offerPlan(agent);
     if (agent?.role !== "worker" || agent.taskId) return;
@@ -1287,6 +1296,60 @@ export class ToolHost {
         this.store.log(worker.id, "error", (error as Error).message);
         this.store.addMessage("Cubicle", "human", `Couldn't clear ${worker.name}'s desk: ${(error as Error).message} The work is still in .cubicle/desks/${worker.name.toLowerCase()}.`);
       }
+    }
+  }
+
+  // ---- the checks' evidence on the PR ----
+
+  /** What Cubicle checked on a task, as the PR comment reads (without its hidden markers). */
+  private evidenceFor(task: Task): string {
+    const checkers = Object.fromEntries(
+      GATE_ORDER.flatMap((gate) => {
+        const name = this.checkerFor(gate)?.name;
+        return name ? [[gate, name]] : [];
+      }),
+    );
+    const builder = task.assigneeId ? (this.store.agent(task.assigneeId)?.name ?? null) : null;
+    // Agents' summaries are quoted in it: no AI attribution line gets onto the PR that way.
+    return stripAiAttribution(checkEvidence({ task, builder, checkers, settled: settledChecks(this.store.snapshot().actionItems, task.id) }));
+  }
+
+  /**
+   * A task passed its checks: the evidence goes on the task, and on its PR as
+   * one comment, edited in place each time after. Only on a real GitHub PR:
+   * with no remote (or a PR to open by hand) the task card has it.
+   */
+  private async publishEvidence(taskId: string): Promise<void> {
+    const task = this.store.task(taskId);
+    if (!task) return;
+    const text = this.evidenceFor(task);
+    if (task.evidence !== text) this.store.updateTask(task.id, { evidence: text });
+    const url = task.prUrl;
+    if (!url || !/\/pull\/\d+/.test(url) || this.evidencePosted.get(task.id) === text) return;
+    if (this.workspace.githubPausedUntil() > Date.now()) return; // rate-limited: the next refresh posts it
+    const before = this.evidencePosting.get(task.id) ?? Promise.resolve();
+    const post = before.then(async () => {
+      if (this.evidencePosted.get(task.id) === text) return;
+      try {
+        await this.workspace.upsertPullRequestComment(url, EVIDENCE_MARKER, evidenceComment(text));
+        this.evidencePosted.set(task.id, text);
+      } catch (error) {
+        this.store.log(this.store.lead().id, "error", `Couldn't post what Cubicle checked on ${url}: ${(error as Error).message}`);
+      }
+    });
+    this.evidencePosting.set(task.id, post);
+    await post;
+    if (this.evidencePosting.get(task.id) === post) this.evidencePosting.delete(task.id);
+  }
+
+  /**
+   * After each turn: the evidence of tasks waiting for you is brought up to
+   * date. The turn that passed the last check ends after the task moved on,
+   * so its cost only shows up now.
+   */
+  private async refreshEvidence(): Promise<void> {
+    for (const task of this.store.tasksWithStatus("review")) {
+      if (task.evidence !== undefined) await this.publishEvidence(task.id);
     }
   }
 

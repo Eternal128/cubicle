@@ -70,6 +70,7 @@ flowchart LR
 2. **The lead plans.** It splits your request into small tasks, each with a spec: goal, acceptance criteria, edge cases and a risk level.
 3. **Builders build.** Each builder works in their own copy of the repo on a `feat/` branch, commits, and opens a pull request with evidence for every acceptance criterion.
 4. **The work gets checked.** QA writes tests, auditors read the risky changes, and the reviewer approves it or sends it back. Review comments you leave on GitHub go back to the builder who wrote the code.
+   When a task passes its checks, its PR gets one comment from Cubicle, kept up to date: the plan and its risk, what each check ran and found (skipped checks too), and what the task cost.
 5. **You merge.** When a PR is ready, it waits at your desk. Cubicle notices the merge, closes the task and clears the desk.
 
 The agents are [Claude Code](https://claude.com/claude-code), run headless. They change things only through Cubicle's [MCP](https://modelcontextprotocol.io) tools, each role with its own set. The office in your browser is drawn live from those events.
