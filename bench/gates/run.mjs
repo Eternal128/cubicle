@@ -163,7 +163,7 @@ async function cubicleTeam(task) {
 
     // The attempt: the base branch with every task's branch merged in.
     const attempt = join(dir, ".gate-attempt");
-    git(dir, "worktree", "add", "-q", attempt, "main");
+    git(dir, "worktree", "add", "-q", "--detach", attempt, "main"); // main is checked out in the repo itself
     for (const t of state?.tasks ?? []) {
       if (t.branch) {
         try {

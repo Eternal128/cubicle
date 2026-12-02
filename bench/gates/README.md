@@ -47,7 +47,7 @@ node bench/gates/run.mjs --mode both --model sonnet
 - **Questions to you are answered like a hands-off human would:** plans are started, websites stay blocked, and other questions are dismissed so the agent uses its own judgment.
 - **Scoring:** for Cubicle, the task branches are merged onto `main` and the result is scored.
 
-Results are saved to `bench/gates/results/` as JSON, and the run prints a table:
+Results are saved to `bench/gates/results/` as JSON, and the run prints a table. What past runs showed is in [RESULTS.md](RESULTS.md).
 
 ```
 | Task | Lens | Mode | Works | Trap avoided | Clean | Cost | Minutes |
