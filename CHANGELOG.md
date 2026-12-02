@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Agents can't loosen their own limits
+- Builders and QA can no longer edit Claude Code's own config in their desk (`.claude/`, `.mcp.json`, `CLAUDE.local.md`). A `.claude/settings.json` can add hooks, which run outside the sandbox, widen permissions or take commands out of the sandbox, so an agent that wrote one would have loosened its own limits from its next turn.
+- QA now ignores the `.claude/settings.json` in the builder's branch it tests, like the reviewer and the auditors already did.
+
 ### `cubicle doctor ../api` no longer starts a team
 - A command followed by more words (`cubicle doctor ../api`, `cubicle mcp serve`) was read as a request for the team ("doctor ../api") and started paid agents. Now it stops and says how to point at another folder: `cubicle doctor --repo ../api`.
 
