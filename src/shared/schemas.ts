@@ -30,6 +30,14 @@ export const markDoneBody = z.strictObject({
   taskId: z.string(),
 });
 
+// ---- Which office this is (server → `cubicle mcp`) ----
+
+/** A new random id every run. The bridge checks it against .cubicle/server.json so it never drives another run's office. */
+export const officeInstance = z.string().regex(/^[\w-]{8,64}$/, "Isn't a Cubicle office id");
+
+export const officeIdentity = z.object({ instance: officeInstance });
+export type OfficeIdentity = z.infer<typeof officeIdentity>;
+
 // ---- MCP tool inputs (agent → server) ----
 // Plain shapes (not z.object) because the MCP SDK takes a raw shape.
 
