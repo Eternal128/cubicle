@@ -21,6 +21,7 @@ import {
   GATE_LABEL,
   isTestPath,
   checkRoute,
+  findingLine,
   missingRules,
   ownedAfter,
   prSection,
@@ -30,6 +31,7 @@ import {
   specText,
 } from "./spec.js";
 import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "./pr-health.js";
+import { type EscalationReason, escalationOptions, escalationQuestion, escalationReason, outsideFindings, readEscalationAnswer, toFix } from "./escalation.js";
 import { CUBICLE_MARKER, feedbackNotice, newFeedback } from "./review.js";
 import type { Store } from "./store.js";
 import { isActive, label, transition } from "./tasks.js";
@@ -568,15 +570,58 @@ export class ToolHost {
     this.store.updateTask(task.id, { reviews: { ...now.reviews, [gate]: review }, checks, note: `${GATE_LABEL[gate]}: ${summary}` });
     await this.releaseChecker(task);
 
+    const escalated = escalationReason(review);
     if (review.approved) await this.advanceChecks(task.id);
+    else if (escalated) this.escalate(this.store.task(task.id)!, gate, escalated);
     else await this.returnForChanges(this.store.task(task.id)!, gate);
     await this.dispatchWaitingChecks();
-    return review.approved ? `Recorded. ${summary}. The task moves on.` : `Recorded. ${summary}. It goes back to the builder with your findings.`;
+    if (review.approved) return `Recorded. ${summary}. The task moves on.`;
+    if (escalated === "outside") return `Recorded. ${summary}. Everything blocking is outside this task, so the human decides what happens to it, not the builder. You're free.`;
+    if (escalated === "repeated") return `Recorded. ${summary}. That's ${review.changesAsked} rounds of changes, so the human decides what happens next instead of another round. You're free.`;
+    return `Recorded. ${summary}. It goes back to the builder with your findings.`;
+  }
+
+  /**
+   * A check and its builder can't settle it (too many rounds, or only
+   * problems outside the task): the human gets a card with one-click answers,
+   * and the task waits in its checks until they pick one.
+   */
+  private escalate(task: Task, gate: AuditGate, reason: EscalationReason): void {
+    const review = task.reviews?.[gate];
+    if (!review || this.openEscalation(task.id)) return;
+    const lead = this.store.lead();
+    const checkerAgent = this.checkerFor(gate);
+    const checkerName = checkerAgent?.name ?? checkerForGate(gate).title;
+    const builder = (task.assigneeId ? this.store.agent(task.assigneeId)?.name : undefined) ?? "the builder";
+    const note = reason === "outside" ? `Waiting for you: ${checkerName} found problems outside this task` : `Waiting for you: ${checkerName} and ${builder} disagree`;
+    const checks = (task.checks ?? []).map((c) => (c.gate === gate ? { ...c, note } : c));
+    this.store.updateTask(task.id, { checks, note });
+    this.store.addActionItem(
+      checkerAgent?.id ?? lead.id,
+      escalationQuestion({ reason, checker: checkerName, gate, builder, title: task.title, review }),
+      escalationOptions(reason, builder, lead.name),
+      { escalation: { taskId: task.id, gate } },
+    );
+    this.notify(lead.id, "Cubicle", `${checkerName} (${GATE_LABEL[gate]}) and ${builder} couldn't settle "${task.title}", so the human is deciding. Nothing to do about it for now.`, undefined, { wake: false });
+  }
+
+  /** The task left its checks (merged, closed, marked done): its open question closes, as there's nothing left to decide. */
+  private closeEscalation(taskId: string): void {
+    const card = this.openEscalation(taskId);
+    if (!card) return;
+    this.store.dismissActionItem(card.id);
+    this.settleWaiting(card.agentId);
+  }
+
+  /** The open question about a task's checks, if the human hasn't answered it yet. */
+  private openEscalation(taskId: string) {
+    return this.store.snapshot().actionItems.find((i) => i.answer === null && !i.dismissed && i.escalation?.taskId === taskId);
   }
 
   /** The reviewer or an auditor asked for changes: the task goes back to its builder, with the findings. */
   private async returnForChanges(task: Task, gate: AuditGate): Promise<void> {
     if (!task.reviews?.[gate]) return;
+    if (this.openEscalation(task.id)) return; // the human is deciding
     const name = this.checkerFor(gate)?.name ?? checkerForGate(gate).title;
     await this.sendBack(task, {
       waiting: `${GATE_LABEL[gate]} changes`,
@@ -1175,10 +1220,11 @@ export class ToolHost {
     this.notify(agent.id, "human", text, message.id);
   }
 
-  answer(itemId: string, answer: string): void {
+  async answer(itemId: string, answer: string): Promise<void> {
     const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
     if (open?.plan && open.answer === null) return this.answerPlan(itemId, open.plan.taskIds, answer);
     if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, answer);
+    if (open?.escalation && open.answer === null && !open.dismissed) return this.answerEscalation(itemId, open.escalation, answer);
     const item = this.store.answerActionItem(itemId, answer);
     this.notify(item.agentId, "human", `You asked: "${item.question}"\nAnswer: ${answer}`);
   }
@@ -1191,6 +1237,57 @@ export class ToolHost {
       return;
     }
     this.notify(item.agentId, "human", planChangesNotice(answer));
+  }
+
+  /**
+   * The human settles a check the team couldn't: it passes (and maybe
+   * becomes a follow-up task for the lead), or goes back to the builder with
+   * what they said. If the task moved on meanwhile, the answer is only kept.
+   */
+  private async answerEscalation(itemId: string, about: { taskId: string; gate: AuditGate }, answer: string): Promise<void> {
+    const item = this.store.answerActionItem(itemId, answer);
+    this.settleWaiting(item.agentId);
+    const task = this.store.task(about.taskId);
+    const check = task?.checks?.find((c) => c.gate === about.gate);
+    const review = task?.reviews?.[about.gate];
+    if (!task || task.status !== "checks" || check?.status !== "failed" || !review || review.approved) return;
+    const lead = this.store.lead();
+    const checkerName = this.checkerFor(about.gate)?.name ?? checkerForGate(about.gate).title;
+    const how = readEscalationAnswer(answer);
+
+    if (how === "send_back") {
+      const said = answer.trim().toLowerCase().replace(/[.!]+$/, "") === "send it back" ? undefined : answer.trim();
+      this.store.updateTask(task.id, { reviews: { ...task.reviews, [about.gate]: { ...review, human: said ? { note: said } : {} } } });
+      await this.returnForChanges(this.store.task(task.id)!, about.gate);
+      return;
+    }
+    const left = [...toFix(review.findings), ...outsideFindings(review.findings)];
+    const note = how === "follow_up" ? "You passed it; the rest is a follow-up task" : "You passed it as it is";
+    const checks = (task.checks ?? []).map((c) => (c.gate === about.gate ? { ...c, status: "passed" as const, note } : c));
+    this.store.updateTask(task.id, { checks, note: `${GATE_LABEL[about.gate]}: ${note}` });
+    if (how === "follow_up") {
+      this.notify(
+        lead.id,
+        "human",
+        [
+          `The human passed ${task.id} "${task.title}" and wants a follow-up task for what ${checkerName} (${GATE_LABEL[about.gate]}) found:`,
+          ...left.map((f) => `- ${findingLine(f)}`),
+          "Write it with create_task (one task, with its spec), then assign it when a worker is free.",
+        ].join("\n"),
+      );
+    } else {
+      this.notify(lead.id, "Cubicle", `The human passed ${checkerName}'s check on "${task.title}" as it is.`, undefined, { wake: false });
+    }
+    await this.advanceChecks(task.id);
+    await this.dispatchWaitingChecks();
+  }
+
+  /** An agent whose question was answered without a turn of its own stops showing as waiting. */
+  private settleWaiting(agentId: string): void {
+    const agent = this.store.agent(agentId);
+    if (!agent || agent.status !== "waiting") return;
+    if (this.store.snapshot().actionItems.some((i) => i.agentId === agentId && i.answer === null && !i.dismissed)) return;
+    this.store.updateAgent(agentId, { status: this.store.running ? "idle" : "off", activity: null });
   }
 
   /** Lets the plan's tasks go to workers. Returns the ones a free worker can take now, for the lead's notice. */
@@ -1253,6 +1350,7 @@ export class ToolHost {
   dismiss(itemId: string): void {
     const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
     if (open?.plan) throw new ToolError("A plan can't be dismissed: pick Start, or say what to change.");
+    if (open?.escalation && open.answer === null) throw new ToolError("The task waits on this one: pick an answer, or say what to do.");
     if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, WEBSITE_KEEP); // dismissing keeps it blocked
     const item = this.store.dismissActionItem(itemId);
     this.notify(
@@ -1273,6 +1371,7 @@ export class ToolHost {
 
   /** A task leaves its checks early (merged, closed, marked done): QA is freed, and unfinished checks are skipped. */
   private async abandonChecks(task: Task, note: string): Promise<void> {
+    this.closeEscalation(task.id);
     await this.releaseChecker(task);
     if (!task.checks?.some((c) => c.status === "pending" || c.status === "running")) return;
     const checks = task.checks.map((c) => (c.status === "pending" || c.status === "running" ? { ...c, status: "skipped" as const, note } : c));
@@ -1361,6 +1460,7 @@ export class ToolHost {
       if (!task.prUrl) continue;
       const state = await this.workspace.pullRequestState(task.prUrl).catch(() => null);
       if (state === "merged") {
+        this.closeEscalation(task.id); // merged while you were deciding: nothing left to decide
         await this.releaseChecker(task); // merged while QA was testing it
         const checks = task.checks?.map((c) =>
           c.status === "pending" || c.status === "running" ? { ...c, status: "skipped" as const, note: "You merged it before this check finished" } : c,

@@ -146,6 +146,10 @@ export const submitReviewInput = {
         line: z.number().int().min(1).optional(),
         issue: text(500).describe("What's wrong, specifically"),
         fix: z.string().trim().max(500).optional().describe("What to do instead. Required for critical and required findings"),
+        outsideTask: z
+          .boolean()
+          .optional()
+          .describe("true if the problem was already there before this change, or is outside what the task asked for. It won't go back to the builder; the human decides"),
       }),
     )
     .max(25)

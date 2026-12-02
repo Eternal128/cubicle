@@ -69,7 +69,7 @@ flowchart LR
 1. **You ask.** Tell the lead what you want in the chat.
 2. **The lead plans.** It splits your request into small tasks, each with a spec: goal, acceptance criteria, edge cases and a risk level.
 3. **Builders build.** Each builder works in their own copy of the repo on a `feat/` branch, commits, and opens a pull request with evidence for every acceptance criterion.
-4. **The work gets checked.** QA writes tests, auditors read the risky changes, and the reviewer approves it or sends it back. Review comments you leave on GitHub go back to the builder who wrote the code.
+4. **The work gets checked.** QA writes tests, auditors read the risky changes, and the reviewer approves it or sends it back. If a check and the builder can't settle it in two rounds, or a check finds a problem outside the task, you decide with one click. Review comments you leave on GitHub go back to the builder who wrote the code.
 5. **You merge.** When a PR is ready, it waits at your desk. Cubicle notices the merge, closes the task and clears the desk.
 
 The agents are [Claude Code](https://claude.com/claude-code), run headless. They change things only through Cubicle's [MCP](https://modelcontextprotocol.io) tools, each role with its own set. The office in your browser is drawn live from those events.
@@ -150,7 +150,7 @@ Everything else is in **Settings** in the app, and is saved to `.cubicle/config.
 cubicle --branch feature/PROJ-123-add-retry "PROJ-123: Retry failed uploads three times, and show the retry state"
 ```
 
-The lead splits the ticket into parts, and the builders build them at the same time, each in their own copy. Cubicle folds each finished part into your branch, then checks the whole branch (QA, auditors, review) and opens **one** pull request for it. If two parts change the same lines, the builder of the second part resolves the conflict. Cubicle makes the branch from your base branch, or uses it if it's already on GitHub. Switch your own copy off it first: Cubicle never works in your copy. See [ADR 021](docs/decisions/021-tickets.md).
+The lead splits the ticket into parts, and the builders build them at the same time, each in their own copy. Cubicle folds each finished part into your branch, then checks the whole branch (QA, auditors, review) and opens **one** pull request for it. If two parts change the same lines, the builder of the second part resolves the conflict. Cubicle makes the branch from your base branch, or uses it if it's already on GitHub. Switch your own copy off it first: Cubicle never works in your copy. See [ADR 022](docs/decisions/022-tickets.md).
 
 **Or hand work to the team from your own Claude Code.** Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
 
