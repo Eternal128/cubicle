@@ -205,7 +205,7 @@ describe("the reviewer", () => {
 });
 
 describe("hiring and letting go of the reviewer", () => {
-  const deps = () => ({ store: app.store, orchestrator: app.orchestrator, runtime: { configure: () => undefined } as never });
+  const deps = () => ({ store: app.store, orchestrator: app.orchestrator, runtime: { configure: () => undefined } as never, tools: app.tools });
   const config = () => configSchema.parse({ workers: 2, qa: { enabled: true }, reviewer: { enabled: true } });
 
   it("won't let the reviewer go in the middle of a review", async () => {
