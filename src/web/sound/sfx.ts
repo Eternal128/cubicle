@@ -1,7 +1,7 @@
 // Chiptune sound effects, synthesized with the Web Audio API: no audio files.
-// Square and triangle notes for the jingles, short filtered noise for
-// keyboard clicks and footsteps. Quiet by design, mutable, and silent until
-// the visitor first interacts with the page (browsers require that anyway).
+// Square and triangle notes, one short jingle per thing that matters to you.
+// Quiet by design, mutable, and silent until the visitor first interacts with
+// the page (browsers require that anyway).
 import type { Cue } from "./cues.js";
 
 export const SOUND_KEY = "cubicle:sound";
@@ -9,7 +9,6 @@ const MASTER = 0.6;
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let noiseBuffer: AudioBuffer | null = null;
 let muted = readMuted();
 const listeners = new Set<(muted: boolean) => void>();
 
@@ -29,9 +28,6 @@ function audio(): AudioContext | null {
     master = ctx.createGain();
     master.gain.value = MASTER;
     master.connect(ctx.destination);
-    noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.25, ctx.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
   }
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
@@ -60,7 +56,7 @@ export function setMuted(value: boolean) {
     // Private mode: the choice lasts for this page only.
   }
   for (const listener of listeners) listener(value);
-  if (!value) play("start");
+  if (!value) sweep(220, 660, 0.16, "square", 0.035); // a blip, so you hear that sound is on
 }
 
 export function onMutedChange(listener: (muted: boolean) => void): () => void {
@@ -105,23 +101,6 @@ function sweep(from: number, to: number, duration: number, type: OscillatorType,
   osc.stop(t + duration + 0.02);
 }
 
-function noise(duration: number, filter: BiquadFilterType, freq: number, volume: number) {
-  const a = ready();
-  if (!a || !master || !noiseBuffer) return;
-  const src = a.createBufferSource();
-  src.buffer = noiseBuffer;
-  src.playbackRate.value = 0.8 + Math.random() * 0.4;
-  const bq = a.createBiquadFilter();
-  bq.type = filter;
-  bq.frequency.value = freq;
-  const gain = a.createGain();
-  const t = a.currentTime;
-  gain.gain.setValueAtTime(volume, t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-  src.connect(bq).connect(gain).connect(master);
-  src.start(t, Math.random() * 0.2, duration + 0.02);
-}
-
 const C5 = 523.25;
 const E5 = 659.25;
 const G5 = 783.99;
@@ -130,30 +109,12 @@ const C6 = 1046.5;
 /** Plays one cue. */
 export function play(cue: Cue) {
   switch (cue) {
-    case "start":
-      sweep(220, 660, 0.16, "square", 0.035);
-      break;
-    case "note": // a pencil scribble
-      noise(0.05, "highpass", 2500, 0.05);
-      setTimeout(() => noise(0.06, "highpass", 2800, 0.04), 70);
-      break;
     case "message":
       note(E5, 0, 0.07, "square", 0.04);
       note(C6 * 0.84, 0.08, 0.1, "square", 0.04);
       break;
-    case "chat":
-      note(G5 * 0.8, 0, 0.05, "triangle", 0.035);
-      break;
-    case "scheme": // the boss assigns a mission: a sinister little descending riff
-      [659.25, 523.25, 415.3].forEach((f, i) => note(f, i * 0.09, 0.12, "square", 0.04));
-      note(311.13, 0.3, 0.28, "triangle", 0.05);
-      break;
     case "question": // rising arpeggio: someone needs you
       [C5, E5, G5, C6].forEach((f, i) => note(f, i * 0.07, 0.1, "square", 0.045));
-      break;
-    case "review": // "hmm": feedback came back
-      note(392, 0, 0.12, "triangle", 0.05);
-      note(349.23, 0.13, 0.2, "triangle", 0.05);
       break;
     case "pr": // a bright ding
       note(C6, 0, 0.45, "triangle", 0.07);
@@ -167,14 +128,4 @@ export function play(cue: Cue) {
       sweep(330, 140, 0.25, "square", 0.04);
       break;
   }
-}
-
-/** One keyboard click (soft, slightly random). */
-export function keyClick() {
-  noise(0.018, "bandpass", 2600 + Math.random() * 1600, 0.035);
-}
-
-/** One footstep. */
-export function footstep() {
-  noise(0.035, "lowpass", 500, 0.05);
 }

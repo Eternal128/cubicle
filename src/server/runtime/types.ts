@@ -42,7 +42,7 @@ export interface TurnRequest {
   signal: AbortSignal;
 }
 
-import type { McpServer } from "../../shared/schemas.js";
+import type { McpServer, SandboxSettings } from "../../shared/schemas.js";
 
 export interface AgentRuntime {
   readonly name: string;
@@ -77,4 +77,6 @@ export interface RuntimeSettings {
   mcpServers?: Record<string, McpServer>;
   /** Extra environment variables for the agent's process. */
   env?: Record<string, string>;
+  /** Where agents' commands may write and which websites they may reach. */
+  sandbox?: SandboxSettings;
 }
