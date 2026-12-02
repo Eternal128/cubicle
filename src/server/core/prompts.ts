@@ -10,6 +10,8 @@ import type { Agent, Task } from "../../shared/types.js";
 export interface InboxItem {
   /** "human", an agent name, or "Cubicle" for system notices. */
   from: string;
+  /** News that needs no action: it waits for the agent's next turn and never starts one. */
+  quiet?: boolean;
   text: string;
   /** The chat message this came from, if any (for Sent / Seen in the UI). */
   messageId?: string;

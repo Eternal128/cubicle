@@ -1,19 +1,35 @@
 // The bridge from your own Claude Code: how it finds (or starts) the office,
 // and how it describes the team to your Claude.
-import { describe, expect, it } from "vitest";
-import { findOrStartOffice, type OfficeDeps, type ServerFile } from "../../src/server/bridge/office.js";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { findOrStartOffice, type OfficeAnswer, type OfficeDeps, readServerFile, type ServerFile } from "../../src/server/bridge/office.js";
 import { describeTeam } from "../../src/server/bridge/team-bridge.js";
 import type { TeamState } from "../../src/shared/types.js";
 
-/** A fake machine: `up` lists the URLs that answer; start() makes `startsAs` appear after `after` looks. */
-function office(opts: { file?: ServerFile | null; up?: string[]; startsAs?: ServerFile; after?: number }) {
+const OURS: ServerFile = { url: "http://localhost:4747", pid: 10, instance: "office-ours" };
+const NEW: ServerFile = { url: "http://localhost:4748", pid: 11, instance: "office-new" };
+
+/**
+ * A fake machine. `offices` maps a URL to what answers there (an id, or
+ * "slow"); `alive` lists running pids. start() makes `startsAs` appear after
+ * `after` looks.
+ */
+function machine(opts: { file?: ServerFile | null; offices?: Record<string, OfficeAnswer>; alive?: number[]; startsAs?: ServerFile; after?: number }) {
   let file = opts.file ?? null;
-  const up = new Set(opts.up ?? []);
+  const offices = new Map(Object.entries(opts.offices ?? {}));
+  const alive = new Set(opts.alive ?? []);
+  const asked: string[] = [];
   let started = 0;
   let looks = 0;
   const deps: OfficeDeps = {
     read: () => file,
-    isUp: async (url) => up.has(url),
+    isAlive: (pid) => alive.has(pid),
+    ask: async (url) => {
+      asked.push(url);
+      return offices.get(url) ?? null;
+    },
     start: () => {
       started++;
     },
@@ -21,31 +37,96 @@ function office(opts: { file?: ServerFile | null; up?: string[]; startsAs?: Serv
       looks++;
       if (started && opts.startsAs && looks >= (opts.after ?? 1)) {
         file = opts.startsAs;
-        up.add(opts.startsAs.url);
+        offices.set(opts.startsAs.url, { instance: opts.startsAs.instance });
+        alive.add(opts.startsAs.pid);
       }
     },
     logPath: "/repo/.cubicle/background.log",
   };
-  return { deps, started: () => started };
+  return { deps, started: () => started, asked };
 }
 
 describe("finding the office", () => {
   it("uses the one that's running, and starts nothing", async () => {
-    const o = office({ file: { url: "http://localhost:4747", pid: 1 }, up: ["http://localhost:4747"] });
-    expect(await findOrStartOffice(o.deps)).toBe("http://localhost:4747");
-    expect(o.started()).toBe(0);
+    const m = machine({ file: OURS, alive: [10], offices: { [OURS.url]: { instance: "office-ours" } } });
+    expect(await findOrStartOffice(m.deps)).toBe(OURS.url);
+    expect(m.started()).toBe(0);
   });
 
   it("starts Cubicle when nothing answers, even if an old file says the same port", async () => {
-    const o = office({ file: { url: "http://localhost:4747", pid: 1 }, startsAs: { url: "http://localhost:4747", pid: 2 }, after: 3 });
-    expect(await findOrStartOffice(o.deps)).toBe("http://localhost:4747");
-    expect(o.started()).toBe(1);
+    const m = machine({ file: OURS, alive: [10], startsAs: { ...OURS, pid: 12, instance: "office-next" }, after: 3 });
+    expect(await findOrStartOffice(m.deps)).toBe(OURS.url);
+    expect(m.started()).toBe(1);
+  });
+
+  it("ignores another office on the file's port, and starts this repo's own", async () => {
+    const m = machine({ file: OURS, alive: [10], offices: { [OURS.url]: { instance: "office-other-repo" } }, startsAs: NEW, after: 2 });
+    expect(await findOrStartOffice(m.deps)).toBe(NEW.url);
+    expect(m.started()).toBe(1);
+  });
+
+  it("doesn't even ask when the process that wrote the file is gone", async () => {
+    const m = machine({ file: OURS, offices: { [OURS.url]: { instance: "office-ours" } }, startsAs: NEW });
+    expect(await findOrStartOffice(m.deps)).toBe(NEW.url);
+    expect(m.asked).not.toContain(OURS.url);
+    expect(m.started()).toBe(1);
+  });
+
+  it("waits for a live office that's slow to answer instead of starting a second one", async () => {
+    const m = machine({ file: OURS, alive: [10], offices: { [OURS.url]: "slow" } });
+    await expect(findOrStartOffice(m.deps)).rejects.toThrow(
+      "Cubicle is running for this repo (process 10) but its office at http://localhost:4747 isn't answering. Stop that process and try again.",
+    );
+    expect(m.started()).toBe(0);
   });
 
   it("says where to look when Cubicle never comes up", async () => {
-    const o = office({});
-    await expect(findOrStartOffice(o.deps)).rejects.toThrow(/Cubicle didn't start\. Its messages are in \/repo\/\.cubicle\/background\.log\. Running `cubicle doctor`/);
-    expect(o.started()).toBe(1);
+    const m = machine({});
+    await expect(findOrStartOffice(m.deps)).rejects.toThrow(/Cubicle didn't start\. Its messages are in \/repo\/\.cubicle\/background\.log\. Running `cubicle doctor`/);
+    expect(m.started()).toBe(1);
+  });
+});
+
+describe("reading .cubicle/server.json", () => {
+  const repos: string[] = [];
+  afterEach(() => {
+    for (const repo of repos.splice(0)) rmSync(repo, { recursive: true, force: true });
+  });
+  /** A repo whose .cubicle/server.json holds `contents`. */
+  const repoWith = (contents: unknown) => {
+    const repo = mkdtempSync(join(tmpdir(), "cubicle-server-file-"));
+    repos.push(repo);
+    mkdirSync(join(repo, ".cubicle"));
+    writeFileSync(join(repo, ".cubicle", "server.json"), typeof contents === "string" ? contents : JSON.stringify(contents));
+    return repo;
+  };
+
+  it.each(["http://127.0.0.1:4747", "http://localhost:4748"])("accepts the office at %s", (url) => {
+    expect(readServerFile(repoWith({ url, pid: 10, instance: "office-ours" }))).toEqual({ url, pid: 10, instance: "office-ours" });
+  });
+
+  it.each([
+    "https://attacker.example",
+    "http://attacker.example:4747",
+    "https://127.0.0.1:4747",
+    "http://localhost.attacker.example:4747",
+    "http://127.0.0.1.attacker.example:4747",
+    "http://user@127.0.0.1:4747",
+    "http://127.0.0.1:4747@attacker.example",
+    "http://127.0.0.1:4747/api",
+    "http://127.0.0.1",
+    "http://127.0.0.1:99999",
+    "http://10.0.0.5:4747",
+  ])("refuses %s with a plain sentence", (url) => {
+    const repo = repoWith({ url, pid: 10, instance: "office-ours" });
+    expect(() => readServerFile(repo)).toThrow(
+      /server\.json points to an office that isn't on this machine\. Cubicle only talks to its office at http:\/\/127\.0\.0\.1 or http:\/\/localhost\./,
+    );
+  });
+
+  it("ignores a file from before office ids, or a half-written one", () => {
+    expect(readServerFile(repoWith({ url: "http://localhost:4747", pid: 10 }))).toBeNull();
+    expect(readServerFile(repoWith('{"url":"http://local'))).toBeNull();
   });
 });
 

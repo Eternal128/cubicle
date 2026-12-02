@@ -206,3 +206,38 @@ test("a number key picks a choice without also opening an agent", async ({ page 
   await expect(needsYou.locator(".question").filter({ hasText: question })).toHaveCount(0); // answered
   await expect(page.getByRole("dialog")).toHaveCount(0); // and agent 1's panel stayed closed
 });
+
+// Everything floating on the left (the demo note, Needs you, the caption and
+// the dock) shares one column. When the dock wrapped to two rows, a caption at
+// a fixed height used to land on top of it, and a tall Needs you card on top
+// of both.
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 768],
+  [905, 834],
+  [800, 760],
+  [375, 812],
+] as const) {
+  test(`at ${width}px the caption, the dock, Needs you and the zoom buttons never cover each other`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/?speed=fast");
+    if (width < 761) await page.getByRole("button", { name: /Team chat/ }).click(); // phones start with the office
+    await page.locator(".suggestion").first().click();
+    if (width < 761) await page.getByRole("button", { name: /Hide the chat/ }).click(); // the chat covers the bottom on a phone
+    await expect(page.getByRole("region", { name: /Needs you/ })).toContainText("Here's my plan", { timeout: 30_000 });
+    await expect(page.locator(".caption")).toBeVisible({ timeout: 30_000 });
+    const overlaps = await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll(".overlay-top, .zoom-controls, .caption, .overlay-dock > *")]
+        .filter((el) => el.getClientRects().length > 0)
+        .map((el) => ({ name: el.className, box: el.getBoundingClientRect() }));
+      const hits: string[] = [];
+      boxes.forEach((a, i) =>
+        boxes.slice(i + 1).forEach((b) => {
+          if (a.box.left < b.box.right && b.box.left < a.box.right && a.box.top < b.box.bottom && b.box.top < a.box.bottom) hits.push(`${a.name} × ${b.name}`);
+        }),
+      );
+      return hits;
+    });
+    expect(overlaps).toEqual([]);
+  });
+}

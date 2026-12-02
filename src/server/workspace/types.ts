@@ -135,6 +135,8 @@ export interface Workspace {
    * at `maxChars`: what the reviewer reads. Returns whether it was cut.
    */
   branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
+  /** Every commit's patch on the branch (base..branch), oldest last: what pushing it would publish, history included. */
+  branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
 
   /**
    * Runs a command in a worker's desk and reports how it went: Cubicle's own
