@@ -303,6 +303,12 @@ export const configSchema = z
     keepAgentsRunning: z.boolean().default(true),
     /** The lead shows you each plan, and nothing is handed out until you click Start. */
     approvePlans: z.boolean().default(true),
+    /**
+     * Each agent loads its role's skills (agent-skills/, ADR 024). Off: agents
+     * work from their briefs alone, as before skills. Not in the Settings
+     * window; the skills benchmark turns it off to compare.
+     */
+    agentSkills: z.boolean().default(true),
     /** Agents' commands run sandboxed, reaching only these websites. */
     sandbox: sandboxSchema.default(DEFAULT_SANDBOX),
     /** The checkers you've hired (qa, security, accessibility, performance, reviewer): see shared/checkers.ts. */

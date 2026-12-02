@@ -112,6 +112,15 @@ describe("the briefs", () => {
     }
     expect(briefFor(lead, ctx)).not.toContain("cubicle:incremental-implementation");
   });
+
+  it("leaves the skills out when they're turned off", () => {
+    for (const agent of [lead, worker("frontend"), { ...worker(null), role: "qa" as const }, { ...worker(null), role: "reviewer" as const }]) {
+      const brief = briefFor(agent, { ...ctx, skills: false });
+      expect(brief).not.toContain("Your skills");
+      expect(brief).not.toContain("cubicle:");
+      expect(brief).not.toMatch(/\n\n\n/);
+    }
+  });
 });
 
 describe("the office's words for loading a skill", () => {

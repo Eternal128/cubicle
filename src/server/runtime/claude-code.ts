@@ -334,7 +334,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     const spec = {
       agentId: request.agent.id,
       command: this.options.command ?? "claude",
-      args: claudeArgs(request, configPath, this.options, this.options.flags.pluginDir ? this.packFor(request.agent) : null),
+      args: claudeArgs(request, configPath, this.options, request.skills !== false && this.options.flags.pluginDir ? this.packFor(request.agent) : null),
       cwd: request.cwd,
       env: this.options.env ?? {},
       prompt: request.prompt,
