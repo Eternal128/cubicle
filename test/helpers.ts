@@ -5,12 +5,13 @@ import { CHECKERS, type CheckerRole } from "../src/shared/checkers.js";
 import { configSchema } from "../src/shared/schemas.js";
 
 /** A demo-mode app on a free port, with instant steps. */
-export async function demoApp(overrides: { workers?: number; stepMs?: number; checkers?: CheckerRole[] } = {}): Promise<App> {
+export async function demoApp(overrides: { workers?: number; stepMs?: number; checkers?: CheckerRole[]; approvePlans?: boolean } = {}): Promise<App> {
   // The demo team comes with every checker; `checkers` hires only those (tests about one role).
   const only = overrides.checkers;
   const checkers = only ? Object.fromEntries(CHECKERS.map((c) => [c.role, { enabled: only.includes(c.role) }])) : {};
   return createApp({
-    config: configSchema.parse({ workers: overrides.workers ?? 2, ...checkers }),
+    // Plans start without a click unless a test asks for the approval step: most tests are about what comes after.
+    config: configSchema.parse({ workers: overrides.workers ?? 2, ...checkers, approvePlans: overrides.approvePlans ?? false }),
     repoDir: process.cwd(),
     demo: true,
     port: 0,
