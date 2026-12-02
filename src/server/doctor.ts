@@ -3,6 +3,7 @@
 // the logic is unit-tested without touching the machine.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import type { RuntimeKind } from "../shared/schemas.js";
 import type { SetupCheck } from "../shared/types.js";
 import { githubRepoPath } from "./workspace/git.js";
 
@@ -35,6 +36,10 @@ export interface CheckOptions {
   /** Is the sandbox turned on in the config? (Default: yes.) */
   sandbox?: boolean;
   platform?: NodeJS.Platform;
+  /** Which agent CLI the config picks. (Default: Claude Code.) */
+  runtime?: RuntimeKind;
+  /** The environment agents start from, to see CODEX_API_KEY (tests pass their own). */
+  env?: Record<string, string | undefined>;
 }
 
 export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion = process.version, options: CheckOptions = {}): Promise<Check[]> {
@@ -72,17 +77,21 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     });
   }
 
-  const claude = await attempt(run, "claude", ["--version"], repoDir);
-  add({
-    name: "Claude Code",
-    ok: claude !== null,
-    detail: claude ?? "not found",
-    fix: "Install Claude Code (https://claude.com/claude-code) and sign in by running `claude` once",
-    command: "npm install -g @anthropic-ai/claude-code",
-    required: true,
-  });
+  if (options.runtime === "codex") {
+    for (const check of await codexChecks(run, repoDir, options)) add(check);
+  } else {
+    const claude = await attempt(run, "claude", ["--version"], repoDir);
+    add({
+      name: "Claude Code",
+      ok: claude !== null,
+      detail: claude ?? "not found",
+      fix: "Install Claude Code (https://claude.com/claude-code) and sign in by running `claude` once",
+      command: "npm install -g @anthropic-ai/claude-code",
+      required: true,
+    });
 
-  add(await sandboxCheck(run, repoDir, options));
+    add(await sandboxCheck(run, repoDir, options));
+  }
 
   const origin = root ? await attempt(run, "git", ["remote", "get-url", "origin"], root) : null;
   const slug = origin ? githubRepoPath(origin) : null;
@@ -106,6 +115,56 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     });
   }
 
+  return checks;
+}
+
+/**
+ * With `"runtime": "codex"`: the Codex CLI on PATH and signed in (`codex
+ * login status` exits 0 when it is; a CODEX_API_KEY in the environment
+ * counts too, since `codex exec` uses it). Plus two plain warnings about what
+ * Codex agents can't do yet: see docs/decisions/022-codex-runtime.md.
+ */
+async function codexChecks(run: Run, cwd: string, options: CheckOptions): Promise<Check[]> {
+  const version = await attempt(run, "codex", ["--version"], cwd);
+  const checks: Check[] = [
+    {
+      name: "Codex CLI",
+      ok: version !== null,
+      detail: version ? `${version} (experimental in Cubicle)` : "not found",
+      fix: "Install the Codex CLI (https://github.com/openai/codex), or set \"runtime\": \"claude\" in .cubicle/config.json",
+      command: "npm install -g @openai/codex",
+      required: true,
+    },
+  ];
+  if (version === null) return checks;
+
+  const signedIn = (await attempt(run, "codex", ["login", "status"], cwd)) !== null;
+  const apiKey = Boolean((options.env ?? process.env).CODEX_API_KEY);
+  checks.push({
+    name: "Codex sign-in",
+    ok: signedIn || apiKey,
+    detail: signedIn ? "signed in" : apiKey ? "CODEX_API_KEY is set" : "not signed in",
+    fix: "Run `codex login`, or set CODEX_API_KEY",
+    command: "codex login",
+    required: true,
+  });
+  const platform = options.platform ?? process.platform;
+  checks.push({
+    name: "Sandbox",
+    ok: true,
+    detail:
+      platform === "darwin"
+        ? "Codex's own sandbox (macOS Seatbelt): builders write only in their desk, the others only read, no network"
+        : "Codex's own sandbox: builders write only in their desk, the others only read, no network (Cubicle can't check it starts here)",
+    required: true,
+  });
+  checks.push({
+    name: "Budgets",
+    ok: false,
+    detail: "Codex reports tokens, not dollars: costs show as unknown and the $ budgets can't stop an agent",
+    fix: "Watch the token counts in each agent's panel, and stop the team if they run high. Use Claude Code for hard budget caps.",
+    required: false,
+  });
   return checks;
 }
 

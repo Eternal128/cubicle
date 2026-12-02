@@ -189,6 +189,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `keepAgentsRunning` | true | When you close Cubicle, agents in the middle of a turn finish it, and Cubicle picks them back up next time |
 | `approvePlans` | true | Show you each plan and wait for Start before handing out tasks |
 | `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
+| `runtime` | `"claude"` | Which agent CLI runs the team: `"claude"` (Claude Code) or `"codex"` (OpenAI's Codex CLI, [experimental](#using-codex-instead-of-claude-code-experimental)) |
 
 Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends (languages, frameworks, and your test, lint and build commands) and tells every agent. It keeps its state in `.cubicle/` and hides that folder from `git status` without changing your `.gitignore`.
 
@@ -211,6 +212,30 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 | <kbd>?</kbd> | All shortcuts |
 
 </details>
+
+## Using Codex instead of Claude Code (experimental)
+
+Cubicle can run the team on [OpenAI's Codex CLI](https://github.com/openai/codex) instead of Claude Code. Same office, same roles, same tools and checks; a different brain.
+
+> **Experimental.** It's built from Codex's source and docs (version 0.173.0) and tested against a fake `codex`, but it hasn't been run against the real CLI yet. Try it on a repo you don't mind, and please [report](https://github.com/Eternal128/cubicle/issues) what happens.
+
+1. Install Codex and sign in: `npm install -g @openai/codex`, then `codex login` (or set `CODEX_API_KEY`).
+2. In `.cubicle/config.json`, add `"runtime": "codex"`. To pick a model, set `"model"` to a Codex model name. Claude names like `"sonnet"` are ignored, so Codex uses its default.
+3. Run `cubicle doctor`. It checks for `codex` and your sign-in instead of Claude Code.
+
+What's different from Claude Code:
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Cost | Dollars, with per-turn and per-agent caps | **Tokens only.** Cost shows as "Unknown", and the $ budgets can't stop an agent. Watch the token counts in each agent's panel |
+| Network for commands | The websites you allow | **None**, for every agent, even with the sandbox off. `npm install` and the like fail, so commit dependencies or install them before you start |
+| Files | Builders write in their desk | The same, with Codex's own sandbox. The lead, reviewer and auditors are read-only |
+| Your Codex config | n/a | `~/.codex/config.toml` and your rules files are ignored, so they can't widen an agent's limits |
+| Messages mid-turn | Delivered right away | Wait for the agent's next turn |
+| Closing Cubicle | Agents finish their turn | Turns stop with Cubicle |
+| Reading key folders (`~/.ssh`) | Blocked | Not blocked (no network to send them anywhere) |
+
+If your ChatGPT account adds "Co-authored-by: Codex" to commits, Cubicle refuses them at the pull request, as it does any AI attribution. Turn that off in your Codex settings, or sign in with an API key. The mapping, and everything that still needs checking against the real CLI, is in [ADR 022](docs/decisions/022-codex-runtime.md).
 
 ## Safety
 
@@ -288,7 +313,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [AGENTS.md](AGENTS.
 - [ ] **Cost per task:** what each task and merged PR cost
 - [ ] **Start from a GitHub issue,** and close it with the PR
 - [ ] **Docker sandboxes:** run each agent in its own container
-- [ ] **More brains:** other coding agents behind the same runtime interface
+- [ ] **More brains:** other coding agents behind the same runtime interface (Codex is in, [experimental](#using-codex-instead-of-claude-code-experimental))
 - [ ] **Windows support,** tested in CI
 
 ## License

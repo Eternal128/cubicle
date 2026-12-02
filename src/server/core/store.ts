@@ -65,7 +65,19 @@ export class Store {
     const agents = initial.agents.map((a) => {
       const old = saved.agents?.find((s) => s.id === a.id);
       return old
-        ? { ...a, sessionId: old.sessionId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch, paused: old.paused ?? false }
+        ? {
+            ...a,
+            sessionId: old.sessionId,
+            costUsd: old.costUsd,
+            turns: old.turns,
+            taskId: old.taskId,
+            branch: old.branch,
+            paused: old.paused ?? false,
+            // Runtimes that report tokens (Codex): what they used, and that their cost is unknown.
+            ...(old.costUnknown ? { costUnknown: true as const } : {}),
+            ...(old.tokens ? { tokens: old.tokens } : {}),
+            ...(old.sessionTokens ? { sessionTokens: old.sessionTokens } : {}),
+          }
         : a;
     });
     return new Store(

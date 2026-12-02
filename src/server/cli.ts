@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
 import { parseCli } from "./cli-args.js";
 import { loadConfig } from "./config.js";
-import { formatChecks, runChecks } from "./doctor.js";
+import { type CheckOptions, formatChecks, runChecks } from "./doctor.js";
 import { realOffice, removeServerFile, writeServerFile } from "./bridge/office.js";
 import { createTeamBridge } from "./bridge/team-bridge.js";
 import { logError, setLogFile } from "./log.js";
@@ -61,18 +61,23 @@ function envNumber(name: string): number | undefined {
   return process.env[name] && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-/** Is the sandbox on in this repo's config? (A broken config is reported when Cubicle starts; the check assumes the default.) */
-function sandboxOn(repoDir: string): boolean | undefined {
+/**
+ * What the checks need from this repo's config: is the sandbox on, and which
+ * agent CLI runs the team? (A broken config is reported when Cubicle starts;
+ * the checks assume the defaults.)
+ */
+function checkOptions(repoDir: string): CheckOptions {
   try {
-    return loadConfig(repoDir).sandbox.enabled;
+    const config = loadConfig(repoDir);
+    return { sandbox: config.sandbox.enabled, runtime: config.runtime };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
 async function doctor(repoDir: string): Promise<boolean> {
   console.log(`\n  Cubicle ${pkg.version}: checking ${repoDir}`);
-  const { text, ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
+  const { text, ok } = formatChecks(await runChecks(repoDir, undefined, undefined, checkOptions(repoDir)));
   console.log(text);
   return ok;
 }
@@ -89,7 +94,7 @@ async function main() {
   const { repoDir, demo, port, request } = command;
 
   if (!demo) {
-    const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
+    const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, checkOptions(repoDir)));
     if (!ok) {
       await doctor(repoDir);
       throw new Error("Cubicle can't start until the ✗ items are fixed. Or try `cubicle --demo`.");
