@@ -62,6 +62,17 @@ describe("claudeArgs", () => {
     expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("1.00");
   });
 
+  it("never lets a builder or QA edit Claude Code's own config, and QA ignores the branch's settings", () => {
+    const worker = claudeArgs({ ...base, agent: ada }, "/tmp/mcp.json");
+    const denied = worker.slice(worker.indexOf("--disallowedTools") + 1, worker.indexOf("--max-budget-usd"));
+    expect(denied).toEqual(expect.arrayContaining(["Edit(**/.claude/**)", "Edit(**/.mcp.json)"]));
+    expect(worker).not.toContain("--setting-sources"); // the human's own repo settings still apply to builders
+
+    const qa = claudeArgs({ ...base, agent: { ...ada, id: "qa", name: "Margaret", role: "qa" } }, "/tmp/mcp.json");
+    expect(qa[qa.indexOf("--setting-sources") + 1]).toBe("user");
+    expect(qa.slice(qa.indexOf("--disallowedTools") + 1)).toContain("Edit(**/.claude/**)");
+  });
+
   it("points Claude Code at only Cubicle's MCP server, with the secret in a file, and turns attribution off", () => {
     const args = claudeArgs({ ...base, agent: lead }, "/tmp/mcp.json");
     expect(args[args.indexOf("--mcp-config") + 1]).toBe("/tmp/mcp.json");

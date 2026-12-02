@@ -95,9 +95,10 @@ export class StreamParser {
               : msg.subtype === "error_max_turns"
                 ? "Hit the turn limit"
                 : firstLine(msg.result ?? msg.subtype ?? "The turn failed");
-          return [{ type: "error", message: reason }, { type: "done", costUsd: msg.total_cost_usd ?? 0, summary: null }];
+          return [{ type: "error", message: reason }, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: null }];
         }
-        return [{ type: "done", costUsd: msg.total_cost_usd ?? 0, summary: msg.result?.trim() || null }];
+        // total_cost_usd is the session's running total, not this turn's: a resumed turn reports every earlier turn too.
+        return [{ type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: msg.result?.trim() || null }];
       }
     }
   }

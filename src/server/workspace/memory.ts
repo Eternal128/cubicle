@@ -127,6 +127,14 @@ export class MemoryWorkspace implements Workspace {
     return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
   }
 
+  /** Test helper: what each branch's commits add, as a patch (the pretend repo has no file contents). */
+  readonly historyPatches = new Map<string, string>();
+
+  async branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
+    const patch = this.historyPatches.get(branch) ?? "";
+    return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
+  }
+
   async runInDesk(workerName: string): Promise<{ exitCode: number | null; output: string }> {
     const scripted = this.nextRuns.get(workerName);
     this.nextRuns.delete(workerName);
@@ -241,6 +249,15 @@ export class MemoryWorkspace implements Workspace {
 
   async changedFiles(branch: string): Promise<FileChange[]> {
     return [...(this.branchChanges.get(branch) ?? [])];
+  }
+
+  /** Like GitHub: edits the comment that has `marker` in it, or adds one. It's a comment like any other, so the review loop sees it. */
+  async upsertPullRequestComment(url: string, marker: string, body: string): Promise<void> {
+    const pr = this.pullRequests.get(url);
+    if (!pr) return;
+    const existing = pr.feedback.find((f) => f.kind === "comment" && f.body.includes(marker));
+    if (existing) existing.body = body;
+    else this.addFeedback(url, { author: "you", bot: false, kind: "comment", body });
   }
 
   async replyToPullRequest(url: string, body: string): Promise<void> {

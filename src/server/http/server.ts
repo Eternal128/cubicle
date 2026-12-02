@@ -8,7 +8,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import type { z } from "zod";
-import { answerBody, consoleBody, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
+import { answerBody, consoleBody, type OfficeIdentity, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
 import type { ConsoleHost } from "../core/console-text.js";
 import type { ServerEvent, SetupCheck } from "../../shared/types.js";
 import type { Orchestrator } from "../core/orchestrator.js";
@@ -50,6 +50,8 @@ export interface HttpDeps {
   /** The desk console, and where each agent's commands run. */
   consoles?: ConsoleHost;
   consoleCwd?: (agentId: string) => string;
+  /** This run's id, so `cubicle mcp` can tell this office from another repo's (or an older run's) on the same port. */
+  instance?: string;
 }
 
 class HttpError extends Error {
@@ -108,6 +110,14 @@ export function createHttpServer(deps: HttpDeps): Server {
 
   const routes: { method: string; pattern: RegExp; handle: (req: IncomingMessage, res: ServerResponse, params: string[]) => Promise<void> | void }[] = [
     { method: "GET", pattern: /^\/api\/state$/, handle: (_req, res) => send(res, 200, store.snapshot()) },
+    {
+      method: "GET",
+      pattern: /^\/api\/office$/,
+      handle: (_req, res) => {
+        if (!deps.instance) throw new HttpError(404, "This office has no id.");
+        send(res, 200, { instance: deps.instance } satisfies OfficeIdentity);
+      },
+    },
     {
       method: "GET",
       pattern: /^\/api\/settings$/,
@@ -211,7 +221,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       pattern: /^\/api\/actions\/([\w-]+)\/answer$/,
       handle: async (req, res, [id]) => {
         const body = parse(answerBody, await readJson(req));
-        tools.answer(id!, body.answer);
+        await tools.answer(id!, body.answer);
         send(res, 200, { ok: true });
       },
     },

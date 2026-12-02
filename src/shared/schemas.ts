@@ -30,6 +30,14 @@ export const markDoneBody = z.strictObject({
   taskId: z.string(),
 });
 
+// ---- Which office this is (server → `cubicle mcp`) ----
+
+/** A new random id every run. The bridge checks it against .cubicle/server.json so it never drives another run's office. */
+export const officeInstance = z.string().regex(/^[\w-]{8,64}$/, "Isn't a Cubicle office id");
+
+export const officeIdentity = z.object({ instance: officeInstance });
+export type OfficeIdentity = z.infer<typeof officeIdentity>;
+
 // ---- MCP tool inputs (agent → server) ----
 // Plain shapes (not z.object) because the MCP SDK takes a raw shape.
 
@@ -140,6 +148,10 @@ export const submitReviewInput = {
         line: z.number().int().min(1).optional(),
         issue: text(500).describe("What's wrong, specifically"),
         fix: z.string().trim().max(500).optional().describe("What to do instead. Required for critical and required findings"),
+        outsideTask: z
+          .boolean()
+          .optional()
+          .describe("true if the problem was already there before this change, or is outside what the task asked for. It won't go back to the builder; the human decides"),
       }),
     )
     .max(25)
@@ -263,6 +275,8 @@ export const configSchema = z
     /** Name, specialty and model per worker seat. Its length sets the team size when given. */
     team: z.array(teamMemberSchema).min(1).max(MAX_WORKERS).optional(),
     model: z.string().optional(),
+    /** The lead's own model, when it should differ from the team's (planning can often use a cheaper one). */
+    leadModel: z.string().trim().min(1).max(60).optional(),
     /** Max spend for a single turn, in USD. */
     turnBudgetUsd: z.number().positive().max(50).default(1),
     /** Max total spend per agent, in USD. At the cap the agent stops and asks you. */
@@ -338,6 +352,7 @@ export const settingsBody = z.strictObject({
     .min(1, "Keep at least one worker.")
     .max(MAX_WORKERS, `At most ${MAX_WORKERS} workers fit in the office.`),
   model: z.string().trim().max(60).optional(),
+  leadModel: z.string().trim().max(60).optional(),
   turnBudgetUsd: z.number().positive().max(50),
   agentBudgetUsd: z.number().positive().max(500),
   workerAllowedTools: z.array(z.string().trim().min(1).max(200)).max(50),

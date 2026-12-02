@@ -224,18 +224,7 @@ export class ScriptedRuntime implements AgentRuntime {
       return;
     }
 
-    const changes = /The human wants changes before the plan starts\.(?: They said: (.*))?/.exec(prompt);
-    if (changes) {
-      yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
-        tools.sendMessage(agent.id, {
-          to: "human",
-          text: changes[1] ? `Noted: "${changes[1].trim()}". The plan is adjusted; have another look in Needs you.` : "Tell me what to change, and I'll redraw the plan.",
-        }),
-      );
-      yield { type: "done", costUsd: COST_PER_TURN / 2, summary: "Revised the plan." };
-      return;
-    }
-
+    // Checked before a change request: if both are in the inbox, the plan started after the change was asked for.
     if (/The human started your plan/.test(prompt) && store.assignable().length > 0) {
       const assigned = yield* this.assignFree(agent, signal);
       const backlog = store.assignable().length;
@@ -246,6 +235,18 @@ export class ScriptedRuntime implements AgentRuntime {
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Started the plan." };
+      return;
+    }
+
+    const changes = /The human wants changes before the plan starts\.(?: They said: (.*))?/.exec(prompt);
+    if (changes) {
+      yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
+        tools.sendMessage(agent.id, {
+          to: "human",
+          text: changes[1] ? `Noted: "${changes[1].trim()}". The plan is adjusted; have another look in Needs you.` : "Tell me what to change, and I'll redraw the plan.",
+        }),
+      );
+      yield { type: "done", costUsd: COST_PER_TURN / 2, summary: "Revised the plan." };
       return;
     }
 

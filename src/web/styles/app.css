@@ -335,24 +335,57 @@ code,
   position: absolute;
   z-index: 10;
 }
-.overlay-top {
+/* Everything that floats on the left shares one column: the demo note and
+   Needs you at the top, the caption and the dock at the bottom. The top part
+   shrinks and scrolls when space runs out, so nothing ever lands on top of
+   anything else, at any window size. The column itself lets clicks through
+   to the office. */
+.overlay-side {
   top: 12px;
   left: 12px;
+  right: 12px;
+  bottom: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: min(380px, calc(100% - 24px));
-  max-height: calc(100% - 90px);
+  pointer-events: none;
+}
+.overlay-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 0 1 auto;
+  min-height: 0;
+  width: min(380px, calc(100% - 52px)); /* clear of the zoom buttons on phones */
   overflow-y: auto;
+  pointer-events: auto;
+}
+/* The caption always sits just above the dock, however many rows the dock wraps to. */
+.overlay-bottom {
+  flex: none;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: calc(100% - 176px); /* clear of the Team chat button */
+}
+.overlay-caption,
+.overlay-dock {
+  pointer-events: auto;
+}
+/* Wherever the chat floats beside the office (it's full width below 761px), the bottom stops before it. */
+@media (min-width: 761px) {
+  .chat-open .overlay-bottom {
+    max-width: calc(100% - 412px);
+  }
 }
 .overlay-dock {
-  left: 12px;
-  bottom: 12px;
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  max-width: calc(100% - 200px);
+  max-width: 100%;
 }
 .dock-btn,
 .chat-fab {
@@ -674,12 +707,7 @@ code,
   outline-offset: 1px;
 }
 .overlay-caption {
-  left: 12px;
-  bottom: 64px;
-  max-width: min(620px, calc(100% - 24px));
-}
-.chat-open .overlay-caption {
-  max-width: min(620px, calc(100% - 436px));
+  max-width: min(620px, 100%);
 }
 .caption {
   display: flex;
@@ -965,6 +993,7 @@ code,
 .question {
   margin: 2px 0 10px;
   font-weight: 550;
+  white-space: pre-line; /* a question can list what it's about, one per line */
 }
 .answer {
   display: flex;
