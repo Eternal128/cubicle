@@ -2,6 +2,8 @@
 // the live office.
 import { duration } from "../data/replay.js";
 import { SPEEDS, type ReplayControl } from "../data/useReplay.js";
+/** How far one notch of the scrubber moves, in replay time. */
+const STEP_MS = 100;
 /** "05:30:12": replays move second by second. */
 const clockText = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
@@ -26,9 +28,14 @@ export function ReplayBar({ replay, waiting = 0 }: { replay: ReplayControl; wait
             type="range"
             min={0}
             max={Math.max(1, length)}
-            step={100}
+            step={STEP_MS}
             value={ms}
-            onChange={(e) => replay.seek(Number(e.target.value))}
+            // The browser rounds the value to a whole step, so the last step's worth of events
+            // could never be reached: within one step of the end counts as the end.
+            onChange={(e) => {
+              const to = Number(e.target.value);
+              replay.seek(to + STEP_MS > length ? length : to);
+            }}
             aria-label="Position in the replay"
             aria-valuetext={`${clockText(replay.clock)}, ${duration(ms)} of ${duration(length)}`}
           />
