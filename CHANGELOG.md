@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### The hosted demo deploys again
+- Vercel now builds a pull request's preview only when the push can change the demo. Docs, tests, CI and "merge main into this branch" pushes are skipped, and main always builds. With many open pull requests, every push had started a preview build, Vercel's daily build cap ran out, and main's own deploy failed with "Deployment rate limited", so the live demo stopped updating.
+
 ## 1.0.0
 
 The first release: a team of real Claude Code agents, working on your repo, in a pixel-art office.
