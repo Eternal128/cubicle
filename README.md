@@ -213,6 +213,53 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 
 </details>
 
+## Reports and audit export
+
+`cubicle report` answers three questions from your repo's saved history: what did the agents do, what did the checks catch, and what did it cost? Run it in your repo. It reads `.cubicle/` and changes nothing.
+
+```text
+$ cubicle report
+Cubicle report: shop
+All time, up to 2026-11-06 00:00 UTC
+
+Tasks
+  Done (merged)           1
+  Ready for you           1
+  In checks               1
+  Open                    1
+
+Pull requests
+  Opened                  3
+  Merged                  1
+
+Checks
+  QA                      1 of 2 tasks passed first time, 1 sent back (1 time)
+  Review                  1 of 2 tasks passed first time, 1 sent back (1 time)
+                          Findings: 1 required, 1 optional, 1 nit
+...
+Cost
+  Total                   $3.15
+  Lead                    $0.30
+  Builders                $2.00
+  ...
+  Per merged PR           $3.15 (all spend / 1 merged PR)
+```
+
+It also counts QA's test runs (and how many Cubicle ran itself), and your decisions: questions answered or dismissed, and plans started or changed.
+
+| Option | What it does |
+| --- | --- |
+| `--since <date>` | Only what happened from that date on: `2026-11-01` (the start of the day, UTC), or a time like `2026-11-01T09:00:00Z` |
+| `--json` | Print the whole report as JSON, every row included |
+| `--csv <folder>` | Also write an audit export: `tasks.csv`, `checks.csv`, `findings.csv`, `decisions.csv` and `costs.csv` |
+| `--repo <path>` | Report on another repo (default: the current folder) |
+
+The CSV files follow RFC 4180, so names with commas or quotes open correctly in a spreadsheet. Text that a spreadsheet would run as a formula (it starts with `=`, `+`, `-` or `@`) gets a leading `'`.
+
+**Cost per task** comes from what Cubicle saves on each task: the builder's turns and each check's. Tasks from before Cubicle saved it say "not recorded" rather than guess. The totals per role and per merged PR (all spend divided by merged PRs) count everything.
+
+The export holds task text and review findings, so treat it like your code: it stays on your machine unless you share it.
+
 ## Safety
 
 Cubicle is built so a confused or misbehaving agent can't do real damage:
