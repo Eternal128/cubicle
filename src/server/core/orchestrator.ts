@@ -40,8 +40,8 @@ export class Orchestrator {
   /** Messages delivered into running turns, in case one arrives too late and must go to the next turn. */
   private liveSent = new Map<string, { from: string; text: string }>();
   /**
-   * The task each agent was on when its turn began. A turn's cost is reported at
-   * its end, by which time opening the PR has freed the agent from the task.
+   * The task each agent held when its turn began. A turn's cost arrives at its
+   * end, and by then opening the PR or handing back a check has freed the agent.
    */
   private turnTask = new Map<string, string>();
   /** Cubicle is closing and leaving the agents to finish: start nothing new. */
@@ -215,8 +215,9 @@ export class Orchestrator {
       this.turns.set(agent.id, controller);
       this.store.updateAgent(agent.id, { status: "working", activity: "Picking up where they left off" });
       this.store.log(agent.id, "system", "Kept working while Cubicle was closed");
-      // Its cost still counts toward the task it was on (the best record left after a restart).
+      // Its cost still counts toward the task it holds (the best record left after a restart).
       if (agent.taskId) this.turnTask.set(agent.id, agent.taskId);
+      else this.turnTask.delete(agent.id);
       void this.consume(agent, run.follow(controller.signal), controller).finally(() => this.turnEnded(agent.id));
     }
     if (names.length > 0) {
@@ -446,15 +447,16 @@ export class Orchestrator {
         return false;
       case "done": {
         const agent = store.agent(agentId);
-        // Count only what this turn added: a resumed session reports its running total.
-        const before = agent?.costUsd ?? 0;
-        const spent = agent ? turnCost(agent, event) : null;
-        if (agent && spent) store.updateAgent(agentId, spent);
-        // A worker's turn counts toward the task it began on (or, if it began on none, the one
-        // it picked up); the lead's is planning and coordination.
-        const taskId = this.turnTask.get(agentId) ?? agent?.taskId;
+        if (agent) {
+          const spent = turnCost(agent, event);
+          const turn = Math.max(0, spent.costUsd - agent.costUsd); // read before the update: `agent` is the live record
+          // A builder's or checker's turn counts toward the task it began on (or, if it began
+          // on none, the one it holds now). The lead's turns are planning, not any one task.
+          const taskId = this.turnTask.get(agentId) ?? agent.taskId;
+          store.updateAgent(agentId, spent);
+          if (taskId && agent.role !== "lead") store.addTaskCost(taskId, agent.role, turn);
+        }
         this.turnTask.delete(agentId);
-        if (taskId && agent && spent && agent.role !== "lead") store.addTaskCost(taskId, round(spent.costUsd - before));
         if (event.summary) store.log(agentId, "result", event.summary);
         return false;
       }
