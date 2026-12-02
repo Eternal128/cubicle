@@ -147,6 +147,8 @@ export interface Task {
   pr?: PrStatus;
   /** The lead's spec (every task created since specs began has one). */
   spec?: TaskSpec;
+  /** In a plan the human hasn't started yet: it can't be assigned until they do. */
+  awaitingApproval?: boolean;
   /** The builder's handoff: how each acceptance criterion was met, and how it was tested. */
   build?: BuildReport;
   /** The checks after building, in order. */
@@ -199,10 +201,25 @@ export interface Message {
 }
 
 /** Something an agent needs from the human before it can go on. */
+/** One answer an agent offers with its question: the human can pick it with one click. */
+export interface Choice {
+  label: string;
+  /** What picking it means, in a line. */
+  description?: string;
+  /** The agent's pick, when it has one. */
+  recommended?: boolean;
+}
+
 export interface ActionItem {
   id: string;
   agentId: string;
   question: string;
+  /** Answers to pick from (the human can still type their own). */
+  options?: Choice[];
+  /** A plan to approve: these tasks wait until the human picks Start. */
+  plan?: { taskIds: string[] };
+  /** A website an agent's sandbox blocked: Allow adds it to the sandbox's list. */
+  website?: { domain: string };
   answer: string | null;
   /** The human closed it without answering. */
   dismissed?: boolean;
