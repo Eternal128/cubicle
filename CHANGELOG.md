@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixes
+- The "use it from Claude Code" setup now works without installing Cubicle first: `claude mcp add cubicle -- npx -y cubicle-ai mcp`. The old line, `-- cubicle mcp`, only worked after `npm install -g cubicle-ai`.
+
 ### Nothing floating covers anything else
 - The demo note, Needs you, the caption and the dock now share one column on the left. When the dock wrapped to two rows (most windows narrower than about 1100px with the chat open), the caption landed on top of the legend, and a tall Needs you card could cover both. Now Needs you scrolls within the space left, and the caption always sits just above the dock.
 - On phones, the demo note no longer covers the zoom buttons.

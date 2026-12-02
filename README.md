@@ -146,8 +146,10 @@ Everything else is in **Settings** in the app, and is saved to `.cubicle/config.
 **Or hand work to the team from your own Claude Code.** Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
 
 ```bash
-claude mcp add cubicle -- cubicle mcp
+claude mcp add cubicle -- npx -y cubicle-ai mcp
 ```
+
+(If you installed Cubicle with `npm install -g cubicle-ai`, `claude mcp add cubicle -- cubicle mcp` does the same and starts faster.)
 
 Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team add dark mode`. Cubicle starts in the background if it isn't running. When the team needs you (the plan to start, a question, a website to allow), Claude shows you the question with its choices and passes on your answer. It never answers for you.
 
