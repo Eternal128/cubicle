@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Every agent has skills
+
+- Each agent now works with engineering skills from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), rewritten for Cubicle: 15 skills in `agent-skills/`. Every builder plans in small tested slices, writes the failing test first, debugs from the root cause and keeps the change simple. Then each specialty adds its own: frontend UI and accessibility; API design, security and logging for backend; test engineering; CI; docs. The lead plans with a planning skill, QA with test engineering, and each checker with the skill for what it checks.
+- An agent sees its skills' one-line descriptions and loads the full text only when the work calls for it, so a turn that doesn't need a skill costs about the same as before.
+- The skills follow Cubicle's rules: they never tell an agent to push, branch, write plan files, wait for you mid-turn, use a browser or run a command it isn't allowed. A test checks every skill for this.
+- The agent's drawer lists their skills, and the office shows when someone reads one ("Reading the test driven development skill").
+- The reviewer now reads the tests first, checks each finding against the code around it before reporting it, and treats a quietly lowered bar (a skipped test, a silenced check, a moved threshold) as something to fix. QA covers boundaries, errors and repeats, and reports a lowered bar as a failure.
+
 ### You settle what the team can't
 
 - A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
