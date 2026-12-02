@@ -2,7 +2,19 @@
 
 ## Unreleased
 
+### You settle what the team can't
+
+- A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
+- Checkers can mark a problem as outside the task (it was already there, or the task never asked about it). It no longer goes back to the builder: you get the same card, with **Make it a follow-up** recommended. The task's own problems still go back as usual.
+
+### The checks' evidence on every PR
+
+- When a task passes its checks, Cubicle posts one comment on its pull request, and edits that same comment if the task comes round again. It says why the PR is safe to merge: the task's goal and risk; the test command Cubicle ran itself, its exit code and the tests QA added; each auditor's and the reviewer's verdict, findings by severity and the blocking ones in full; checks that were skipped or not needed, and why; and what the task cost.
+- The comment is never sent back to an agent as review feedback. Without a GitHub remote nothing is posted: the task card has a button to copy the same text.
+- Each turn by a builder or a checker now counts toward the task it held, so every task shows its cost, split between the builder and each check. The lead's planning isn't counted toward any task.
+
 ### Fixes
+
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 
 ### Codex as a second runtime (experimental)

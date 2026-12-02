@@ -164,7 +164,7 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
       "submit_review",
       {
         description:
-          "Hand back the task you reviewed: approve, or request_changes with what must change. Every finding has a severity (critical, required, optional, nit), one of the five areas, and a file. Cubicle checks the verdict matches the findings.",
+          "Hand back the task you reviewed: approve, or request_changes with what must change. Every finding has a severity (critical, required, optional, nit), one of the five areas, and a file. Cubicle checks the verdict matches the findings. Mark a problem that was already there, or is outside the task, with outsideTask: true: the human decides about it, not the builder.",
         inputSchema: submitReviewInput,
       },
       (input) => respond(() => tools.submitReview(id, input)),
