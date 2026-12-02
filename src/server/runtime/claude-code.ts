@@ -69,6 +69,17 @@ const WORKER_TOOLS = [
 /** Never allowed, whatever the config says. */
 const ALWAYS_DENIED = ["Bash(git push:*)", "Bash(git merge:*)", "Bash(gh pr merge:*)", "Bash(rm -rf:*)", "WebFetch", "WebSearch"];
 
+/**
+ * Claude Code's own config files, which no agent may edit in its desk. A
+ * project's .claude/settings.json can add hooks (which run outside the
+ * sandbox), widen permissions or take commands out of the sandbox. An agent
+ * that could write one would loosen its own limits from its next turn, or
+ * those of QA and the checkers who work on its branch. (`Edit` rules cover
+ * every file-editing tool; the sandbox already keeps shell commands away
+ * from these files.)
+ */
+export const AGENT_CONFIG_FILES = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)", "Edit(**/CLAUDE.local.md)"];
+
 /** Folders with credentials that agents' commands may not read, even inside the sandbox. */
 export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.azure", "~/.kube", "~/.docker", "~/.netrc"];
 
@@ -144,7 +155,10 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
   // The lead, the reviewer and the auditors read: no edits, no shell (and no extra worker tool rules).
   const readOnly = role === "lead" || isAuditor(role);
   const allowed = readOnly ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
-  const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
+  const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : [...ALWAYS_DENIED, ...AGENT_CONFIG_FILES];
+  // QA, the reviewer and the auditors work in a builder's branch: its .claude/settings.json (hooks, permissions, sandbox
+  // exceptions) mustn't apply to them. Builders work on the human's own branch point, so the repo's settings still apply.
+  const userSettingsOnly = role === "qa" || isAuditor(role);
 
   return [
     "-p",
@@ -161,8 +175,7 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
-    // Reviewers and auditors work in a builder's branch: its .claude/settings.json (hooks, permissions) mustn't apply to them.
-    ...(isAuditor(role) ? ["--setting-sources", "user"] : []),
+    ...(userSettingsOnly ? ["--setting-sources", "user"] : []),
     "--permission-mode",
     readOnly ? "default" : "acceptEdits",
     "--allowedTools",
