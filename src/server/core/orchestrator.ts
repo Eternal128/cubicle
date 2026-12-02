@@ -22,6 +22,12 @@ export interface OrchestratorOptions {
    * the place to hand an agent work that would swap its worktree mid-turn.
    */
   afterTurn?: (agentId: string) => void | Promise<void>;
+  /**
+   * On start, when the lead has no mail and no turn running: brings back a
+   * plan still waiting for the human (its card, or the change they asked
+   * for). Its mail was only in memory, so a restart would lose it.
+   */
+  resumePlan?: () => void;
 }
 
 const BUBBLE_MAX = 80;
@@ -81,8 +87,9 @@ export class Orchestrator {
   /**
    * After a stop or a restart of Cubicle, workers that were mid-task get a
    * note to carry on (their worktree and session are as they left them), and
-   * the lead hears about backlog waiting for free workers. Agents waiting on
-   * the human are left alone until the answer arrives.
+   * the lead hears about backlog waiting for free workers, or about its plan
+   * if one still waits for the human. Agents waiting on the human are left
+   * alone until the answer arrives.
    */
   private resumeUnfinishedWork() {
     for (const worker of this.store.workers()) {
@@ -95,9 +102,10 @@ export class Orchestrator {
         `Cubicle was restarted and its tools work again. Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first; if your work is committed and tested, open_pull_request.`,
       );
     }
+    const lead = this.store.lead();
+    if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0) this.options.resumePlan?.();
     const backlog = this.store.assignable().length;
     const free = this.store.workers().filter((w) => !w.taskId).length;
-    const lead = this.store.lead();
     if (backlog > 0 && free > 0 && this.pendingMail(lead.id) === 0 && !this.hasOpenQuestion(lead.id)) {
       this.notify(lead.id, "Cubicle", `Cubicle was restarted. ${backlog} task(s) wait in the backlog and ${free} worker(s) are free.`);
     }
