@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Nothing floating covers anything else
+- The demo note, Needs you, the caption and the dock now share one column on the left. When the dock wrapped to two rows (most windows narrower than about 1100px with the chat open), the caption landed on top of the legend, and a tall Needs you card could cover both. Now Needs you scrolls within the space left, and the caption always sits just above the dock.
+- On phones, the demo note no longer covers the zoom buttons.
+
 ### One command to start
 - `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
 - Nothing to install first: `npx @eternal128/cubicle "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
