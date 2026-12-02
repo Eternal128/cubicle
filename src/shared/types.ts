@@ -35,6 +35,12 @@ export interface Agent {
   branch: string | null;
   /** Claude Code session, resumed on every turn so the agent remembers. */
   sessionId: string | null;
+  /**
+   * The task the current session was started on (builders and checkers).
+   * A different task starts a fresh session, so earlier tasks' history isn't
+   * re-read, and paid for, on every step of the next one.
+   */
+  sessionTaskId?: string | null;
   /** The last running cost total Claude Code reported for this agent's session, to count only what each turn adds. */
   sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
@@ -187,6 +193,16 @@ export interface Task {
   reviews?: Partial<Record<AuditGate, CodeReview>>;
   /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */
   reviewStart?: string;
+  /** What it cost so far: every turn of a builder or checker that held it, from Claude Code's reports. */
+  costUsd?: number;
+  turns?: number;
+  /** The same cost, split by who spent it: the builder ("worker") and each checker. */
+  costByRole?: Partial<Record<Role, number>>;
+  /**
+   * What Cubicle checked, in Markdown: the plan, each check and the cost.
+   * Posted as one comment on the PR (and kept up to date); kept here too, for a branch with no PR.
+   */
+  evidence?: string;
   createdAt: number;
   updatedAt: number;
 }

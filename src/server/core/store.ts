@@ -5,6 +5,7 @@ import type {
   LogEntry,
   Message,
   Party,
+  Role,
   ServerEvent,
   Task,
   TaskSpec,
@@ -65,7 +66,7 @@ export class Store {
     const agents = initial.agents.map((a) => {
       const old = saved.agents?.find((s) => s.id === a.id);
       return old
-        ? { ...a, sessionId: old.sessionId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch, paused: old.paused ?? false }
+        ? { ...a, sessionId: old.sessionId, sessionTaskId: old.sessionTaskId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch, paused: old.paused ?? false }
         : a;
     });
     return new Store(
@@ -216,6 +217,17 @@ export class Store {
     Object.assign(task, patch, { updatedAt: Date.now() });
     this.emit({ type: "task", task: { ...task } });
     return task;
+  }
+
+  /** A turn's cost, counted toward the task its agent held, and split by the agent's role. */
+  addTaskCost(id: string, role: Role, costUsd: number) {
+    const task = this.task(id);
+    if (!task) return;
+    const round = (usd: number) => Math.round(usd * 10_000) / 10_000;
+    task.costUsd = round((task.costUsd ?? 0) + costUsd);
+    task.turns = (task.turns ?? 0) + 1;
+    task.costByRole = { ...task.costByRole, [role]: round((task.costByRole?.[role] ?? 0) + costUsd) };
+    this.emit({ type: "task", task: { ...task } });
   }
 
   tasksWithStatus(...statuses: TaskStatus[]): Task[] {
