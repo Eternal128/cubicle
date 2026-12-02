@@ -76,7 +76,7 @@ These are product rules. Code that breaks them is a bug.
 
 - Workers only ever write inside their own worktree under `.cubicle/desks/`.
 - The lead gets read-only file tools.
-- `open_pull_request` refuses a branch that isn't `feat/<slug>` or a commit with an AI co-author line.
+- `open_pull_request` refuses a branch that isn't `feat/<slug>` (or the ticket branch the human named, [ADR 021](docs/decisions/021-tickets.md)) or a commit with an AI co-author line. A ticket's parts are folded in by Cubicle, never pushed on their own.
 - There is no merge tool, and there never will be.
 - Every agent has a per-turn and a total budget. At the cap it stops and raises an action item.
 - Never put the contents of `.env` files or other secrets into a prompt.

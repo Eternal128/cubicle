@@ -44,6 +44,19 @@ describe("HTTP API", () => {
     expect((await res.json()).error).toMatch(/text/);
   });
 
+  it("starts a ticket when a message names a branch, and says why it can't", async () => {
+    const post = (body: object) => fetch(url("/api/messages"), { method: "POST", body: JSON.stringify(body) });
+    const bad = await post({ text: "PROJ-1: Retry uploads", branch: "main" });
+    expect(bad.status).toBe(409);
+    expect((await bad.json()).error).toMatch(/never works on/);
+
+    const ok = await post({ text: "PROJ-1: Retry uploads", branch: "feature/PROJ-1-retry" });
+    expect(ok.status).toBe(200);
+    const { ticketId } = await ok.json();
+    expect(app.store.task(ticketId)).toMatchObject({ ticket: true, branch: "feature/PROJ-1-retry" });
+    app.orchestrator.stop();
+  });
+
   it("streams a snapshot, then live events", async () => {
     const controller = new AbortController();
     const res = await fetch(url("/api/events"), { signal: controller.signal });

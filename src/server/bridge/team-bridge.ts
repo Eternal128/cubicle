@@ -83,12 +83,17 @@ export function createTeamBridge(findOffice: FindOffice): McpServer {
     {
       description:
         "Hand work to Cubicle's team of agents (a lead, builders, and checkers for QA, security, accessibility, performance and code review), working in parallel in their own copies of this repo. Use it when the user asks for the team, or for a change that's big enough to run alongside you. Cubicle starts in the background if it isn't running. The lead plans first; the plan then shows in team_status as a question for the user.",
-      inputSchema: { request: sendMessageBody.shape.text.describe("What the user wants built, in their words, with any detail they gave") },
+      inputSchema: {
+        request: sendMessageBody.shape.text.describe("What the user wants built, in their words, with any detail they gave"),
+        branch: sendMessageBody.shape.branch.describe(
+          "Only when the user gives a branch name for the work (a ticket's branch, like feature/PROJ-123-add-retry): the team builds it in parts at the same time and ships it as one pull request on that branch",
+        ),
+      },
     },
-    ({ request }) =>
+    ({ request, branch }) =>
       attempt(async () => {
         const url = await findOffice();
-        await call(url, "/api/messages", { method: "POST", body: { text: request } });
+        await call(url, "/api/messages", { method: "POST", body: { text: request, ...(branch ? { branch } : {}) } });
         const state = (await call(url, "/api/state")) as TeamState;
         const lead = state.agents.find((a) => a.role === "lead")?.name ?? "The lead";
         return `Sent to ${lead}, who plans it now. Watch the team at ${url}. Check team_status in a minute: the plan, and anything else the team needs, shows there as questions for the user.`;

@@ -310,3 +310,67 @@ describe("FilePersistence", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe("GitWorkspace tickets", () => {
+  const commitIn = (path: string, file: string, text: string, message: string) => {
+    writeFileSync(join(path, file), text);
+    git(path, "add", ".");
+    git(path, "commit", "-q", "-m", message);
+  };
+
+  it("makes the ticket's branch from the base, and builds parts from it", async () => {
+    const ws = await GitWorkspace.open(repo);
+    await ws.prepareTicketBranch("feature/PROJ-1-retry");
+    expect(git(repo, "rev-parse", "feature/PROJ-1-retry")).toBe(git(repo, "rev-parse", "main"));
+    expect(git(repo, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main"); // your copy stays where it was
+
+    const desk = await ws.createDesk("Ada", "cubicle/task_1/client", "feature/PROJ-1-retry");
+    commitIn(desk.path, "client.ts", "retry\n", "Retry in the client");
+    expect(await ws.branchCommits("cubicle/task_1/client", "feature/PROJ-1-retry")).toEqual(["Retry in the client"]);
+  });
+
+  it("refuses a ticket branch checked out in your own copy", async () => {
+    git(repo, "switch", "-q", "-c", "feature/PROJ-2");
+    const ws = await GitWorkspace.open(repo, "main");
+    await expect(ws.prepareTicketBranch("feature/PROJ-2")).rejects.toThrow(/checked out in your own copy/);
+  });
+
+  it("folds parts built at the same time into the ticket's branch, away from every desk", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const ticket = "feature/PROJ-3";
+    await ws.prepareTicketBranch(ticket);
+    const ada = await ws.createDesk("Ada", "cubicle/t/client", ticket);
+    const linus = await ws.createDesk("Linus", "cubicle/t/ui", ticket);
+    commitIn(ada.path, "client.ts", "retry\n", "Retry in the client");
+    commitIn(linus.path, "ui.ts", "spinner\n", "Show the retry state");
+
+    expect(await ws.foldBranch("cubicle/t/client", ticket, `Fold "Client" into ${ticket}`)).toEqual({ conflicts: [] });
+    expect(await ws.foldBranch("cubicle/t/ui", ticket, `Fold "UI" into ${ticket}`)).toEqual({ conflicts: [] });
+    expect(git(repo, "show", `${ticket}:client.ts`)).toBe("retry");
+    expect(git(repo, "show", `${ticket}:ui.ts`)).toBe("spinner");
+    expect(git(repo, "log", "--format=%s", `main..${ticket}`).split("\n")).toContain(`Fold "UI" into ${ticket}`);
+    expect(existsSync(join(repo, ".cubicle", "fold"))).toBe(false); // its checkout is gone again
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  it("leaves the ticket's branch alone on a conflict, and hands the conflict to the part's desk", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const ticket = "feature/PROJ-4";
+    await ws.prepareTicketBranch(ticket);
+    const ada = await ws.createDesk("Ada", "cubicle/t/a", ticket);
+    const linus = await ws.createDesk("Linus", "cubicle/t/b", ticket);
+    commitIn(ada.path, "README.md", "# from Ada\n", "Ada's readme");
+    commitIn(linus.path, "README.md", "# from Linus\n", "Linus's readme");
+    await ws.foldBranch("cubicle/t/a", ticket, "Fold A");
+    const before = git(repo, "rev-parse", ticket);
+
+    expect(await ws.foldBranch("cubicle/t/b", ticket, "Fold B")).toEqual({ conflicts: ["README.md"] });
+    expect(git(repo, "rev-parse", ticket)).toBe(before);
+
+    expect(await ws.mergeTicket("Linus", ticket)).toEqual({ conflicts: ["README.md"] });
+    expect(readFileSync(join(linus.path, "README.md"), "utf8")).toContain("<<<<<<<");
+    commitIn(linus.path, "README.md", "# from both\n", "Resolve");
+    expect(await ws.foldBranch("cubicle/t/b", ticket, "Fold B")).toEqual({ conflicts: [] });
+    expect(git(repo, "show", `${ticket}:README.md`)).toBe("# from both");
+  });
+});

@@ -2,7 +2,7 @@
 // the gh CLI for pull requests. Every command runs with an argument list,
 // never through a shell, so task titles can't inject anything.
 import { execFile, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
@@ -104,7 +104,7 @@ export class GitWorkspace implements Workspace {
     }
   }
 
-  async createDesk(workerName: string, branch: string): Promise<Desk> {
+  async createDesk(workerName: string, branch: string, from = this.baseBranch): Promise<Desk> {
     const path = this.deskPath(workerName);
     let saved: string | null = null;
     if (existsSync(path)) {
@@ -125,7 +125,7 @@ export class GitWorkspace implements Workspace {
     mkdirSync(join(this.root, ".cubicle", "desks"), { recursive: true });
     const args = (await this.branchExists(branch))
       ? ["worktree", "add", path, branch]
-      : ["worktree", "add", "-b", branch, path, this.baseBranch];
+      : ["worktree", "add", "-b", branch, path, from];
     try {
       await exec("git", [...NO_HOOKS, ...args], this.root);
     } catch (error) {
@@ -237,8 +237,8 @@ export class GitWorkspace implements Workspace {
     return path;
   }
 
-  async branchCommits(branch: string): Promise<string[]> {
-    const out = await exec("git", ["log", `${this.baseBranch}..${branch}`, "--format=%B%x00"], this.root);
+  async branchCommits(branch: string, from = this.baseBranch): Promise<string[]> {
+    const out = await exec("git", ["log", `${from}..${branch}`, "--format=%B%x00"], this.root);
     return out
       .split("\0")
       .map((m) => m.trim())
@@ -302,14 +302,82 @@ export class GitWorkspace implements Workspace {
     const path = this.deskPath(workerName);
     const base = this.hasRemote ? `origin/${this.baseBranch}` : this.baseBranch;
     if (this.hasRemote) await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", this.baseBranch], path);
+    return this.mergeIn(path, base);
+  }
+
+  async mergeTicket(workerName: string, ticketBranch: string): Promise<{ conflicts: string[] }> {
+    return this.mergeIn(this.deskPath(workerName), ticketBranch);
+  }
+
+  /** Merges `ref` into the checkout at `path`, leaving conflicts in place for whoever works there. */
+  private async mergeIn(path: string, ref: string): Promise<{ conflicts: string[] }> {
     try {
-      await exec("git", [...NO_HOOKS, "merge", "--no-edit", base], path);
+      await exec("git", [...NO_HOOKS, "merge", "--no-edit", ref], path);
       return { conflicts: [] };
     } catch (error) {
-      const unmerged = await exec("git", ["diff", "--name-only", "--diff-filter=U"], path).catch(() => "");
-      const conflicts = unmerged.split("\n").filter(Boolean);
+      const conflicts = await this.unmerged(path);
       if (conflicts.length === 0) throw error; // failed for another reason
       return { conflicts };
+    }
+  }
+
+  private async unmerged(path: string): Promise<string[]> {
+    const out = await exec("git", ["diff", "--name-only", "--diff-filter=U"], path).catch(() => "");
+    return out.split("\n").filter(Boolean);
+  }
+
+  /** Where a branch is checked out, if anywhere (the repo itself, or a worktree). */
+  private async checkedOutAt(branch: string): Promise<string | null> {
+    const list = await exec("git", ["worktree", "list", "--porcelain"], this.root).catch(() => "");
+    for (const block of list.split("\n\n")) {
+      const lines = block.split("\n");
+      const path = lines.find((l) => l.startsWith("worktree "))?.slice("worktree ".length);
+      if (path && lines.includes(`branch refs/heads/${branch}`)) return path;
+    }
+    return null;
+  }
+
+  async prepareTicketBranch(branch: string): Promise<void> {
+    if (await this.branchExists(branch)) {
+      const at = await this.checkedOutAt(branch);
+      if (at && realpathSync(at) === realpathSync(this.root)) {
+        throw new Error(
+          `${branch} is checked out in your own copy of the repo, and Cubicle never works in your copy. Switch it to another branch first (git switch ${this.baseBranch}), then try again.`,
+        );
+      }
+      return;
+    }
+    if (this.hasRemote) {
+      // Made on GitHub already (from the ticket tracker, say): build on what's there.
+      const fetched = await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`], this.root).then(
+        () => true,
+        () => false,
+      );
+      if (fetched) {
+        await exec("git", ["branch", branch, `origin/${branch}`], this.root);
+        return;
+      }
+    }
+    await exec("git", ["branch", branch, this.baseBranch], this.root);
+  }
+
+  async foldBranch(part: string, into: string, message: string): Promise<{ conflicts: string[] }> {
+    // A checkout of its own, away from every desk and from your copy, removed again after.
+    const path = join(this.root, ".cubicle", "fold");
+    await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+    await exec("git", ["worktree", "prune"], this.root).catch(() => undefined);
+    await exec("git", [...NO_HOOKS, "worktree", "add", path, into], this.root);
+    try {
+      await exec("git", [...NO_HOOKS, "merge", "--no-ff", "-m", message, part], path);
+      return { conflicts: [] };
+    } catch (error) {
+      const conflicts = await this.unmerged(path);
+      await exec("git", ["merge", "--abort"], path).catch(() => undefined);
+      if (conflicts.length === 0) throw error;
+      return { conflicts };
+    } finally {
+      await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+      await exec("git", ["worktree", "prune"], this.root).catch(() => undefined);
     }
   }
 

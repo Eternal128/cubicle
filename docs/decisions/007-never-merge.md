@@ -1,6 +1,6 @@
 # 007: Cubicle never merges and never pushes to main
 
-**Status:** Accepted
+**Status:** Accepted. Amended by [ADR 021](021-tickets.md): Cubicle also pushes a ticket branch the human named, and folds a ticket's parts into it locally. It still never merges into the base branch.
 
 ## Context
 Autonomous agents writing code is useful only if a human stays in control of what ships.

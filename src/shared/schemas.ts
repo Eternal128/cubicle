@@ -14,6 +14,8 @@ export const sendMessageBody = z.strictObject({
   /** An agent id. Defaults to the lead. */
   to: z.string().optional(),
   text: text(4000),
+  /** Makes the message one ticket, built in parts and shipped on this branch (Cubicle checks the name). */
+  branch: z.string().trim().min(1).max(120).optional(),
 });
 export type SendMessageBody = z.infer<typeof sendMessageBody>;
 

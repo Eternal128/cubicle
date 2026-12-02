@@ -5,13 +5,18 @@ const cwd = "/work/shop";
 
 describe("parseCli", () => {
   it("starts the office for the current folder by default", () => {
-    expect(parseCli([], cwd)).toEqual({ kind: "start", repoDir: cwd, port: 4747, workers: undefined, demo: false, open: true, request: null });
+    expect(parseCli([], cwd)).toEqual({ kind: "start", repoDir: cwd, port: 4747, workers: undefined, demo: false, open: true, request: null, branch: null });
   });
 
   it("takes a request, like claude does, quoted or not", () => {
     expect(parseCli(["Add a dark mode toggle"], cwd)).toMatchObject({ kind: "start", request: "Add a dark mode toggle" });
     expect(parseCli(["add", "dark", "mode", "--demo"], cwd)).toMatchObject({ kind: "start", demo: true, request: "add dark mode" });
     expect(parseCli(["  Fix the login bug  ", "--no-open", "--port", "0"], cwd)).toMatchObject({ request: "Fix the login bug", open: false, port: 0 });
+  });
+
+  it("takes a ticket's branch with --branch, and only with a request", () => {
+    expect(parseCli(["--branch", "feature/PROJ-12-retry", "PROJ-12: add retry"], cwd)).toMatchObject({ request: "PROJ-12: add retry", branch: "feature/PROJ-12-retry" });
+    expect(() => parseCli(["--branch", "feature/PROJ-12-retry"], cwd)).toThrow(/needs one: cubicle --branch feature\/PROJ-12-retry "What the ticket asks for"/);
   });
 
   it("treats a lone unknown word as a typo, not a request for a paid team", () => {

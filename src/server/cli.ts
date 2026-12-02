@@ -24,6 +24,9 @@ An AI dev team that checks its own work, in an office you can watch.
 Usage
   cubicle [options]              Start the office for this repo
   cubicle "<request>" [options]  Start it with the team already on your request
+  cubicle --branch <name> "<ticket>"
+                                 One ticket, on a branch you name: the whole team
+                                 builds it in parts, and it ships as one PR
   cubicle doctor [--repo p]      Check that everything Cubicle needs is ready
   cubicle mcp                    Cubicle's team as tools for your own Claude Code (see below)
 
@@ -41,6 +44,9 @@ Options
   --workers <n>     How many workers, 1-8 (default: 2, or .cubicle/config.json)
   --port <n>        Port for the office (default: 4747; the next free one if taken)
   --demo            A simulated team on a made-up repo. No API key, no cost.
+  --branch <name>   Ship the request as one ticket on this branch, e.g.
+                    feature/PROJ-123-add-retry (made from the base branch,
+                    or taken from GitHub if it's already there)
   --no-open         Don't open the browser
   -v, --version     Print the version
   -h, --help        Show this help
@@ -86,7 +92,7 @@ async function main() {
     process.exitCode = (await doctor(command.repoDir)) ? 0 : 1;
     return;
   }
-  const { repoDir, demo, port, request } = command;
+  const { repoDir, demo, port, request, branch } = command;
 
   if (!demo) {
     const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
@@ -125,8 +131,12 @@ async function main() {
   }
   if (app.resumed.length > 0) console.log(`\n  Picked back up: ${listNames(app.resumed)} kept working while Cubicle was closed.`);
   if (request) {
-    app.ask(request);
-    console.log(`\n  Asked ${app.store.lead().name}: "${request}". The team is on it; follow along in the office.`);
+    try {
+      await app.ask(request, branch ?? undefined);
+      console.log(`\n  Asked ${app.store.lead().name}: "${request}"${branch ? ` as one ticket on ${branch}` : ""}. The team is on it; follow along in the office.`);
+    } catch (error) {
+      console.log(`\n  Couldn't start that ticket: ${(error as Error).message}`);
+    }
   } else if (unfinished > 0) {
     console.log(`\n  ${unfinished} unfinished task(s) from last time. Click "Start team" to pick them back up.`);
   }

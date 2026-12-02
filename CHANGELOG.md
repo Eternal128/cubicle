@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### One ticket, one branch, the whole team on it
+- `cubicle --branch feature/PROJ-123-add-retry "PROJ-123: …"` ships the request as one ticket, on the branch you name. The lead splits it into parts, and every builder works on one at the same time, each in their own copy.
+- Cubicle checks each finished part like a pull request, then folds it into your branch. When two parts change the same lines, the second one goes back to its builder with the conflict to resolve.
+- When every part is in, Cubicle checks the whole branch, pushes it, and opens one pull request. QA, the auditors and the reviewer read the ticket as a whole.
+- The branch name follows git's rules and your team's, never `main` or your base branch. If it's already on GitHub (made from your ticket tracker, say), Cubicle builds on it.
+- Also from your own Claude Code (`team_request` takes a `branch`) and the API (`POST /api/messages` with `branch`). See [ADR 021](docs/decisions/021-tickets.md).
+
 ## 1.0.1
 
 Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.

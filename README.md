@@ -136,12 +136,21 @@ Or put the first request right on the command line: `cubicle "Add a dark mode to
 | `--workers <n>` | How many builders, 1 to 8 (default 2) |
 | `--port <n>` | Port for the office (default 4747, or the next free one) |
 | `--repo <path>` | Work on another repo (default: the current folder) |
+| `--branch <name>` | Ship the request as one ticket on your branch (see below) |
 | `--demo` | The simulated team. No API key, no cost |
 | `--no-open` | Don't open the browser |
 
 Tell Dr. Deadline what you'd like built. The lead shows you its plan in **Needs you** first, like Claude Code does: click **Start** (or press <kbd>1</kbd>) to hand out the tasks, or type what to change. Nobody touches the code until you start. Questions from the team come with choices you can click.
 
 Everything else is in **Settings** in the app, and is saved to `.cubicle/config.json` in your repo.
+
+**One ticket, one branch, one pull request.** At work, a ticket often comes with a branch name you have to use. Give it with `--branch`:
+
+```bash
+cubicle --branch feature/PROJ-123-add-retry "PROJ-123: Retry failed uploads three times, and show the retry state"
+```
+
+The lead splits the ticket into parts, and the builders build them at the same time, each in their own copy. Cubicle folds each finished part into your branch, then checks the whole branch (QA, auditors, review) and opens **one** pull request for it. If two parts change the same lines, the builder of the second part resolves the conflict. Cubicle makes the branch from your base branch, or uses it if it's already on GitHub. Switch your own copy off it first: Cubicle never works in your copy. See [ADR 021](docs/decisions/021-tickets.md).
 
 **Or hand work to the team from your own Claude Code.** Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
 
@@ -217,13 +226,13 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 Cubicle is built so a confused or misbehaving agent can't do real damage:
 
 - **No keys in your history.** Before Cubicle pushes a branch, it scans every commit on it for private keys and API tokens (AWS, GitHub, Anthropic, OpenAI, Stripe, Slack, Google, npm), and refuses to push one, even if a later commit deleted it.
-- **Agents can't push or merge.** `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. Cubicle pushes a builder's own `feat/` branch only when it opens their PR.
+- **Agents can't push or merge.** `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. Cubicle pushes a builder's own `feat/` branch only when it opens their PR, and your ticket branch only once every part is in and checked.
 - **Each builder works in its own worktree.** The lead can read your repo but can't edit it.
 - **Every command runs in a sandbox.** Agents' commands, and any script they start, use Claude Code's own sandbox: they write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites you allow (package registries to start). An agent that needs another site asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. Agents can't edit Claude Code's own config (`.claude/`, `.mcp.json`) to loosen their limits, and QA, the reviewer and the auditors ignore the settings in the branch they check. See [ADR 020](docs/decisions/020-sandboxed-commands.md).
 - **Your shell's secrets stay yours.** Agents don't get tokens, keys, passwords or URLs with passwords in them from your environment, unless you pass them on.
 - **Spending caps** apply per turn and per agent.
 - **It only runs on your own machine.** The server listens only on `127.0.0.1` and rejects requests from other sites. Each agent's tool access needs a secret that changes every run.
-- **No AI attribution in your history.** Cubicle refuses commits with AI co-author lines and branches not named `feat/…`.
+- **No AI attribution in your history.** Cubicle refuses commits with AI co-author lines. It pushes only `feat/…` branches, or a ticket branch you named yourself.
 
 What leaves your machine (no telemetry, ever), how each agent is contained, and the risks that are still yours are in the [threat model](docs/threat-model.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
