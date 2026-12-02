@@ -9,7 +9,7 @@
 You approve the plan. Builders write the code, each on their own branch.<br/>
 Testers, auditors and a code reviewer check every change and send it back until it's right. You merge what's worth merging.
 
-[![npm](https://img.shields.io/npm/v/@eternal128/cubicle?color=4b4bd8)](https://www.npmjs.com/package/@eternal128/cubicle)
+[![npm](https://img.shields.io/npm/v/cubicle-ai?color=4b4bd8)](https://www.npmjs.com/package/cubicle-ai)
 [![CI](https://github.com/Eternal128/cubicle/actions/workflows/ci.yml/badge.svg)](https://github.com/Eternal128/cubicle/actions/workflows/ci.yml)
 ![Node](https://img.shields.io/badge/node-%E2%89%A522.12-3c873a)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -27,7 +27,7 @@ Testers, auditors and a code reviewer check every change and send it back until 
 **See it first, for free.** A simulated team builds features for a sample online store. No API key, no account, no cost:
 
 ```bash
-npx @eternal128/cubicle --demo
+npx cubicle-ai --demo
 ```
 
 Your browser opens the office. Click the suggested request in the chat and watch the team plan it, build it, test it, and stop to ask you a question.
@@ -38,7 +38,7 @@ Your browser opens the office. Click the suggested request in the chat and watch
 
 ```bash
 cd your-project
-npx @eternal128/cubicle "Add a CONTRIBUTING.md with setup, test and PR steps"
+npx cubicle-ai "Add a CONTRIBUTING.md with setup, test and PR steps"
 ```
 
 The office opens with the team already on your request, the way `claude "…"` starts Claude Code. Leave the request out to just open the office and tell the lead in the chat.
@@ -103,10 +103,10 @@ The lead and two builders start by default. Hire checkers, rename people, add bu
 ### 1. Install
 
 ```bash
-npm install -g @eternal128/cubicle
+npm install -g cubicle-ai
 ```
 
-Or skip installing and use `npx @eternal128/cubicle` each time.
+Or skip installing and use `npx cubicle-ai` each time.
 
 | You need | Why |
 | --- | --- |
