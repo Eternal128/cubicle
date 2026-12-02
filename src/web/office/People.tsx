@@ -2,13 +2,20 @@
 // choreography.ts decides the errands; this component moves each person
 // along route() at walking pace, waits at the errand, then heads home.
 // Drawn above the furniture so walkers never disappear behind a partition.
-import { useEffect, useRef, useState } from "react";
-import type { Agent, TeamState } from "../../shared/types.js";
+//
+// Walking is drawn outside React: each frame writes the new position into the
+// transform of the person's <g> and their name tag's <g>. React re-renders only
+// when the scene (scene.ts) changes: who is shown, the draw order, a pose, a
+// direction, a tag lift. Re-rendering every person on every frame was most of
+// the office's work while the team moved about.
+import { memo, type RefCallback, useCallback, useEffect, useRef, useState } from "react";
+import type { TeamState } from "../../shared/types.js";
 import type { Facing } from "./pixel/person.js";
 import { NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
 import { latestLine } from "./dialog.js";
 import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
+import { EMPTY_SCENE, onGrid, type Placed, sameScene, type Scene, sceneOf, translate } from "./scene.js";
 
 const SPEED = 150; // office units per second
 const MAX_QUEUE = 4;
@@ -26,18 +33,18 @@ interface Walker {
   queue: Errand[];
 }
 
+/** Where a person was last drawn, and their tag's lift, so unchanged frames write nothing. */
 interface Drawn {
   x: number;
   y: number;
-  pose: Pose;
-  facing: Facing;
+  lift: number;
 }
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function People({
+export const People = memo(function People({
   state,
   places,
   width,
@@ -54,9 +61,35 @@ export function People({
   const walkers = useRef(new Map<string, Walker>());
   const stateRef = useRef(state);
   const prevState = useRef<TeamState | null>(null);
-  const [drawn, setDrawn] = useState<Record<string, Drawn>>({});
+  const [scene, setScene] = useState<Scene>(EMPTY_SCENE);
+  const sceneRef = useRef(scene);
   const now = useNow(400);
-  const drawnRef = useRef(drawn);
+  // Positions live here and in the DOM, not in React state.
+  const drawn = useRef(new Map<string, Drawn>());
+  const bodies = useRef(new Map<string, SVGGElement>());
+  const tags = useRef(new Map<string, SVGGElement>());
+
+  // A person's <g>, or their tag's, as React mounts it: remember it and put it
+  // where its person is now. Cached per id so React doesn't swap refs every render.
+  const refs = useRef(new Map<string, RefCallback<SVGGElement>>());
+  const refFor = useCallback((kind: "body" | "tag", id: string): RefCallback<SVGGElement> => {
+    const key = `${kind}:${id}`;
+    let ref = refs.current.get(key);
+    if (!ref) {
+      ref = (el) => {
+        if (!el) return;
+        const els = kind === "body" ? bodies.current : tags.current;
+        els.set(id, el);
+        const d = drawn.current.get(id);
+        if (d) setTransform(el, kind === "body" ? translate(d.x, d.y) : translate(d.x, d.y - d.lift));
+        return () => {
+          if (els.get(id) === el) els.delete(id);
+        };
+      };
+      refs.current.set(key, ref);
+    }
+    return ref;
+  }, []);
 
   // New state: queue errands for whatever just happened.
   useEffect(() => {
@@ -94,9 +127,7 @@ export function People({
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const current = stateRef.current;
-      const next: Record<string, Drawn> = {};
-      let changed = false;
-
+      const placed: Placed[] = [];
       for (const agent of current.agents) {
         let w = walkers.current.get(agent.id);
         const home = homeFor(agent, current);
@@ -133,16 +164,23 @@ export function People({
         }
 
         const pose: Pose = w.path ? "walking" : samePlace(w.at, { kind: "desk" }) ? "seated" : w.at.kind === "sofa" ? "lounging" : "standing";
-        // Whole art pixels only, so sprites stay crisp while they move.
-        const d = { x: Math.round(w.pos.x / 3) * 3, y: Math.round(w.pos.y / 3) * 3, pose, facing: w.facing };
-        next[agent.id] = d;
-        const old = drawnRef.current[agent.id];
-        if (!old || old.x !== d.x || old.y !== d.y || old.pose !== d.pose || old.facing !== d.facing) changed = true;
+        placed.push({ id: agent.id, ...onGrid(w.pos), pose, facing: w.facing });
       }
 
-      if (changed) {
-        drawnRef.current = next;
-        setDrawn(next);
+      const next = sceneOf(placed);
+      for (const p of placed) {
+        const lift = next.lifts[p.id] ?? 0;
+        const old = drawn.current.get(p.id);
+        if (old && old.x === p.x && old.y === p.y && old.lift === lift) continue;
+        drawn.current.set(p.id, { x: p.x, y: p.y, lift });
+        const body = bodies.current.get(p.id);
+        const tag = tags.current.get(p.id);
+        if (body) setTransform(body, translate(p.x, p.y));
+        if (tag) setTransform(tag, translate(p.x, p.y - lift));
+      }
+      if (!sameScene(sceneRef.current, next)) {
+        sceneRef.current = next;
+        setScene(next);
       }
       frame = requestAnimationFrame(tick);
     };
@@ -151,42 +189,43 @@ export function People({
     return () => cancelAnimationFrame(frame);
   }, [places]);
 
-  // Draw back to front (by y), so people lower on screen stand in front.
-  const order = state.agents.filter((a) => drawn[a.id]).sort((a, b) => drawn[a.id]!.y - drawn[b.id]!.y);
-  // People sitting side by side on the sofa: stagger their tags so they don't overlap.
-  const lift = new Map<string, number>();
-  order
-    .filter((a) => drawn[a.id]!.pose === "lounging")
-    .sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x)
-    .forEach((a, i) => lift.set(a.id, i * 22)); // each sitter's tag one row higher, so three never overlap
   // Who's talking: the newest speaker's name tag says so; the words go in the caption, not over their head.
   const talking = latestLine(state, now)?.agentId ?? null;
+  const byId = new Map(state.agents.map((a) => [a.id, a]));
+  // Back to front (by y), so people lower on screen stand in front.
+  const shown = scene.order.flatMap((id) => {
+    const agent = byId.get(id);
+    const look = scene.looks[id];
+    return agent && look ? [{ agent, ...look }] : [];
+  });
+  // Drawn at the origin: the frame loop moves each <g> to where its person is.
   return (
     <g className="people">
-      {order.map((agent: Agent) => {
-        const d = drawn[agent.id]!;
-        return (
-          <g key={agent.id} className={`person${selectedId === agent.id ? " selected" : ""}`} onClick={() => onSelect(agent.id)}>
-            <PixelPerson agent={agent} x={d.x} y={d.y} pose={d.pose} facing={d.facing} />
-          </g>
-        );
-      })}
-      {order.map((agent: Agent) => {
-        const d = drawn[agent.id]!;
-        return (
-          <g key={`tag-${agent.id}`} className="tag-layer" onClick={() => onSelect(agent.id)}>
-            <NameTag
-              agent={agent}
-              x={d.x}
-              y={d.y - (lift.get(agent.id) ?? 0)}
-              showActivity={d.pose === "seated" && agent.status !== "off"}
-              talking={talking === agent.id}
-            />
-          </g>
-        );
-      })}
+      {shown.map(({ agent, pose, facing }) => (
+        <g
+          key={agent.id}
+          ref={refFor("body", agent.id)}
+          className={`person${selectedId === agent.id ? " selected" : ""}`}
+          onClick={() => onSelect(agent.id)}
+        >
+          <PixelPerson agent={agent} x={0} y={0} pose={pose} facing={facing} />
+        </g>
+      ))}
+      {shown.map(({ agent, pose }) => (
+        <g key={`tag-${agent.id}`} ref={refFor("tag", agent.id)} className="tag-layer" onClick={() => onSelect(agent.id)}>
+          <NameTag agent={agent} x={0} y={0} showActivity={pose === "seated" && agent.status !== "off"} talking={talking === agent.id} />
+        </g>
+      ))}
     </g>
   );
+});
+
+/**
+ * Moves a person's <g> without React. Skips writing an unchanged value: even
+ * that counts as a change to the page, and the probe in test/e2e counts them.
+ */
+function setTransform(el: SVGGElement, transform: string) {
+  if (el.getAttribute("transform") !== transform) el.setAttribute("transform", transform);
 }
 
 /** A clock that ticks while a line might need to appear or disappear. */
