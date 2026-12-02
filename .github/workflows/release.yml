@@ -2,9 +2,9 @@ name: Release
 
 # Push a version tag (git tag v1.0.0 && git push origin v1.0.0) to build,
 # test and publish the package:
-#   - to npm, when the NPM_TOKEN secret is set: npx @eternal128/cubicle
+#   - to npm, when the NPM_TOKEN secret is set: npx cubicle-ai
 #   - as a GitHub Release with the packed file attached:
-#     npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/eternal128-cubicle-1.0.0.tgz
+#     npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/cubicle-ai-1.0.0.tgz
 on:
   push:
     tags: ["v*.*.*"]
@@ -48,7 +48,7 @@ jobs:
       - run: npm pack
       - name: Smoke-test the packed install
         run: |
-          npm install -g ./eternal128-cubicle-*.tgz
+          npm install -g ./cubicle-ai-*.tgz
           cubicle --version
           cubicle --demo --no-open --port 4810 & sleep 3
           curl -sf http://localhost:4810/api/state > /dev/null
@@ -68,4 +68,4 @@ jobs:
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" ./eternal128-cubicle-*.tgz --title "Cubicle ${GITHUB_REF_NAME}" --notes-file release-notes.md
+        run: gh release create "${GITHUB_REF_NAME}" ./cubicle-ai-*.tgz --title "Cubicle ${GITHUB_REF_NAME}" --notes-file release-notes.md

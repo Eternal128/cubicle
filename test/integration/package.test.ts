@@ -25,7 +25,7 @@ describe("the published package", () => {
   }, 60_000);
 
   it("prepare does nothing in an installed package, so it can't break an install", () => {
-    const installed = mkdtempSync(`${tmpdir()}/cubicle-installed-`); // no src/: like node_modules/@eternal128/cubicle
+    const installed = mkdtempSync(`${tmpdir()}/cubicle-installed-`); // no src/: like node_modules/cubicle-ai
     const out = execFileSync(process.execPath, [PREPARE], { cwd: installed, encoding: "utf8" });
     expect(out).toBe("");
   });

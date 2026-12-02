@@ -28,7 +28,7 @@ Usage
   cubicle mcp                    Cubicle's team as tools for your own Claude Code (see below)
 
 Without installing:
-  npx @eternal128/cubicle "Add a dark mode toggle"
+  npx cubicle-ai "Add a dark mode toggle"
 
 Use it from Claude Code
   claude mcp add cubicle -- cubicle mcp
