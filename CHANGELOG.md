@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### No secrets pushed
+- Before Cubicle pushes a branch (a builder's pull request, or QA's tests), it scans every commit on it for private keys and API tokens: AWS, GitHub, Anthropic, OpenAI, Stripe live, Slack, Google and npm. A key added and later deleted still counts, because pushing would publish it in the history.
+- The agent is told what kind of key it found and where (never the value), and how to take it out of the history. Made-up values that say "example" or "fake" pass.
+
 ### One command to start
 - `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
 - Nothing to install first: `npx cubicle-ai "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
