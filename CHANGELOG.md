@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixes
+- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+
 ### A quality and cost report
 - `cubicle report` prints what the team did, what the checks caught and what it cost, from your repo's saved history in `.cubicle/`. It counts tasks done, in checks and open; PRs opened and merged; for each check, how many tasks passed first time, how many it sent back, and its findings by severity; QA's test runs; your decisions (questions answered and dismissed, plans started and changed); and cost in total, per role and per merged PR.
 - `--since 2026-11-01` counts only what happened from that date on. `--json` prints the whole report as JSON.
