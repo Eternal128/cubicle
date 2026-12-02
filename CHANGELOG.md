@@ -20,6 +20,11 @@
 - `--csv <folder>` writes an audit export: one CSV file each for tasks, checks, findings, decisions and costs. Names with commas or quotes survive (RFC 4180), and text a spreadsheet would run as a formula is made safe.
 - Cost per task comes from what Cubicle now saves on each task. Tasks from before that say "not recorded" rather than guess.
 
+### A benchmark for the checkers
+- `bench/gates/` measures whether Cubicle's checkers catch mistakes a single agent ships, on the same model: `node bench/gates/run.mjs`. Version 1 has six tasks on a tiny shop. Version 2 (`--suite v2`) has six harder ones on a bookshop, with no hints in the code: reading another customer's order, fetching internal addresses, an unlimited search, an error a screen reader never hears, a discount applied twice, and a CSV export that breaks on names with commas.
+- Each task is scored by hidden checks, and the checks are tested themselves: a correct and a trap-falling solution per task, run in `npm test`.
+- `--lead-model` and `--checker-model` run a cheaper lead or cheaper checkers. Results so far are in `bench/gates/RESULTS.md`, including the runs that went badly.
+
 ### Fixes
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
