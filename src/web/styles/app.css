@@ -993,6 +993,7 @@ code,
 .question {
   margin: 2px 0 10px;
   font-weight: 550;
+  white-space: pre-line; /* a question can list what it's about, one per line */
 }
 .answer {
   display: flex;

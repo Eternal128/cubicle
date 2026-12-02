@@ -223,8 +223,35 @@ function SpecSummary({ task }: { task: Task }) {
               : task.build.tested.skipReason}
           </p>
         )}
+        {task.costUsd !== undefined && (
+          <p className="spec-tested">
+            <strong>Cost:</strong> ${task.costUsd.toFixed(2)} over {task.turns ?? 0} turn{task.turns === 1 ? "" : "s"}, builder and checks
+          </p>
+        )}
+        {/* With a PR, this is a comment on it. Without one, copy it into the PR you open yourself. */}
+        {task.evidence && !/\/pull\/\d+/.test(task.prUrl ?? "") && <CopyEvidence text={task.evidence} />}
       </div>
     </details>
+  );
+}
+
+/** What Cubicle checked, as Markdown to paste into a pull request opened by hand. */
+function CopyEvidence({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <p className="spec-tested">
+      <button
+        type="button"
+        className="btn small"
+        title="The plan, each check and the cost, as Markdown for your pull request"
+        onClick={() => void navigator.clipboard?.writeText(text).then(() => setCopied(true))}
+      >
+        Copy what Cubicle checked
+      </button>{" "}
+      <span role="status" className="muted small">
+        {copied ? "Copied" : ""}
+      </span>
+    </p>
   );
 }
 
