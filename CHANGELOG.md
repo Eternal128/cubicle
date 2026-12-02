@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### One look, one set of icons
+- Every colour, font size and corner radius in the UI comes from `styles/tokens.css`: five text sizes for the frame (the office art keeps its own), and two corner sizes (12px for panels and cards, 8px for controls). A unit test fails if a raw value creeps back in.
+- The frame uses cool greys, so the warm office art carries the colour. The accent now means "your turn": primary actions, unread counts and anything waiting on you. "Waiting for you" uses it too, so it no longer looks like a second purple.
+- Muted text is darker in light mode (5:1 on white) and lighter in dark mode, so it meets WCAG AA.
+- Buttons use one icon set ([Phosphor](https://phosphoricons.com), MIT, regular weight) instead of a mix of drawn icons and text symbols. Settings has a gear you can't mistake for the theme switch's sun.
+
 ### The office keeps the whole screen
 - Chat, the task board, the activity feed and the team now live in a side panel beside the office instead of floating over it. Questions and plans waiting on you sit at the top of the panel whenever there are any, so they're never behind a tab. On a phone the office goes on top and the panel below it.
 - The top bar says what the team is doing in words ("2 building, 1 in checks"). The "1 question for you" pill is gone: Needs you shows the question, and the tab title still counts it.

@@ -7,20 +7,21 @@
   color-scheme: light;
 
   /* Surfaces */
-  --bg: #f4f3ef;
+  /* Cool greys for the frame, so the warm office art carries the colour. */
+  --bg: #f4f4f5;
   --surface: #ffffff;
-  --surface-2: #faf9f6;
-  --sunken: #ecebe6;
+  --surface-2: #fafafa;
+  --sunken: #ededf0;
   --line: rgb(20 20 30 / 0.09);
   --line-strong: rgb(20 20 30 / 0.16);
 
   /* Text */
   --ink: #17171c;
   --ink-2: #4b4b55;
-  --ink-3: #7b7b86;
+  --ink-3: #686873; /* 5:1 on white: muted, but still readable (WCAG AA) */
   --on-accent: #ffffff;
 
-  /* Brand */
+  /* Brand. The accent means "your turn": primary actions and anything waiting on you. Nothing else wears it. */
   --accent: #4b4bd8;
   --accent-soft: rgb(75 75 216 / 0.1);
 
@@ -28,7 +29,7 @@
   --idle: #9a9aa5;
   --thinking: #d9a21b;
   --working: #1f9d63;
-  --waiting: #8b5cf6;
+  --waiting: var(--accent);
   --error: #dc3d3d;
   --off: #c4c4cb;
 
@@ -50,10 +51,57 @@
   --paper: #ffffff;
   --whiteboard: #ffffff;
 
-  /* Shape and motion */
+  /* Shape: panels and cards 12px, controls 8px, inline code 4px, counts and dots fully round. */
+  --radius-xs: 4px;
   --radius-sm: 8px;
   --radius: 12px;
-  --radius-lg: 16px;
+  --radius-full: 999px;
+  /* The office's name tags, drawn at the art's scale. */
+  --art-radius-tag: 7px;
+  --art-radius-chip: 3px;
+
+  /* Fixed colours that read the same in both themes. */
+  --on-color: #ffffff; /* text on an agent's own colour */
+  --scrim: rgb(0 0 0 / 0.35);
+  --shadow-sm: 0 1px 2px rgb(20 20 30 / 0.04);
+  --qa-ink: #1f8f88;
+  --col-spec: #5bc0d8;
+  --col-checks: #f2994a;
+  /* Each specialty's colour, on name tags and cards. */
+  --skill-frontend: #f472b6;
+  --skill-backend: #60a5fa;
+  --skill-testing: #4ade80;
+  --skill-devops: #fbbf24;
+  --skill-qa: #2fbfb6;
+  --skill-review: #6f7fd1;
+  --skill-docs: #c084fc;
+  /* The desk console: a terminal, dark in both themes. */
+  --console-bg: #1d1a24;
+  --console-text: #e9e4f5;
+  --console-input: #f4f0ff;
+  --console-prompt: #8be28b;
+  --console-ok: #8be28b;
+  --console-bad: #ff8a8a;
+  --console-link: #8ab4ff;
+  /* Name tags in the office: dark pills, the same in both themes. */
+  --art-tag-ink: #ffffff;
+  --art-tag-shadow: rgb(0 0 0 / 0.25);
+  --art-tag-chip: rgb(255 255 255 / 0.18);
+  --art-tag-skill: rgb(255 255 255 / 0.22);
+  --art-tag-muted: rgb(255 255 255 / 0.78);
+  --art-hover: rgb(255 255 255 / 0.12);
+
+  /* Type: one scale for the frame; the office art has its own sizes, set at its scale. */
+  --text-label: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --art-text-tiny: 9px;
+  --art-text-small: 10px;
+  --art-text-plate: 16px;
+  --art-text-count: 26px;
   --shadow: 0 1px 2px rgb(20 20 30 / 0.05), 0 6px 20px rgb(20 20 30 / 0.06);
   --shadow-lg: 0 2px 6px rgb(20 20 30 / 0.06), 0 24px 48px rgb(20 20 30 / 0.12);
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -159,7 +207,7 @@
 
   --ink: #f1f1f4;
   --ink-2: #b9b9c3;
-  --ink-3: #85858f;
+  --ink-3: #8e8e99;
 
   --accent: #8b8bff;
   --accent-soft: rgb(139 139 255 / 0.14);
@@ -167,7 +215,7 @@
   --idle: #6e6e7a;
   --thinking: #f0b93a;
   --working: #3ccf8e;
-  --waiting: #a78bfa;
+  --waiting: var(--accent);
   --error: #ff6b6b;
   --off: #3d3d47;
 
@@ -188,6 +236,8 @@
   --paper: #e9e9ee;
   --whiteboard: #23232b;
 
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.25);
+  --qa-ink: #4fd1c5;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px rgb(0 0 0 / 0.25);
   --shadow-lg: 0 2px 6px rgb(0 0 0 / 0.3), 0 24px 48px rgb(0 0 0 / 0.45);
 
