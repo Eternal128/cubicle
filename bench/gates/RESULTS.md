@@ -77,12 +77,12 @@ Both stricter answers are now reference solutions that must score clean, in `npm
 ### What it shows
 
 - **The team avoided one trap that Claude Code alone fell into.** But the credit goes to the lead's spec, not a checker. The lead wrote "Results are capped at 20" into the acceptance criteria, and the builder did it first time. No checker sent anything back on any task.
-- **The performance auditor never saw the search task.** Cubicle routed it as a security task, so the auditor whose job it was didn't run. That's a routing gap to fix: an endpoint that returns a list should reach the performance auditor.
+- **The performance auditor never saw the search task.** Cubicle routed it as a security task, so the auditor whose job it was didn't run. That was a routing gap, and it's fixed now: a task that adds a search API, an export or anything that returns every row reaches the performance auditor.
 - **Sonnet alone is good at these.** It avoided 5 of 6 traps with no hints, often more carefully than asked. One run per task is a small sample: a single miss either way moves the result a lot. The next runs need more repeats (`--runs 3`) and a cheaper builder, where mistakes are more common.
 - **Cost:** the team cost 3.9x Claude Code alone, $0.94 a task against $0.24.
 
 ### What's next
 
-1. **Route list endpoints to the performance auditor.** Run 3's search task should have reached it.
-2. **More runs, and a cheaper builder.** Repeat each task three times (`--runs 3`), and run a Haiku builder, where mistakes are more common and the checkers have something to catch.
-3. **Count what the checkers catch, not only the end result**: send-backs, and which finding led to the fix. Then a win can be credited to the right part of the team.
+1. **More runs, and a cheaper builder.** Repeat each task three times (`--runs 3`), and run a Haiku builder, where mistakes are more common and the checkers have something to catch.
+2. **Count what the checkers catch, not only the end result**: send-backs, and which finding led to the fix. Then a win can be credited to the right part of the team.
+3. **Run version 2 again** now that list endpoints reach the performance auditor, to see whether it catches the search trap by itself.
