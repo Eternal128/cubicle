@@ -1,13 +1,15 @@
-import { Caption } from "./office/Caption.js";
+// The app's frame: a top bar, the office, and a side panel beside it (never
+// on top of it). Only the caption line, the zoom buttons and short-lived notes
+// sit over the office, so the whole floor stays visible while the team works.
+// On a phone the office goes on top and the panel below it.
 import { Suspense, useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions, readyToMerge } from "./data/reducer.js";
 import { useTeam } from "./data/useTeam.js";
+import { Caption } from "./office/Caption.js";
 import { Office } from "./office/Office.js";
-import { ActionItems } from "./panels/ActionItems.js";
 import {
-  ActivityFeed,
   AgentDrawer,
   DebugPanel,
   DrawerSkeleton,
@@ -16,9 +18,12 @@ import {
   preloadPanels,
   SettingsModal,
   ShortcutHelp,
-  TaskBoard,
   Welcome,
 } from "./panels/lazy.js";
+import { useMuted, useSounds } from "./sound/useSounds.js";
+import { Rail, type RailTab } from "./ui/Rail.js";
+import { useTheme } from "./ui/theme.js";
+import { Logo, TopBar } from "./ui/TopBar.js";
 
 const WELCOME_KEY = "cubicle:welcomed";
 const welcomed = () => {
@@ -28,18 +33,14 @@ const welcomed = () => {
     return true;
   }
 };
-import { ChatPanel } from "./panels/ChatPanel.js";
-import { useMuted, useSounds } from "./sound/useSounds.js";
-import { useTheme } from "./ui/theme.js";
-import { Logo, TopBar } from "./ui/TopBar.js";
 
 export function App() {
   const { state, connection } = useTeam();
   useSounds(state);
   const [selected, setSelected] = useState<string | null>(null);
-  // Open from the start on wide screens; on a phone the office comes first.
-  const [chatOpen, setChatOpen] = useState(() => typeof window === "undefined" || window.innerWidth >= 760);
-  const [sheet, setSheet] = useState<"board" | "activity" | "debug" | null>(null);
+  const [railOpen, setRailOpen] = useState(true);
+  const [railTab, setRailTab] = useState<RailTab>("chat");
+  const [debugOpen, setDebugOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(() => !HOSTED_DEMO && !welcomed());
@@ -51,30 +52,50 @@ export function App() {
       // Private mode: it shows again next visit.
     }
   };
-  const boardOpen = sheet === "board";
-  const toggleSheet = (name: "board" | "activity" | "debug") => setSheet((open) => (open === name ? null : name));
   const agentsRef = useRef<string[]>([]);
   agentsRef.current = state?.agents.map((a) => a.id) ?? [];
+  const railRef = useRef({ open: railOpen, tab: railTab });
+  railRef.current = { open: railOpen, tab: railTab };
+
+  /** Show a tab; asking for the tab that's already showing goes back to the chat (or hides the panel, for the chat). */
+  const toggleTab = (tab: RailTab) => {
+    const { open, tab: current } = railRef.current;
+    if (!open) {
+      setRailOpen(true);
+      setRailTab(tab);
+    } else if (current !== tab) setRailTab(tab);
+    else if (tab === "chat") setRailOpen(false);
+    else setRailTab("chat");
+  };
 
   // The tab title counts what's waiting for you, so you notice from another tab.
-  const waiting = state ? openQuestions(state).length + readyToMerge(state).length : 0;
+  const questionCount = state ? openQuestions(state).length : 0;
+  const waiting = state ? questionCount + readyToMerge(state).length : 0;
   useEffect(() => {
     const base = state ? `${state.officeName || "Cubicle"} · ${state.repoName}` : "Cubicle";
     document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
   }, [waiting, state?.repoName, state?.officeName]);
+
+  // A new question blocks work, so a hidden panel comes back to show it.
+  const lastQuestions = useRef(questionCount);
+  useEffect(() => {
+    if (questionCount > lastQuestions.current) setRailOpen(true);
+    lastQuestions.current = questionCount;
+  }, [questionCount]);
+
   // Once the office is on screen, fetch the on-demand panels in the background.
   const ready = state !== null;
   useEffect(() => {
     if (ready) preloadPanels();
   }, [ready]);
   const [bannerOpen, setBannerOpen] = useState(true);
-  const unread = useUnread(state, chatOpen);
+  const unread = useUnread(state, railOpen && railTab === "chat");
   const chatInput = useRef<HTMLTextAreaElement>(null);
   const [, toggleTheme] = useTheme();
   const [, toggleSound] = useMuted();
 
-  // Shortcuts: "/" opens and focuses the chat, "c" shows or hides it, "b" the
-  // task board, "a" the activity feed, 1-9 open an agent, "t" theme, "m" mute,
+  // Shortcuts: "/" focuses the chat, "c" shows or hides the chat, "b" the task
+  // board, "a" the activity feed, 1-9 open an agent, "t" theme, "m" mute,
   // "d" the debug view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -83,19 +104,21 @@ export function App() {
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
       if (e.key === "Escape") {
         setSelected(null);
-        setSheet(null);
+        setDebugOpen(false);
         setHelpOpen(false);
         setSettingsOpen(false);
+        if (railRef.current.tab !== "chat") setRailTab("chat");
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "/") {
         e.preventDefault();
-        setChatOpen(true);
+        setRailOpen(true);
+        setRailTab("chat");
         requestAnimationFrame(() => chatInput.current?.focus());
-      } else if (e.key === "c") setChatOpen((open) => !open);
-      else if (e.key === "b") toggleSheet("board");
-      else if (e.key === "a") toggleSheet("activity");
-      else if (e.key === "d") toggleSheet("debug");
+      } else if (e.key === "c") toggleTab("chat");
+      else if (e.key === "b") toggleTab("board");
+      else if (e.key === "a") toggleTab("activity");
+      else if (e.key === "d") setDebugOpen((open) => !open);
       else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
       else if (/^[1-9]$/.test(e.key)) {
@@ -118,100 +141,71 @@ export function App() {
   }
 
   const select = (id: string) => setSelected((current) => (current === id ? null : id));
-  const questions = openQuestions(state);
-  const inReview = state.tasks.filter((t) => t.status === "review").length;
 
-  // The office fills the screen; everything else floats over it.
   return (
-    <div className="app">
-      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} onOpenSettings={() => setSettingsOpen(true)} />
-      <main className={`stage${chatOpen ? " chat-open" : ""}`}>
-        <section className="office-wrap" aria-label="Office">
-          <Office state={state} selectedId={selected} onSelect={select} />
-        </section>
-
-        <ResumedToast resumed={state.resumed ?? null} />
-
-        <div className="overlay overlay-top">
-          {HOSTED_DEMO && bannerOpen && <DemoBanner onClose={() => setBannerOpen(false)} />}
-          <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />
-        </div>
-
-        <Caption state={state} onSelect={select} />
-
-        <div className="overlay overlay-dock">
-          <Legend />
-          <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => toggleSheet("board")}>
-            <span aria-hidden="true">▦</span> Task board
-            <span className="dock-count">{state.tasks.length}</span>
-            {inReview > 0 && <span className="dock-note">{inReview} ready for you</span>}
-          </button>
-          <button className="dock-btn" aria-expanded={sheet === "activity"} onClick={() => toggleSheet("activity")}>
-            <span aria-hidden="true">≡</span> Activity
-          </button>
-          <button className="dock-btn dock-help" onClick={() => setHelpOpen(true)} aria-label="Keyboard shortcuts (?)">
-            ?
-          </button>
-        </div>
-
-        {chatOpen ? (
-          <div className="overlay chat-pop" id="chat-pop">
-            <ChatPanel state={state} inputRef={chatInput} onClose={() => setChatOpen(false)} />
-          </div>
-        ) : (
-          <button className="chat-fab" aria-controls="chat-pop" aria-expanded="false" onClick={() => setChatOpen(true)}>
-            <span aria-hidden="true">💬</span> Team chat
-            {unread > 0 && (
-              <span className="pill" aria-label={`${unread} new`}>
-                {unread}
-              </span>
-            )}
-          </button>
+    <div className={`app${railOpen ? " rail-open" : ""}`}>
+      <TopBar
+        state={state}
+        connection={connection}
+        panelHidden={!railOpen}
+        panelBadge={questionCount + unread}
+        onShowPanel={() => setRailOpen(true)}
+        onOpenBoard={() => {
+          setRailOpen(true);
+          setRailTab("board");
+        }}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenHelp={() => setHelpOpen(true)}
+      />
+      {HOSTED_DEMO && bannerOpen && <DemoStrip onClose={() => setBannerOpen(false)} />}
+      <div className="body">
+        <main className="stage">
+          <section className="office-wrap" aria-label="Office">
+            <Office state={state} selectedId={selected} onSelect={select} />
+          </section>
+          <ResumedToast resumed={state.resumed ?? null} />
+          <Caption state={state} onSelect={select} />
+          {debugOpen && (
+            <div className="overlay board-sheet">
+              <Suspense fallback={<PanelSkeleton rows={6} />}>
+                <DebugPanel state={state} onClose={() => setDebugOpen(false)} />
+              </Suspense>
+            </div>
+          )}
+        </main>
+        {railOpen && (
+          <Rail
+            state={state}
+            tab={railTab}
+            onTab={setRailTab}
+            onHide={() => setRailOpen(false)}
+            unread={unread}
+            chatInput={chatInput}
+            onSelectAgent={select}
+          />
         )}
-
-        {boardOpen && (
-          <div className="overlay board-sheet" id="board-sheet">
-            <Suspense fallback={<PanelSkeleton rows={5} />}>
-              <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={select} onClose={() => setSheet(null)} />
-            </Suspense>
-          </div>
-        )}
-        {sheet === "activity" && (
-          <div className="overlay board-sheet">
-            <Suspense fallback={<PanelSkeleton rows={6} />}>
-              <ActivityFeed state={state} onClose={() => setSheet(null)} />
-            </Suspense>
-          </div>
-        )}
-        {sheet === "debug" && (
-          <div className="overlay board-sheet">
-            <Suspense fallback={<PanelSkeleton rows={6} />}>
-              <DebugPanel state={state} onClose={() => setSheet(null)} />
-            </Suspense>
-          </div>
-        )}
-        {helpOpen && (
-          <Suspense fallback={<ModalSkeleton />}>
-            <ShortcutHelp onClose={() => setHelpOpen(false)} />
-          </Suspense>
-        )}
-        {settingsOpen && (
-          <Suspense fallback={<ModalSkeleton className="settings" />}>
-            <SettingsModal stack={state.stack} onClose={() => setSettingsOpen(false)} />
-          </Suspense>
-        )}
-        {welcomeOpen && !state.demo && (
-          <Suspense fallback={<ModalSkeleton className="welcome" />}>
-            <Welcome
-              onClose={closeWelcome}
-              onOpenSettings={() => {
-                closeWelcome();
-                setSettingsOpen(true);
-              }}
-            />
-          </Suspense>
-        )}
-      </main>
+      </div>
+      {helpOpen && (
+        <Suspense fallback={<ModalSkeleton />}>
+          <ShortcutHelp onClose={() => setHelpOpen(false)} />
+        </Suspense>
+      )}
+      {settingsOpen && (
+        <Suspense fallback={<ModalSkeleton className="settings" />}>
+          <SettingsModal stack={state.stack} onClose={() => setSettingsOpen(false)} />
+        </Suspense>
+      )}
+      {welcomeOpen && !state.demo && (
+        <Suspense fallback={<ModalSkeleton className="welcome" />}>
+          <Welcome
+            onClose={closeWelcome}
+            onOpenSettings={() => {
+              closeWelcome();
+              setSettingsOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
       {selected && (
         <Suspense fallback={<DrawerSkeleton />}>
           <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />
@@ -253,56 +247,29 @@ function ResumedToast({ resumed }: { resumed: TeamState["resumed"] }) {
   );
 }
 
-/** Messages to you that arrived while the chat was closed. */
-function useUnread(state: TeamState | null, open: boolean): number {
+/** Messages to you that arrived while the chat wasn't showing. */
+function useUnread(state: TeamState | null, showing: boolean): number {
   const seen = useRef(0);
   const toHuman = state?.messages.filter((m) => m.to === "human").length ?? 0;
   useEffect(() => {
-    if (open) seen.current = toHuman;
-  }, [open, toHuman]);
-  return open ? 0 : Math.max(0, toHuman - seen.current);
+    if (showing) seen.current = toHuman;
+  }, [showing, toHuman]);
+  return showing ? 0 : Math.max(0, toHuman - seen.current);
 }
 
-/** Only in the hosted demo: says what this is and how to get the real thing. */
-function DemoBanner({ onClose }: { onClose: () => void }) {
+/** Only in the hosted demo: what this is and how to get the real thing. A strip under the top bar, never over the office. */
+function DemoStrip({ onClose }: { onClose: () => void }) {
   return (
-    <aside className="demo-banner" aria-label="About this demo">
-      <button className="icon-btn banner-close" onClick={onClose} aria-label="Hide this note">
-        ×
-      </button>
+    <aside className="demo-strip" aria-label="About this demo">
       <p>
-        <strong>Live demo.</strong> A simulated team runs right here in your browser: same office, same engine, no AI calls and nothing sent
-        anywhere. Click the suggested request in the chat to start.
+        <strong>Live demo.</strong> A simulated team runs right here in your browser: no AI calls, nothing sent anywhere.
       </p>
-      <a
-        className="btn primary small"
-        href="https://github.com/Eternal128/cubicle#use-it-on-your-own-repo"
-        target="_blank"
-        rel="noreferrer"
-      >
+      <a href="https://github.com/Eternal128/cubicle#use-it-on-your-own-repo" target="_blank" rel="noreferrer">
         Run real agents on your repo ↗
       </a>
+      <button className="icon-btn" onClick={onClose} aria-label="Hide this note">
+        ×
+      </button>
     </aside>
-  );
-}
-
-function Legend() {
-  const items = [
-    ["working", "Working"],
-    ["thinking", "Thinking"],
-    ["waiting", "Waiting for you"],
-    ["idle", "Free"],
-    ["error", "Stuck"],
-  ] as const;
-  return (
-    <ul className="legend" aria-label="Status colours">
-      {items.map(([status, label]) => (
-        <li key={status}>
-          <span className={`status-dot s-${status}`} />
-          {label}
-        </li>
-      ))}
-      <li className="legend-hint">Click anyone to see what they're doing</li>
-    </ul>
   );
 }

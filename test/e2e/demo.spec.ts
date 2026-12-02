@@ -26,9 +26,9 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await needsYou.getByRole("button", { name: /^Start/ }).click();
   await expect(page.locator(".msg").filter({ hasText: "Off we go." })).toBeVisible();
 
-  // Linus needs a decision: it shows up as an action item and in the top bar.
+  // Linus needs a decision: it shows up as an action item, and the tab title counts it.
   await expect(needsYou).toContainText("business days only, or calendar days");
-  await expect(page.getByText("1 question for you")).toBeVisible();
+  await expect(page).toHaveTitle(/^\(1\) /);
   await expect(page.locator(".tag-waiting")).toContainText("Linus");
 
   // There are choices to click, but typing your own answer still works.
@@ -39,8 +39,8 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
 
   // Every task reaches review with a pull request, then Done once "merged"
   // (the first only after its author answers the reviewer's comment).
-  // The task board pops up over the office; merged PRs were "ready to merge" first.
-  await page.getByRole("button", { name: /Task board/ }).click();
+  // The task board is a tab in the side panel; merged PRs were "ready to merge" first.
+  await page.getByRole("tab", { name: /Board/ }).click();
   const done = page.getByLabel(/^Done: \d+$/);
   await expect(done).toHaveAttribute("aria-label", "Done: 3", { timeout: 30_000 });
   await expect(page.locator(".card .branch").first()).toContainText("feat/");
@@ -67,15 +67,16 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   const cart = page.locator(".col-done .card").filter({ hasText: "cart total" });
   await cart.locator(".spec summary").click();
   await expect(cart.locator(".qa-line").filter({ hasText: "Review:" })).toContainText("✓ approved · after 1 round of changes");
-  await expect(page.locator(".msg").filter({ hasText: "Opened PR" }).first()).toBeVisible();
   await expect(page.locator(".spend")).not.toHaveText("$0.00");
+  // Esc goes back from the board to the chat, where each pull request was announced.
   await page.keyboard.press("Escape");
   await expect(page.getByLabel(/^Done: \d+$/)).toBeHidden();
+  await expect(page.locator(".msg").filter({ hasText: "Opened PR" }).first()).toBeVisible();
 
-  // The chat hides to a button and comes back.
-  await page.getByRole("button", { name: "Hide the chat (c)" }).click();
+  // The side panel hides to a button in the top bar and comes back, and nothing floats over the office meanwhile.
+  await page.getByRole("button", { name: "Hide the side panel (c)" }).click();
   await expect(page.locator(".chat")).toBeHidden();
-  await page.getByRole("button", { name: /Team chat/ }).click();
+  await page.getByRole("button", { name: "Show the side panel (c)" }).click();
   await expect(page.locator(".chat")).toBeVisible();
 
   // Workers wear their specialty on their name tag.
