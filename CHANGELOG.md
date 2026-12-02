@@ -4,7 +4,7 @@
 
 ### One command to start
 - `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
-- Nothing to install first: `npx @eternal128/cubicle "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
+- Nothing to install first: `npx cubicle-ai "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
 - A single unknown word (`cubicle doctr`) is treated as a typo, not as a request for the team.
 
 ### A clearer one-line description
