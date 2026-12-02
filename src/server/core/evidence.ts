@@ -62,17 +62,11 @@ export function severityCounts(review: Pick<CodeReview, "findings">): string {
   return parts.length > 0 ? parts.join(", ") : "none";
 }
 
-/**
- * You sent the check back from a question card: `human` on the review, added by
- * the review-escalation change (PR #80). Read defensively so this works before
- * and after that change lands.
- * TODO: read review.human directly once PR #80 is on main.
- */
+/** You sent the check back from a question card, maybe with something to say. */
 function sentBack(review: CodeReview): { note?: string } | null {
-  const human: unknown = (review as CodeReview & { human?: unknown }).human;
-  if (!human || typeof human !== "object") return null;
-  const note: unknown = (human as { note?: unknown }).note;
-  return typeof note === "string" && note.trim() ? { note } : {};
+  if (!review.human) return null;
+  const note = review.human.note;
+  return note && note.trim() ? { note } : {};
 }
 
 function qaSection(input: EvidenceInput, status: string, note: string | undefined): string[] {
@@ -169,19 +163,9 @@ export function evidenceComment(text: string): string {
   return `${text}\n\n${EVIDENCE_MARKER} ${CUBICLE_MARKER}`;
 }
 
-/**
- * The check a question card was about, when it was one a check and its builder
- * couldn't settle: `escalation` on an action item, added by the
- * review-escalation change (PR #80). Read defensively so this works before and
- * after that change lands.
- * TODO: read item.escalation directly once PR #80 is on main.
- */
+/** The check a question card was about, when it was one a check and its builder couldn't settle. */
 export function escalationOf(item: ActionItem): { taskId: string; gate: AuditGate } | null {
-  const about: unknown = (item as ActionItem & { escalation?: unknown }).escalation;
-  if (!about || typeof about !== "object") return null;
-  const { taskId, gate } = about as { taskId?: unknown; gate?: unknown };
-  if (typeof taskId !== "string" || typeof gate !== "string" || gate === "qa" || !(GATE_ORDER as readonly string[]).includes(gate)) return null;
-  return { taskId, gate: gate as AuditGate };
+  return item.escalation ?? null;
 }
 
 /** Your answer to the latest question card about each of a task's checks. */

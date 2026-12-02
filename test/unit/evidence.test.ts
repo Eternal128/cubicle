@@ -97,8 +97,8 @@ describe("checkEvidence", () => {
     expect(text).toContain('You answered a question card about this check: "Ship as is".');
   });
 
-  it("says a check was sent back from a question card, with what you said (PR #80's review.human)", () => {
-    const sentBack = { ...review({ approved: false, findings: [required] }), human: { note: "Fix the expiry first" } } as CodeReview;
+  it("says a check was sent back from a question card, with what you said", () => {
+    const sentBack = { ...review({ approved: false, findings: [required] }), human: { note: "Fix the expiry first" } };
     const text = checkEvidence({ task: task({ reviews: { review: sentBack } }) });
     expect(text).toContain('You sent it back to the builder from a question card: "Fix the expiry first"');
   });
@@ -153,14 +153,13 @@ describe("severityCounts", () => {
   });
 });
 
-describe("questions the human settled (PR #80's escalation)", () => {
-  const item = (over: Partial<ActionItem> & { escalation?: unknown }): ActionItem => ({ id: "a", agentId: "edsger", question: "?", answer: null, at: 1, ...over }) as ActionItem;
+describe("questions the human settled", () => {
+  const item = (over: Partial<ActionItem>): ActionItem => ({ id: "a", agentId: "edsger", question: "?", answer: null, at: 1, ...over });
 
-  it("reads which task and check a card was about, and ignores anything else", () => {
+  it("reads which task and check a card was about, and nothing from other cards", () => {
     expect(escalationOf(item({ escalation: { taskId: "task_1", gate: "review" } }))).toEqual({ taskId: "task_1", gate: "review" });
     expect(escalationOf(item({}))).toBeNull();
-    expect(escalationOf(item({ escalation: { taskId: "task_1", gate: "qa" } }))).toBeNull();
-    expect(escalationOf(item({ escalation: { taskId: 3, gate: "review" } }))).toBeNull();
+    expect(escalationOf(item({ plan: { taskIds: ["task_1"] } }))).toBeNull();
   });
 
   it("keeps the latest answer per check, skipping open and dismissed cards", () => {
