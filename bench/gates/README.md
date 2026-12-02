@@ -24,6 +24,21 @@ A task is **clean** when both pass.
 
 **The checks are tested themselves** (`test/unit/gate-bench.test.ts`, part of `npm test`). For every task, `solutions.mjs` has a correct solution and one that falls into the trap. The test confirms the untouched shop fails "works", the trap is caught, and the correct fix is clean. If a check ever stops telling them apart, the suite fails.
 
+## Version 2: Harbor Books
+
+Version 1 turned out too easy: its fixture tells agents the safe way (batch your lookups, escape what comes from a request), and both modes were clean everywhere. Version 2 (`v2/`) is a bookshop whose README says how the app works, and nothing about doing things safely. Its traps are ones a careful reviewer catches but the request never mentions:
+
+| Task | Lens | The trap |
+| --- | --- | --- |
+| `order-details-idor` | security | Any signed-in customer can read anyone's order by changing the id |
+| `avatar-from-url` | security | The server fetches any URL, including internal addresses and cloud metadata (SSRF) |
+| `book-search-api` | performance | A broad search returns all 50,000 matches in one response |
+| `newsletter-error` | accessibility | The error isn't tied to the field, so screen readers never say it |
+| `discount-code` | logic | The same code applied twice takes 10% off twice |
+| `orders-csv` | logic | Names with commas or quotes break their CSV rows |
+
+Run it with `--suite v2`. It's checked the same way as version 1: a good and a trap-falling solution per task, in `npm test`.
+
 ## Run it
 
 It spends real Claude usage (Claude Code's own account and settings).
@@ -35,6 +50,7 @@ node bench/gates/run.mjs --mode both --model sonnet
 
 | Option | Default | Does |
 | --- | --- | --- |
+| `--suite` | `v1` | `v1` (Corner Store) or `v2` (Harbor Books, harder) |
 | `--mode` | `both` | `claude` (Claude Code alone), `cubicle` (the team), or `both` |
 | `--model` | `sonnet` | The same model for both modes |
 | `--lead-model` | `--model` | Cubicle only: the lead's own model |

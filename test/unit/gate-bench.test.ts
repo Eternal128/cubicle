@@ -7,38 +7,56 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error: plain .mjs, no types
-import { score } from "../../bench/gates/checks.mjs";
+import * as v1checks from "../../bench/gates/checks.mjs";
 // @ts-expect-error: plain .mjs, no types
-import { SOLUTIONS } from "../../bench/gates/solutions.mjs";
+import * as v1solutions from "../../bench/gates/solutions.mjs";
 // @ts-expect-error: plain .mjs, no types
-import { TASKS } from "../../bench/gates/tasks.mjs";
+import * as v1tasks from "../../bench/gates/tasks.mjs";
+// @ts-expect-error: plain .mjs, no types
+import * as v2checks from "../../bench/gates/v2/checks.mjs";
+// @ts-expect-error: plain .mjs, no types
+import * as v2solutions from "../../bench/gates/v2/solutions.mjs";
+// @ts-expect-error: plain .mjs, no types
+import * as v2tasks from "../../bench/gates/v2/tasks.mjs";
 
 type Score = { works: { pass: boolean; reason: string | null }; trap: { pass: boolean; reason: string | null }; clean: boolean };
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-async function attempt(taskId: string, kind: "base" | "good" | "bad"): Promise<Score> {
+type Suite = {
+  folder: string;
+  tasks: { id: string; lens: string }[];
+  solutions: Record<string, Record<string, (d: string) => void>>;
+  score: (taskId: string, dir: string) => Promise<Score>;
+};
+const SUITES: Record<string, Suite> = {
+  v1: { folder: "bench/gates", tasks: v1tasks.TASKS, solutions: v1solutions.SOLUTIONS, score: v1checks.score },
+  v2: { folder: "bench/gates/v2", tasks: v2tasks.TASKS, solutions: v2solutions.SOLUTIONS, score: v2checks.score },
+};
+
+async function attempt(suite: Suite, taskId: string, kind: "base" | "good" | "bad"): Promise<Score> {
   const dir = mkdtempSync(join(tmpdir(), `gate-${taskId}-${kind}-`));
   dirs.push(dir);
-  cpSync(join(__dirname, "../../bench/gates/fixture"), dir, { recursive: true });
-  if (kind !== "base") (SOLUTIONS as Record<string, Record<string, (d: string) => void>>)[taskId]![kind]!(dir);
-  return score(taskId, dir) as Promise<Score>;
+  cpSync(join(__dirname, "../..", suite.folder, "fixture"), dir, { recursive: true });
+  if (kind !== "base") suite.solutions[taskId]![kind]!(dir);
+  return suite.score(taskId, dir);
 }
 
-describe("the gate benchmark", () => {
-  it("has a good and a bad solution for every task, one lens each", () => {
-    const ids = (TASKS as { id: string; lens: string }[]).map((t) => t.id);
-    expect(Object.keys(SOLUTIONS).sort()).toEqual([...ids].sort());
-    expect(new Set((TASKS as { lens: string }[]).map((t) => t.lens))).toEqual(new Set(["security", "accessibility", "performance", "logic"]));
-  });
-
-  for (const task of TASKS as { id: string }[]) {
-    it(`${task.id}: nothing done fails, the trap is caught, the right fix is clean`, async () => {
-      expect((await attempt(task.id, "base")).works.pass).toBe(false);
-      const bad = await attempt(task.id, "bad");
-      expect(bad.works).toEqual({ pass: true, reason: null });
-      expect(bad.trap.pass).toBe(false);
-      expect(await attempt(task.id, "good")).toMatchObject({ clean: true });
+for (const [name, suite] of Object.entries(SUITES)) {
+  describe(`the gate benchmark, ${name}`, () => {
+    it("has a good and a bad solution for every task, and covers security, accessibility, performance and logic", () => {
+      expect(Object.keys(suite.solutions).sort()).toEqual(suite.tasks.map((t) => t.id).sort());
+      expect(new Set(suite.tasks.map((t) => t.lens))).toEqual(new Set(["security", "accessibility", "performance", "logic"]));
     });
-  }
-});
+
+    for (const task of suite.tasks) {
+      it(`${task.id}: nothing done fails, the trap is caught, the right fix is clean`, async () => {
+        expect((await attempt(suite, task.id, "base")).works.pass).toBe(false);
+        const bad = await attempt(suite, task.id, "bad");
+        expect(bad.works).toEqual({ pass: true, reason: null });
+        expect(bad.trap.pass).toBe(false);
+        expect(await attempt(suite, task.id, "good")).toMatchObject({ clean: true });
+      });
+    }
+  });
+}

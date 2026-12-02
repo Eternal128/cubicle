@@ -14,27 +14,30 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { score } from "./checks.mjs";
-import { TASKS } from "./tasks.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cubicleRoot = resolve(here, "../..");
 
 const { values } = parseArgs({
   options: {
+    suite: { type: "string", default: "v1" }, // v1: Corner Store; v2: Harbor Books (harder, no hints)
     mode: { type: "string", default: "both" }, // claude | cubicle | both
     model: { type: "string", default: "sonnet" },
     "lead-model": { type: "string" }, // Cubicle only: the lead's own model (default: --model)
     "checker-model": { type: "string" }, // Cubicle only: QA's, the auditors' and the reviewer's model (default: --model)
-    tasks: { type: "string", default: TASKS.map((t) => t.id).join(",") },
+    tasks: { type: "string" }, // default: every task in the suite
     runs: { type: "string", default: "1" },
     budget: { type: "string", default: "3" }, // USD cap per Claude Code run, and per Cubicle agent
     "timeout-min": { type: "string", default: "40" },
   },
 });
 
+const suiteDir = { v1: here, v2: join(here, "v2") }[values.suite];
+if (!suiteDir) throw new Error(`No suite called ${values.suite}. Suites: v1, v2`);
+const { score } = await import(join(suiteDir, "checks.mjs"));
+const { TASKS } = await import(join(suiteDir, "tasks.mjs"));
 const modes = values.mode === "both" ? ["claude", "cubicle"] : [values.mode];
-const tasks = values.tasks.split(",").map((id) => {
+const tasks = (values.tasks ?? TASKS.map((t) => t.id).join(",")).split(",").map((id) => {
   const task = TASKS.find((t) => t.id === id.trim());
   if (!task) throw new Error(`No task called ${id}. Tasks: ${TASKS.map((t) => t.id).join(", ")}`);
   return task;
@@ -50,7 +53,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** A fresh git repo holding the untouched shop. */
 function freshShop(label) {
   const dir = mkdtempSync(join(tmpdir(), `gate-${label}-`));
-  cpSync(join(here, "fixture"), dir, { recursive: true });
+  cpSync(join(suiteDir, "fixture"), dir, { recursive: true });
   git(dir, "init", "-q", "-b", "main");
   git(dir, "config", "user.email", "bench@example.com");
   git(dir, "config", "user.name", "Gate bench");
@@ -200,8 +203,8 @@ for (let run = 1; run <= runs; run++) {
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 mkdirSync(join(here, "results"), { recursive: true });
 const variant = [values["lead-model"] && `lead-${values["lead-model"]}`, values["checker-model"] && `checkers-${values["checker-model"]}`].filter(Boolean).join("-");
-const file = join(here, "results", `${stamp}-${values.mode}-${values.model}${variant ? `-${variant}` : ""}.json`);
-writeFileSync(file, `${JSON.stringify({ model: values.model, runs, budgetUsd: budget, results }, null, 2)}\n`);
+const file = join(here, "results", `${stamp}-${values.suite}-${values.mode}-${values.model}${variant ? `-${variant}` : ""}.json`);
+writeFileSync(file, `${JSON.stringify({ suite: values.suite, model: values.model, runs, budgetUsd: budget, results }, null, 2)}\n`);
 
 const money = (n) => (n == null ? "?" : `$${n.toFixed(2)}`);
 console.log(`\n| Task | Lens | Mode | Works | Trap avoided | Clean | Cost | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- |`);
