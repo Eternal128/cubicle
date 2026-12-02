@@ -109,7 +109,7 @@ export function allows(list: string[], domain: string): boolean {
 }
 
 /** "Start" (or a plain yes) runs the plan; anything longer is a change to make. */
-function isGoAhead(answer: string): boolean {
+export function isGoAhead(answer: string): boolean {
   return /^(start|yes|ok|okay|go|go ahead|approve|approved|looks good|lgtm)[.!]*$/i.test(answer.trim());
 }
 

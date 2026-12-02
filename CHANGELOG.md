@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A quality and cost report
+- `cubicle report` prints what the team did, what the checks caught and what it cost, from your repo's saved history in `.cubicle/`. It counts tasks done, in checks and open; PRs opened and merged; for each check, how many tasks passed first time, how many it sent back, and its findings by severity; QA's test runs; your decisions (questions answered and dismissed, plans started and changed); and cost in total, per role and per merged PR.
+- `--since 2026-11-01` counts only what happened from that date on. `--json` prints the whole report as JSON.
+- `--csv <folder>` writes an audit export: one CSV file each for tasks, checks, findings, decisions and costs. Names with commas or quotes survive (RFC 4180), and text a spreadsheet would run as a formula is made safe.
+- Cost per task says "not recorded": Cubicle saves what each agent spent, not what each task cost. The report reads a task's own cost as soon as Cubicle saves one.
+
 ## 1.0.1
 
 Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
