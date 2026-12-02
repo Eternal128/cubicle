@@ -5,6 +5,68 @@
 // deterministic, so the demo always behaves the same for the same request.
 
 import type { AuditGate } from "../../shared/checkers.js";
+import type { Choice } from "../../shared/types.js";
+
+/** The answers the demo's agents offer with each question, their pick first. */
+const CHOICES: Record<string, Choice[]> = {
+  "Should the shipping estimate count business days only, or calendar days?": [
+    { label: "Business days only", description: "Skip weekends: the usual for delivery dates", recommended: true },
+    { label: "Calendar days", description: "Count every day: simpler, but a date can land on a weekend" },
+  ],
+  "Should the cart be saved when visitors leave (in their browser), or start empty on every visit?": [
+    { label: "Save it in the browser", description: "Visitors come back to what they picked", recommended: true },
+    { label: "Start empty", description: "Simpler; nothing is kept on their device" },
+  ],
+  "Should posts show the author's name and photo, or stay anonymous?": [
+    { label: "Name and photo", description: "Readers see who wrote it", recommended: true },
+    { label: "Anonymous", description: "No author shown" },
+  ],
+  "How long should people stay signed in: one day, or 30 days?": [
+    { label: "30 days", description: "Fewer sign-ins: the usual for most sites", recommended: true },
+    { label: "One day", description: "Safer on shared computers" },
+  ],
+  "Which number matters most at the top: revenue, sign-ups or active users?": [
+    { label: "Revenue", recommended: true },
+    { label: "Sign-ups" },
+    { label: "Active users" },
+  ],
+  "Should the API use REST with JSON, or GraphQL?": [
+    { label: "REST with JSON", description: "Simple, cacheable, what most clients expect", recommended: true },
+    { label: "GraphQL", description: "One endpoint; clients choose their fields" },
+  ],
+  "Should finished items be hidden, or shown crossed out?": [
+    { label: "Crossed out", description: "You can see what's done", recommended: true },
+    { label: "Hidden", description: "Only what's left stays on the list" },
+  ],
+  "Should the default be the system setting, or always light?": [
+    { label: "The system setting", description: "Matches the visitor's device", recommended: true },
+    { label: "Always light" },
+  ],
+  "Should the page test run in a real browser, or in a fast simulated DOM?": [
+    { label: "Fast simulated DOM", description: "Quick, and runs anywhere", recommended: true },
+    { label: "Real browser", description: "Slower, closest to what people see" },
+  ],
+  "Should the contact form email you, or save messages to a list you can read?": [
+    { label: "Email me", description: "Messages arrive in your inbox", recommended: true },
+    { label: "Save to a list", description: "Read them in one place later" },
+  ],
+};
+
+/** Questions whose wording includes what the visitor asked for: matched by their shape. */
+const CHOICES_BY_SHAPE: [RegExp, Choice[]][] = [
+  [
+    /be designed for phones first, or desktop first\?$/,
+    [
+      { label: "Phones first", description: "Most visitors arrive on a phone", recommended: true },
+      { label: "Desktop first", description: "For tools people use at work" },
+    ],
+  ],
+];
+
+/** The options the demo's agent gives with a question, if it has any. */
+export function choicesFor(question: string): Choice[] | undefined {
+  return CHOICES[question] ?? CHOICES_BY_SHAPE.find(([shape]) => shape.test(question))?.[1];
+}
 
 export interface DemoTask {
   title: string;
@@ -372,6 +434,12 @@ export function planFor(request: string): DemoPlan {
   if (!template) return genericPlan(request);
   const { topic, intro, reads, tasks } = template;
   return { topic, intro, reads, tasks };
+}
+
+/** Every question the demo's agents can ask (for checking each has its choices). */
+export function demoQuestions(): string[] {
+  const all = [...POLISH_STORE_TASKS, ...TEMPLATES.flatMap((t) => t.tasks), ...genericPlan("a small web app").tasks];
+  return [...new Set(all.flatMap((t) => (t.question ? [t.question] : [])))];
 }
 
 /** True for messages that aren't requests: thanks, greetings, "ok". */
