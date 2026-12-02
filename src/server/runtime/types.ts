@@ -15,7 +15,13 @@ export type AgentEvent =
   /** A tool call failed or was refused. */
   | { type: "tool_error"; name: string; message: string }
   /** The turn finished. */
-  | { type: "done"; costUsd: number; summary: string | null }
+  /**
+   * The turn ended. `costUsd` is this turn's cost, unless `sessionTotal` is
+   * set: then it's the whole session's running total so far (Claude Code
+   * reports it that way when a session is resumed), and the core works out
+   * this turn's share from the last total it saw for that session.
+   */
+  | { type: "done"; costUsd: number; sessionTotal?: true; summary: string | null }
   /** The turn failed. */
   | { type: "error"; message: string }
   /** The agent picked up a message delivered during this turn (see AgentRuntime.deliver). */

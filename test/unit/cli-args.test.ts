@@ -29,6 +29,13 @@ describe("parseCli", () => {
     expect(parseCli(["-v"], cwd)).toEqual({ kind: "version" });
   });
 
+  it("never turns a command with extra words into a request for a paid team", () => {
+    expect(() => parseCli(["doctor", "../api"], cwd)).toThrow(/`cubicle doctor` takes no other words \(got "\.\.\/api"\)\. To use another folder, write `cubicle doctor --repo \.\.\/api`/);
+    expect(() => parseCli(["mcp", "serve"], cwd)).toThrow(/`cubicle mcp` takes no other words/);
+    // Quoted, it's one word that isn't the command: a request, as before.
+    expect(parseCli(["doctor the README's install steps"], cwd)).toMatchObject({ kind: "start", request: "doctor the README's install steps" });
+  });
+
   it("checks the port and passes workers on", () => {
     expect(() => parseCli(["--port", "99999"], cwd)).toThrow(/--port must be a number from 0 to 65535/);
     expect(parseCli(["--workers", "3"], cwd)).toMatchObject({ workers: 3 });

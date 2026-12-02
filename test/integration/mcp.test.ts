@@ -213,6 +213,26 @@ describe("MCP tools", () => {
     }
   });
 
+  it("won't push a branch whose history adds a secret", async () => {
+    const created = text(await call(lead, "create_task", { title: "Add a dark mode toggle", description: "Header switch.", goal: "Ship it", acceptance: ["It works"], risk: "low" }));
+    const taskId = /task_\w+/.exec(created)![0];
+    await call(lead, "assign_task", { taskId, workerName: "ada" });
+    const workspace = app.workspace as MemoryWorkspace;
+    workspace.commit("feat/add-a-dark-mode-toggle", "Add dark mode toggle");
+    const key = ["ghp", "_", "a1B2c3D4e5".repeat(4)].join(""); // built at runtime: this file never holds a whole token
+    workspace.historyPatches.set("feat/add-a-dark-mode-toggle", `+++ b/src/theme.ts\n@@ -0,0 +1,1 @@\n+const token = "${key}";`);
+    const pr = { title: "Add toggle", body: "Adds it.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts" }] };
+
+    const refused = await call(ada, "open_pull_request", pr);
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toMatch(/^This branch adds what looks like a secret: a GitHub token in src\/theme\.ts line 1\./);
+    expect(text(refused)).not.toContain(key);
+    expect(app.store.task(taskId)?.prUrl).toBeNull();
+
+    workspace.historyPatches.set("feat/add-a-dark-mode-toggle", "+++ b/src/theme.ts\n@@ -0,0 +1,1 @@\n+const token = process.env.TOKEN;");
+    expect((await call(ada, "open_pull_request", pr)).isError).toBeFalsy();
+  });
+
   it("turns ask_human into an action item", async () => {
     await call(ada, "ask_human", { question: "Business days or calendar days?" });
     expect(app.store.snapshot().actionItems).toMatchObject([{ agentId: "ada", question: "Business days or calendar days?", answer: null }]);
