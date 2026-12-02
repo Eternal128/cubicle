@@ -124,6 +124,16 @@ describe("QA", () => {
     await expect(app.tools.reportTests("margaret", { result: "fail", notes: "Bad." })).rejects.toThrow(/needs failures/);
   });
 
+  it("won't push QA's tests if they add a secret", async () => {
+    const task = await builtBy("Ada", "Add theme switch");
+    ws.commit(task.branch!, "Add edge-case tests", ["src/theme.edge.test.ts"]);
+    const key = ["sk-ant-", "api03-", "Zq9".repeat(10)].join(""); // built at runtime: this file never holds a whole key
+    ws.historyPatches.set(task.branch!, `+++ b/src/theme.edge.test.ts\n@@ -0,0 +1,1 @@\n+const apiKey = "${key}";`);
+    await expect(app.tools.reportTests("margaret", { result: "pass", testsAdded: ["src/theme.edge.test.ts"], notes: "Edge cases." })).rejects.toThrow(
+      /^This branch adds what looks like a secret: an Anthropic API key in src\/theme\.edge\.test\.ts line 1\./,
+    );
+  });
+
   it("says when it couldn't check QA's result itself", async () => {
     app.store.setStack(null); // no test command detected
     const task = await builtBy("Ada", "Add theme switch");

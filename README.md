@@ -214,6 +214,7 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 
 Cubicle is built so a confused or misbehaving agent can't do real damage:
 
+- **No keys in your history.** Before Cubicle pushes a branch, it scans every commit on it for private keys and API tokens (AWS, GitHub, Anthropic, OpenAI, Stripe, Slack, Google, npm), and refuses to push one, even if a later commit deleted it.
 - **Agents can't push or merge.** `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. Cubicle pushes a builder's own `feat/` branch only when it opens their PR.
 - **Each builder works in its own worktree.** The lead can read your repo but can't edit it.
 - **Every command runs in a sandbox.** Agents' commands, and any script they start, use Claude Code's own sandbox: they write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites you allow (package registries to start). An agent that needs another site asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. Agents can't edit Claude Code's own config (`.claude/`, `.mcp.json`) to loosen their limits, and QA, the reviewer and the auditors ignore the settings in the branch they check. See [ADR 020](docs/decisions/020-sandboxed-commands.md).

@@ -10,6 +10,7 @@ import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, Revie
 import type { SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
+import { findSecrets, secretsNotice } from "./secret-scan.js";
 import { assignmentNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice } from "./prompts.js";
 import {
   applyRiskFloor,
@@ -68,6 +69,8 @@ function listed(items: string[]): string {
 
 /** The most of a branch's diff the reviewer is sent; past it, they read the files. */
 const REVIEW_DIFF_CHARS = 40_000;
+/** How much of a branch's history the secret scan reads before pushing (a few MB of patches covers any real task). */
+const SECRET_SCAN_CHARS = 8_000_000;
 
 /** What the tool host reads from the live config, and the one config change it makes. */
 export interface ToolHostOptions {
@@ -137,6 +140,13 @@ export class ToolHost {
   }
 
   // ---- helpers ----
+
+  /** Before anything is pushed: pushing publishes every commit, so the whole history is scanned, not just the final diff. */
+  private async refuseSecrets(branch: string): Promise<void> {
+    const history = await this.workspace.branchHistoryPatch(branch, SECRET_SCAN_CHARS).catch(() => null);
+    const secrets = history ? findSecrets(history.patch) : [];
+    if (secrets.length > 0) throw new ToolError(secretsNotice(secrets));
+  }
 
   private agent(agentId: string): Agent {
     const agent = this.store.agent(agentId);
@@ -565,6 +575,7 @@ export class ToolHost {
     if (flagged.length > 0) throw new ToolError(`Some commits have AI attribution lines (${flagged[0]}). Remove them and try again.`);
     const removed = removedTests(await this.workspace.changedFiles(branch).catch(() => []));
     if (removed.length > 0) throw new ToolError(`This branch removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}. Put them back.`);
+    if (qaChanges.length > 0) await this.refuseSecrets(branch);
 
     // Cubicle's own check: it runs the tests in QA's copy of the branch.
     const command = this.testCommand();
@@ -820,6 +831,7 @@ export class ToolHost {
     }
     const bodyFlags = findAiAttribution(input.body);
     if (bodyFlags.length > 0) throw new ToolError(`Remove the AI attribution line from the PR body: ${bodyFlags[0]}`);
+    await this.refuseSecrets(branch);
 
     // The build-done handoff: every acceptance criterion answered, and how it was tested.
     let spec = task.spec;
