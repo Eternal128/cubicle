@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Agents' costs counted right
+- Claude Code reports a resumed session's running total, not each turn's cost, and Cubicle added that total up every turn. Agents that worked over many turns looked several times more expensive than they were and could hit their budget early. In one measured run, a team that really spent $0.99 showed $2.11. Each turn now counts only what it added. Totals already saved from before this fix stay as they were.
+
 ### A threat model
 - `docs/threat-model.md` says what leaves your machine (your model provider, GitHub, allowed websites; nothing to Cubicle's authors: no telemetry, no update checks), how each role is contained against prompt injection, every control and where it lives, and the risks that are still yours.
 

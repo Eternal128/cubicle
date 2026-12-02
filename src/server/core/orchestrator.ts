@@ -434,7 +434,7 @@ export class Orchestrator {
         return false;
       case "done": {
         const agent = store.agent(agentId);
-        if (agent) store.updateAgent(agentId, { costUsd: round(agent.costUsd + event.costUsd) });
+        if (agent) store.updateAgent(agentId, turnCost(agent, event));
         if (event.summary) store.log(agentId, "result", event.summary);
         return false;
       }
@@ -443,6 +443,22 @@ export class Orchestrator {
         return true;
     }
   }
+}
+
+/**
+ * What a finished turn adds to an agent's spend. A running session total
+ * counts only what's new since the last total seen for the same session (a
+ * different or new session starts from zero), so resumed turns aren't
+ * counted again and again.
+ */
+export function turnCost(agent: Pick<Agent, "costUsd" | "sessionId" | "sessionCost">, done: { costUsd: number; sessionTotal?: true }): Pick<Agent, "costUsd" | "sessionCost"> {
+  if (!done.sessionTotal) return { costUsd: round(agent.costUsd + done.costUsd), sessionCost: agent.sessionCost };
+  const before = agent.sessionId && agent.sessionCost?.sessionId === agent.sessionId ? agent.sessionCost.usd : 0;
+  const turn = Math.max(0, done.costUsd - before);
+  return {
+    costUsd: round(agent.costUsd + turn),
+    sessionCost: agent.sessionId ? { sessionId: agent.sessionId, usd: done.costUsd } : agent.sessionCost,
+  };
 }
 
 /** How a message reads when it arrives in the middle of a turn. */
