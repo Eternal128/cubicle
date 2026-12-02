@@ -2,6 +2,7 @@
 // headless mode, resuming the agent's own session so it remembers earlier
 // turns. The agent reaches Cubicle only through the MCP server we pass in, and
 // can use only the tools on its role's allow-list.
+import { skillsFor } from "../../shared/agent-skills.js";
 import { isAuditor } from "../../shared/checkers.js";
 import type { McpServer, SandboxSettings } from "../../shared/schemas.js";
 import { spawn } from "node:child_process";
@@ -25,11 +26,13 @@ import type { Role } from "../../shared/types.js";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
 import { agentEnv } from "./agent-env.js";
+import { DEFAULT_PACKS_DIR, SKILLS_SOURCE, skillPack } from "./skill-pack.js";
 
 /** Our MCP server's name inside Claude Code. Tools appear as mcp__cubicle__<tool>. */
 export const MCP_SERVER_NAME = "cubicle";
 
-const READ_ONLY = ["Read", "Glob", "Grep", "TodoWrite"];
+// Skill loads one of the agent's skills (its own pack, from --plugin-dir): reading, nothing more.
+const READ_ONLY = ["Read", "Glob", "Grep", "TodoWrite", "Skill"];
 
 /** The lead plans. It can read the repo and use Cubicle's tools, nothing else. */
 const LEAD_TOOLS = [...READ_ONLY, `mcp__${MCP_SERVER_NAME}`];
@@ -124,6 +127,9 @@ export interface ClaudeCodeOptions {
   passEnv?: string[];
   /** The shell environment agents start from (tests pass their own). */
   shellEnv?: Record<string, string | undefined>;
+  /** Where Cubicle's skills are, and where each role's pack is built (tests pass their own). */
+  skillsSource?: string;
+  skillPacksDir?: string;
 }
 
 /** The extra servers this role gets. */
@@ -148,7 +154,13 @@ export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { 
  * mcpConfig(): the secret goes in a private file, never on the command line
  * where other users on the machine could read it with `ps`.
  */
-export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">, mcpConfigPath: string, options: ClaudeCodeOptions = {}): string[] {
+export function claudeArgs(
+  request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">,
+  mcpConfigPath: string,
+  options: ClaudeCodeOptions = {},
+  /** This agent's skill pack, from skillPack(). */
+  pluginDir: string | null = null,
+): string[] {
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
   // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
@@ -175,6 +187,7 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
+    ...(pluginDir ? ["--plugin-dir", pluginDir] : []),
     ...(userSettingsOnly ? ["--setting-sources", "user"] : []),
     "--permission-mode",
     readOnly ? "default" : "acceptEdits",
@@ -259,6 +272,15 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     this.detached = true;
   }
 
+  /** The agent's skills, as a plugin folder; null if they can't be found (the agent then works from its brief alone). */
+  private packFor(agent: TurnRequest["agent"]): string | null {
+    try {
+      return skillPack(skillsFor(agent), this.options.skillsSource ?? SKILLS_SOURCE, this.options.skillPacksDir ?? DEFAULT_PACKS_DIR);
+    } catch {
+      return null;
+    }
+  }
+
   deliver(agentId: string, messageId: string, text: string): boolean {
     const run = this.live.get(agentId);
     if (!run || existsSync(join(run.dir, "closed"))) return false;
@@ -276,7 +298,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     const spec = {
       agentId: request.agent.id,
       command: this.options.command ?? "claude",
-      args: claudeArgs(request, configPath, this.options),
+      args: claudeArgs(request, configPath, this.options, this.packFor(request.agent)),
       cwd: request.cwd,
       env: this.options.env ?? {},
       prompt: request.prompt,

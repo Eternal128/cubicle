@@ -1,3 +1,4 @@
+import { AGENT_SKILLS, skillsFor } from "../../shared/agent-skills.js";
 import { checker, isChecker } from "../../shared/checkers.js";
 import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -93,6 +94,20 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
           <dd>{agent.turns}</dd>
         </div>
       </dl>
+
+      <section className="drawer-skills" aria-labelledby="drawer-skills-title">
+        <h3 id="drawer-skills-title" className="log-title">
+          Skills
+        </h3>
+        <ul className="skill-list">
+          {skillsFor(agent).map((skill) => (
+            <li key={skill} title={`Used ${AGENT_SKILLS[skill].use}`}>
+              {AGENT_SKILLS[skill].title}
+              <span className="sr-only">: used {AGENT_SKILLS[skill].use}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <div className="drawer-controls" role="group" aria-label={`Control ${agent.name}`}>
         {agent.paused ? (

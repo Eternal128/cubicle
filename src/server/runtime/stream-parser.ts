@@ -176,6 +176,8 @@ export function summarizeTool(name: string, input: unknown, cwd?: string): strin
       return "Planning the steps";
     case "ToolSearch":
       return "Looking up a tool";
+    case "Skill":
+      return clip(`Reading the ${(str("skill") || "a").replace(/^[^:]+:/, "").replace(/-/g, " ")} skill`);
     case "WebFetch":
     case "WebSearch":
       return "Reading the docs";

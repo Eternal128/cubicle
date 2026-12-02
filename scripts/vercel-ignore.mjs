@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 // script) may change the demo, so it builds.
 const NOT_IN_DEMO = [
   /^docs\//,
+  /^agent-skills\//,
   /^test\//,
   /^\.github\//,
   /^\.githooks\//,
