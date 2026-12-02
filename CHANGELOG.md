@@ -2,10 +2,14 @@
 
 ## Unreleased
 
-### The website: a way to the repo, and the blog
+### The same team for less
 
-- The hosted demo's top bar has a **GitHub** button that's always there. The demo note links to the repo too, but once you closed it there was no way back.
-- A **Blog** tab next to **Office** opens the engineering blog: why Cubicle is built the way it is, read from `docs/decisions/blog`. Each post has its contents on the side, links to the decisions on GitHub, and works with the back button and in a shared link (`#/blog/<post>`). The blog loads only when you open it, so the office opens no slower.
+- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort. `balanced`, the new default, keeps Opus where one decision steers a lot of work (the lead's plan, the last review, the security audit) and gives building, testing and the accessibility and performance audits to Sonnet at medium effort. `economy` puts everyone but security on Sonnet at low effort. `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- A builder whose work QA or a check sends back tries again one effort level higher, up to high. Thinking goes where a check has shown the task is hard.
+- A builder or checker starting a different task starts a fresh Claude Code session. Before, each one resumed a single session forever and re-read every earlier task on every step. Within a task the session is kept, so review rounds still remember the work. The lead keeps its session.
+- Agents share one cached copy of Claude Code's instructions: Cubicle passes `--exclude-dynamic-system-prompt-sections`, which moves each agent's folder and git status out of them.
+- A model you set for a seat, the lead, a checker or the whole team still wins over the profile. Cubicle checks `claude --help` once and leaves out `--effort` and the cache flag if your Claude Code doesn't have them yet.
+- Each turn's log line says which model and effort it ran on.
 
 ### You settle what the team can't
 
@@ -18,9 +22,27 @@
 - The comment is never sent back to an agent as review feedback. Without a GitHub remote nothing is posted: the task card has a button to copy the same text.
 - Each turn by a builder or a checker now counts toward the task it held, so every task shows its cost, split between the builder and each check. The lead's planning isn't counted toward any task.
 
+### A quality and cost report
+
+- `cubicle report` prints what the team did, what the checks caught and what it cost, from your repo's saved history in `.cubicle/`. It counts tasks done, in checks and open; PRs opened and merged; for each check, how many tasks passed first time, how many it sent back, and its findings by severity; QA's test runs; your decisions (questions answered and dismissed, plans started and changed); and cost in total, per role and per merged PR.
+- `--since 2026-11-01` counts only what happened from that date on. `--json` prints the whole report as JSON.
+- `--csv <folder>` writes an audit export: one CSV file each for tasks, checks, findings, decisions and costs. Names with commas or quotes survive (RFC 4180), and text a spreadsheet would run as a formula is made safe.
+- Cost per task comes from what Cubicle now saves on each task. Tasks from before that say "not recorded" rather than guess.
+
+### A benchmark for the checkers
+- `bench/gates/` measures whether Cubicle's checkers catch mistakes a single agent ships, on the same model: `node bench/gates/run.mjs`. Version 1 has six tasks on a tiny shop. Version 2 (`--suite v2`) has six harder ones on a bookshop, with no hints in the code: reading another customer's order, fetching internal addresses, an unlimited search, an error a screen reader never hears, a discount applied twice, and a CSV export that breaks on names with commas.
+- Each task is scored by hidden checks, and the checks are tested themselves: a correct and a trap-falling solution per task, run in `npm test`.
+- `--lead-model` and `--checker-model` run a cheaper lead or cheaper checkers. Results so far are in `bench/gates/RESULTS.md`, including the runs that went badly.
+
 ### Fixes
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+- A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
+
+### The website: a way to the repo, and the blog
+
+- The hosted demo's top bar has a **GitHub** button that's always there. The demo note links to the repo too, but once you closed it there was no way back.
+- A **Blog** tab next to **Office** opens the engineering blog: why Cubicle is built the way it is, read from `docs/decisions/blog`. Each post has its contents on the side, links to the decisions on GitHub, and works with the back button and in a shared link (`#/blog/<post>`). The blog loads only when you open it, so the office opens no slower.
 
 ## 1.0.1
 

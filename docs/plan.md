@@ -159,7 +159,10 @@ cubicle/
 │   │   ├── cli.ts               Entry point: parse flags, check the repo, start, open browser
 │   │   ├── app.ts               Composition root: wires store + runtime + workspace + http
 │   │   ├── config.ts            .cubicle/config.json: team size, model, budgets, allow-lists
+│   │   ├── report-files.ts      `cubicle report`: reads .cubicle/, writes the CSV export
 │   │   ├── core/
+│   │   │   ├── report.ts        The quality and cost report, as text, JSON and CSV (pure)
+│   │   │   ├── csv.ts           RFC 4180 CSV, formula-safe (pure)
 │   │   │   ├── store.ts         State + typed events + persistence (state.json, events.jsonl)
 │   │   │   ├── tasks.ts         Task state machine (pure)
 │   │   │   ├── orchestrator.ts  Inboxes, turn scheduling, budgets, stop/restart

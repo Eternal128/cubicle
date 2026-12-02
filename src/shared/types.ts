@@ -35,6 +35,12 @@ export interface Agent {
   branch: string | null;
   /** Claude Code session, resumed on every turn so the agent remembers. */
   sessionId: string | null;
+  /**
+   * The task the current session was started on (builders and checkers).
+   * A different task starts a fresh session, so earlier tasks' history isn't
+   * re-read, and paid for, on every step of the next one.
+   */
+  sessionTaskId?: string | null;
   /** The last running cost total Claude Code reported for this agent's session, to count only what each turn adds. */
   sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
