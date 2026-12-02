@@ -178,9 +178,13 @@ cubicle/
 
 ## Safety
 
+The full picture, with what leaves your machine and the residual risks, is in the [threat model](threat-model.md).
+
 | Risk | Guard |
 | --- | --- |
 | An agent edits your own checkout | Workers only work in `.cubicle/desks/<name>`. The lead can read the repo but can't edit it. |
+| A command (or a script it starts) reaches outside its desk | Every command runs in **Claude Code's sandbox**: writes only in the agent's desk, no reading of key folders, the network only to allowed websites. It fails closed. See [ADR 020](decisions/020-sandboxed-commands.md). |
+| A key ends up in a pushed branch | Before any push, Cubicle scans every commit on the branch for private keys and API tokens, and refuses. |
 | An agent runs something dangerous | Each role has a **tool allow-list**. `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied, and chained shell commands need approval, so they're refused. |
 | Another program acting as an agent | Each agent's tool endpoint needs a secret that's new every run, handed to Claude Code in a private file, never on the command line. |
 | An agent leaking your shell's secrets | Agents get your shell's environment minus anything that looks secret (tokens, keys, passwords, URLs with a password). Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`) are kept. You choose what else to give them (`env`, `passEnv`). |
