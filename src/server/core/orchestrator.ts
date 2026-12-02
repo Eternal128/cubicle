@@ -55,7 +55,7 @@ export class Orchestrator {
    * in the inbox and starts (or joins) the next turn. `messageId` is the chat
    * message, when there is one, so the UI can show Sent, Waiting and Seen.
    */
-  notify(agentId: string, from: string, text: string, messageId?: string) {
+  notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean } = {}) {
     const agent = this.store.agent(agentId);
     if (agent && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
@@ -67,10 +67,12 @@ export class Orchestrator {
       }
     }
     const inbox = this.inboxes.get(agentId) ?? [];
-    inbox.push({ from, text, messageId });
+    // News that needs no action waits for the agent's next turn instead of starting one.
+    const quiet = options.wake === false;
+    inbox.push({ from, text, messageId, ...(quiet ? { quiet } : {}) });
     this.inboxes.set(agentId, inbox);
     if (messageId) this.store.updateMessage(messageId, { delivery: "waiting" });
-    this.schedule(agentId);
+    if (!quiet) this.schedule(agentId);
   }
 
   start() {
@@ -250,7 +252,7 @@ export class Orchestrator {
     return (
       this.turns.size === 0 &&
       this.settling === 0 &&
-      [...this.inboxes].every(([id, inbox]) => inbox.length === 0 || !this.store.running || this.store.agent(id)?.paused === true)
+      [...this.inboxes].every(([id, inbox]) => !needsTurn(inbox) || !this.store.running || this.store.agent(id)?.paused === true)
     );
   }
 
@@ -268,7 +270,7 @@ export class Orchestrator {
     if (this.detached || !this.store.running || this.turns.has(agentId)) return;
     if (this.store.agent(agentId)?.paused) return; // mail waits until resumed
     const inbox = this.inboxes.get(agentId);
-    if (!inbox || inbox.length === 0) return;
+    if (!inbox || !needsTurn(inbox)) return; // quiet news rides along with the next real turn
     const agent = this.store.agent(agentId);
     if (!agent) return;
 
@@ -443,6 +445,11 @@ export class Orchestrator {
         return true;
     }
   }
+}
+
+/** Does this inbox hold anything that should start a turn (not just quiet news)? */
+function needsTurn(inbox: InboxItem[]): boolean {
+  return inbox.some((item) => !item.quiet);
 }
 
 /**

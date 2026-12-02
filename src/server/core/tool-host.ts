@@ -53,7 +53,11 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
 }
 
 /** Delivers a message to an agent's inbox and wakes it up. */
-export type Notify = (agentId: string, from: string, text: string, messageId?: string) => void;
+/**
+ * Tells an agent something. `wake: false` leaves it in their inbox for their
+ * next turn instead of starting one: for news they don't need to act on.
+ */
+export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean }) => void;
 
 /** A task's check is next: it's pending, and every check before it passed or was skipped (review comes after QA). */
 function isNext(task: Task, gate: CheckGate): boolean {
@@ -140,6 +144,17 @@ export class ToolHost {
   }
 
   // ---- helpers ----
+
+  /** Is there a task the lead could hand out now? */
+  private leadHasWork(): boolean {
+    return this.store.assignable().length > 0 && this.store.workers().some((w) => !w.taskId && !w.paused);
+  }
+
+  /** Has every open task reached the human? That's when the lead sums up. */
+  private allReady(): boolean {
+    const open = this.store.tasks().filter((t) => t.status !== "done");
+    return open.length > 0 && open.every((t) => t.status === "review");
+  }
 
   /** Before anything is pushed: pushing publishes every commit, so the whole history is scanned, not just the final diff. */
   private async refuseSecrets(branch: string): Promise<void> {
@@ -354,7 +369,7 @@ export class ToolHost {
     if (next) return this.dispatchAudit(task, next.gate);
     const passed = checks.filter((c) => c.status === "passed").map((c) => GATE_LABEL[c.gate]);
     this.moveTask(task, "review", { note: passed.length > 0 ? `Passed ${listed(passed)}: ready for you` : "Pull request open" });
-    this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`);
+    this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`, undefined, { wake: this.leadHasWork() || this.allReady() });
   }
 
   /** Gives a task to the QA tester if they're free: QA gets the branch, the builder's copy is cleared away. */
@@ -908,7 +923,8 @@ export class ToolHost {
     const lead = this.store.lead();
     const verb = previousPr && pr && previousPr === pr.url ? "Updated" : "Opened"; // a push after feedback or QA
     this.store.addMessage(agent.id, lead.id, `${verb} ${where} for "${task.title}".`);
-    this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`);
+    // The lead only needs a turn for this if there's a task to hand the freed builder (or everything's ready to sum up).
+    this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`, undefined, { wake: this.leadHasWork() || this.allReady() });
     return `${verb} ${where}${pr ? `: ${pr.url}` : ""}. ${next === "checks" ? "It's going through its checks" : "The task is in review"}, and you're free.`;
   }
 
