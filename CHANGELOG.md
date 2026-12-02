@@ -23,6 +23,7 @@
 ### Fixes
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+- A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
 
 ### Codex as a second runtime (experimental)
 - Run the team on OpenAI's Codex CLI instead of Claude Code: `"runtime": "codex"` in `.cubicle/config.json`. Each turn is a `codex exec --json` run in the agent's desk, resuming its session, with Cubicle's MCP tools. Builders write only in their desk, the lead and checkers only read, and no Codex agent gets a network. See [ADR 022](docs/decisions/022-codex-runtime.md) and the README.
