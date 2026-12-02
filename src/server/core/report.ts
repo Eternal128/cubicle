@@ -142,7 +142,7 @@ export interface Report {
 const OPEN: readonly TaskStatus[] = ["backlog", "spec_ready", "assigned", "in_progress"];
 
 export const PER_TASK_NOT_RECORDED =
-  "Per-task cost: not recorded. This version of Cubicle saves what each agent spent, not what each task cost.";
+  "Per-task cost: not recorded. These tasks ran before Cubicle saved what each task cost.";
 
 /** Builds the report. Everything is counted from the inputs; nothing is estimated. */
 export function buildReport(input: ReportInput): Report {
@@ -242,12 +242,11 @@ export function buildReport(input: ReportInput): Report {
 }
 
 /**
- * A task's own cost, if Cubicle recorded one. Tasks don't carry a cost on
- * main yet (cost per task is being built separately); when they do, the
- * report picks it up from the saved task without guessing.
+ * A task's own cost, if Cubicle recorded one. Tasks saved before Cubicle
+ * counted cost per task have none: null, so the report never guesses.
  */
 export function recordedCost(task: Task): number | null {
-  return "costUsd" in task && typeof task.costUsd === "number" && Number.isFinite(task.costUsd) ? task.costUsd : null;
+  return typeof task.costUsd === "number" && Number.isFinite(task.costUsd) ? task.costUsd : null;
 }
 
 function agentNames(state: Partial<TeamState>, events: readonly HistoryEvent[]): Map<string, { name: string; role: Role }> {

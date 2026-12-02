@@ -13,15 +13,16 @@
 - The comment is never sent back to an agent as review feedback. Without a GitHub remote nothing is posted: the task card has a button to copy the same text.
 - Each turn by a builder or a checker now counts toward the task it held, so every task shows its cost, split between the builder and each check. The lead's planning isn't counted toward any task.
 
-### Fixes
-
-- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
-
 ### A quality and cost report
+
 - `cubicle report` prints what the team did, what the checks caught and what it cost, from your repo's saved history in `.cubicle/`. It counts tasks done, in checks and open; PRs opened and merged; for each check, how many tasks passed first time, how many it sent back, and its findings by severity; QA's test runs; your decisions (questions answered and dismissed, plans started and changed); and cost in total, per role and per merged PR.
 - `--since 2026-11-01` counts only what happened from that date on. `--json` prints the whole report as JSON.
 - `--csv <folder>` writes an audit export: one CSV file each for tasks, checks, findings, decisions and costs. Names with commas or quotes survive (RFC 4180), and text a spreadsheet would run as a formula is made safe.
-- Cost per task says "not recorded": Cubicle saves what each agent spent, not what each task cost. The report reads a task's own cost as soon as Cubicle saves one.
+- Cost per task comes from what Cubicle now saves on each task. Tasks from before that say "not recorded" rather than guess.
+
+### Fixes
+
+- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 
 ## 1.0.1
 

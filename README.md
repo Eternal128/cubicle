@@ -256,7 +256,7 @@ It also counts QA's test runs (and how many Cubicle ran itself), and your decisi
 
 The CSV files follow RFC 4180, so names with commas or quotes open correctly in a spreadsheet. Text that a spreadsheet would run as a formula (it starts with `=`, `+`, `-` or `@`) gets a leading `'`.
 
-**Cost per task is not recorded yet.** Cubicle saves what each agent spent, so the report gives cost in total, per role and per merged PR (all spend divided by merged PRs). It says "not recorded" for each task rather than guess. Once Cubicle saves cost per task, the report picks it up.
+**Cost per task** comes from what Cubicle saves on each task: the builder's turns and each check's. Tasks from before Cubicle saved it say "not recorded" rather than guess. The totals per role and per merged PR (all spend divided by merged PRs) count everything.
 
 The export holds task text and review findings, so treat it like your code: it stays on your machine unless you share it.
 

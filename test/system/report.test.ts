@@ -66,5 +66,10 @@ it("matches what the demo team did, merged and spent", async () => {
   // Spend from the event log adds up to what each agent shows.
   const spent = store.agents().reduce((sum, a) => sum + a.costUsd, 0);
   expect(report.cost.totalUsd).toBeCloseTo(spent, 4);
-  expect(report.cost.perTaskRecorded).toBe(false);
+  // Each task carries its own cost, and it is what the report shows for it.
+  expect(report.cost.perTaskRecorded).toBe(true);
+  for (const task of tasks) {
+    expect(task.costUsd).toBeGreaterThan(0);
+    expect(report.rows.tasks.find((r) => r.id === task.id)?.costUsd).toBe(task.costUsd);
+  }
 });
