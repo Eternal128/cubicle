@@ -20,7 +20,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import type { CubicleConfig } from "../shared/schemas.js";
 import { Orchestrator } from "./core/orchestrator.js";
-import { Store } from "./core/store.js";
+import { type Persistence, Store } from "./core/store.js";
 import { initialState } from "./core/team.js";
 import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
@@ -51,6 +51,12 @@ export interface AppOptions {
   /** How often to check open PRs on GitHub. */
   prSyncMs?: number;
   claudeCommand?: string;
+  /**
+   * Where the team's state is saved between runs. By default .cubicle/ in the
+   * repo, and nowhere in demo mode. Tests pass one kept in memory to restart
+   * the app with the same state.
+   */
+  persistence?: Persistence;
 }
 
 export interface App {
@@ -118,7 +124,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   // .cubicle/ holds state, logs and secrets: private to you before anything is written to it.
   const tightened = demo ? [] : makePrivate(join(workspace.root, ".cubicle"));
-  const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
+  const persistence = options.persistence ?? (demo ? null : new FilePersistence(join(workspace.root, ".cubicle")));
   // The demo shows the whole path, so it comes with every checker; real teams hire them in Settings.
   const checkers = Object.fromEntries(CHECKERS.map((c) => [c.role, config[c.role] ?? (demo ? { enabled: true, name: c.name } : undefined)]));
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
@@ -173,6 +179,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
+    resumePlan: () => tools?.resumePlan(),
   });
   tools = new ToolHost(
     store,
@@ -195,7 +202,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const settings = {
     get: () => currentSettings(store.agents(), liveConfig),
     save: (body: Settings) => {
-      liveConfig = applySettings({ store, orchestrator, runtime }, body, liveConfig);
+      liveConfig = applySettings({ store, orchestrator, runtime, tools }, body, liveConfig);
       if (!demo) saveConfig(workspace.root, liveConfig);
     },
   };

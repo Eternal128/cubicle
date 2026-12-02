@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Plans that can't get stuck
+- Turning off "Ask me before starting a plan" while a plan waits for you now starts it: the card closes and the lead hands out the tasks. Before, the tasks could stay unassignable with nothing in the office to start them.
+- A change you ask for on the plan card while the team is stopped now survives a restart of Cubicle: the lead gets it when the team starts again. A plan still waiting with no card open shows its card again.
+- When a merged PR unblocks a task in a plan you haven't started, the lead is no longer told to assign it.
+
 ### One command to start
 - `cubicle "Add a dark mode toggle"` opens the office with the team already working on your request, like `claude "…"` does for Claude Code. Without a request, `cubicle` opens the office as before.
 - Nothing to install first: `npx cubicle-ai "your request"` in your project folder downloads Cubicle, checks your setup and starts the team.
