@@ -210,6 +210,10 @@ export interface Choice {
   recommended?: boolean;
 }
 
+/** The plan card's answers, like Claude Code's when a plan is ready. */
+export const PLAN_START = "Start";
+export const PLAN_KEEP = "Keep planning";
+
 export interface ActionItem {
   id: string;
   agentId: string;

@@ -6,7 +6,7 @@
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch } from "../../shared/names.js";
-import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
+import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
 import type { SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
@@ -79,9 +79,7 @@ export interface ToolHostOptions {
   allowWebsite?: (domain: string) => void;
 }
 
-/** The plan card's answers, like Claude Code's when a plan is ready. */
-export const PLAN_START = "Start";
-export const PLAN_KEEP = "Keep planning";
+export { PLAN_KEEP, PLAN_START };
 const planOptions = (lead: string): Choice[] => [
   { label: PLAN_START, description: "Hand out the tasks and get going", recommended: true },
   { label: PLAN_KEEP, description: `${lead} changes it first. Say what to change below.` },
@@ -101,9 +99,23 @@ export function allows(list: string[], domain: string): boolean {
   return list.some((entry) => entry === d || (entry.startsWith("*.") && d.endsWith(entry.slice(1))));
 }
 
-/** "Start" (or a plain yes) runs the plan; anything longer is a change to make. */
-function isGoAhead(answer: string): boolean {
-  return /^(start|yes|ok|okay|go|go ahead|approve|approved|looks good|lgtm)[.!]*$/i.test(answer.trim());
+/** Words that only ever say yes to a plan. */
+const GO_WORDS = new Set(["start", "do", "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "approve", "approved", "lgtm", "proceed", "begin", "ship", "good", "great", "perfect", "fine", "👍"]);
+/** Words that can sit around a yes without changing it: "Yes, start it please", "Looks good to me, go ahead". */
+const FILLER_WORDS = new Set(["it", "the", "plan", "please", "ahead", "for", "looks", "look", "sounds", "seems", "all", "to", "me", "now", "then", "that", "this", "let's", "lets", "and", "is", "thanks", "thank", "you", "very", "really", "with", "on"]);
+
+/**
+ * "Start", or a plain yes in any words ("Yes, start it", "Looks good, go
+ * ahead"), runs the plan. Anything that says more ("Yes, but rename task 2",
+ * "Don't start yet") is a change to make: when unsure, nothing starts.
+ */
+export function isGoAhead(answer: string): boolean {
+  const words = answer
+    .toLowerCase()
+    .replace(/[’']/g, "'")
+    .split(/[^\p{L}\p{N}'👍]+/u)
+    .filter(Boolean);
+  return words.some((w) => GO_WORDS.has(w)) && words.every((w) => GO_WORDS.has(w) || FILLER_WORDS.has(w));
 }
 
 export class ToolHost {
