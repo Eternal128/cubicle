@@ -1,0 +1,10 @@
+{
+  "name": "corner-store",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A tiny online shop, used by Cubicle's gate benchmark. No dependencies.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

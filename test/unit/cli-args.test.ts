@@ -29,6 +29,40 @@ describe("parseCli", () => {
     expect(parseCli(["-v"], cwd)).toEqual({ kind: "version" });
   });
 
+  it("never turns a command with extra words into a request for a paid team", () => {
+    expect(() => parseCli(["doctor", "../api"], cwd)).toThrow(/`cubicle doctor` takes no other words \(got "\.\.\/api"\)\. To use another folder, write `cubicle doctor --repo \.\.\/api`/);
+    expect(() => parseCli(["mcp", "serve"], cwd)).toThrow(/`cubicle mcp` takes no other words/);
+    // Quoted, it's one word that isn't the command: a request, as before.
+    expect(parseCli(["doctor the README's install steps"], cwd)).toMatchObject({ kind: "start", request: "doctor the README's install steps" });
+  });
+
+  it("reads `cubicle report` and its options", () => {
+    expect(parseCli(["report"], cwd)).toEqual({ kind: "report", repoDir: cwd, since: null, json: false, csvDir: null });
+    expect(parseCli(["report", "--repo", "../api", "--json", "--csv", "audit", "--since", "2026-11-01"], cwd)).toEqual({
+      kind: "report",
+      repoDir: "/work/api",
+      since: Date.UTC(2026, 10, 1),
+      json: true,
+      csvDir: "/work/shop/audit",
+    });
+    expect(parseCli(["report", "--since", "2026-11-01T09:30:00Z"], cwd)).toMatchObject({ since: Date.UTC(2026, 10, 1, 9, 30) });
+    expect(parseCli(["report", "--csv", "/tmp/out"], cwd)).toMatchObject({ csvDir: "/tmp/out" });
+  });
+
+  it("refuses a --since it can't read, and report words that aren't options", () => {
+    expect(() => parseCli(["report", "--since", "yesterday"], cwd)).toThrow(/--since needs a date like 2026-11-01, or a time like 2026-11-01T09:00:00Z \(got "yesterday"\)/);
+    expect(() => parseCli(["report", "--since", "2026-13-45"], cwd)).toThrow(/--since needs a date/);
+    expect(() => parseCli(["report", "--since", "2026-02-30"], cwd)).toThrow(/--since needs a date/);
+    expect(() => parseCli(["report", "last", "week"], cwd)).toThrow(/`cubicle report` takes no other words/);
+    expect(() => parseCli(["report", "--csv"], cwd)).toThrow();
+  });
+
+  it("refuses report options anywhere else, rather than ignoring them", () => {
+    expect(() => parseCli(["--json"], cwd)).toThrow(/--json only works with `cubicle report`\./);
+    expect(() => parseCli(["doctor", "--since", "2026-11-01", "--csv", "out"], cwd)).toThrow(/--since, --csv only work with `cubicle report`, not `cubicle doctor`/);
+    expect(() => parseCli(["Add a dark mode toggle", "--json"], cwd)).toThrow(/--json only works with `cubicle report`/);
+  });
+
   it("checks the port and passes workers on", () => {
     expect(() => parseCli(["--port", "99999"], cwd)).toThrow(/--port must be a number from 0 to 65535/);
     expect(parseCli(["--workers", "3"], cwd)).toMatchObject({ workers: 3 });

@@ -50,7 +50,7 @@ Coding agents are fast, but one agent in one terminal is one task at a time, and
 - **Real parallel work, no collisions.** Every builder gets their own [git worktree](https://git-scm.com/docs/git-worktree) and `feat/` branch. Your own checkout is never touched.
 - **Checked, not just "done".** Each task starts with a spec Cubicle checks. A QA tester writes tests for it, and Cubicle runs your test suite itself. A reviewer reads every change, and security, accessibility and performance auditors read the risky ones.
 - **You stay in charge.** Agents can't push to `main` or merge, and there's no merge tool. When they need a decision, they stop and ask you.
-- **Costs you can see and cap.** There's a spending cap per turn and per agent, and the top bar shows what's been spent. Idle agents cost nothing.
+- **Costs you can see and cap.** Each role gets the model and effort its work needs: Opus where one decision steers a lot of work, Sonnet for the bulk. There's a spending cap per turn and per agent, and the top bar shows what's been spent. Idle agents cost nothing.
 - **You can see everything.** Click anyone to see what they're doing, every command they ran, and what each turn cost.
 
 ## How it works
@@ -69,7 +69,8 @@ flowchart LR
 1. **You ask.** Tell the lead what you want in the chat.
 2. **The lead plans.** It splits your request into small tasks, each with a spec: goal, acceptance criteria, edge cases and a risk level.
 3. **Builders build.** Each builder works in their own copy of the repo on a `feat/` branch, commits, and opens a pull request with evidence for every acceptance criterion.
-4. **The work gets checked.** QA writes tests, auditors read the risky changes, and the reviewer approves it or sends it back. Review comments you leave on GitHub go back to the builder who wrote the code.
+4. **The work gets checked.** QA writes tests, auditors read the risky changes, and the reviewer approves it or sends it back. If a check and the builder can't settle it in two rounds, or a check finds a problem outside the task, you decide with one click. Review comments you leave on GitHub go back to the builder who wrote the code.
+   When a task passes its checks, its PR gets one comment from Cubicle, kept up to date: the plan and its risk, what each check ran and found (skipped checks too), and what the task cost.
 5. **You merge.** When a PR is ready, it waits at your desk. Cubicle notices the merge, closes the task and clears the desk.
 
 The agents are [Claude Code](https://claude.com/claude-code), run headless. They change things only through Cubicle's [MCP](https://modelcontextprotocol.io) tools, each role with its own set. The office in your browser is drawn live from those events.
@@ -146,8 +147,10 @@ Everything else is in **Settings** in the app, and is saved to `.cubicle/config.
 **Or hand work to the team from your own Claude Code.** Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
 
 ```bash
-claude mcp add cubicle -- cubicle mcp
+claude mcp add cubicle -- npx -y cubicle-ai mcp
 ```
+
+(If you installed Cubicle with `npm install -g cubicle-ai`, `claude mcp add cubicle -- cubicle mcp` does the same and starts faster.)
 
 Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team add dark mode`. Cubicle starts in the background if it isn't running. When the team needs you (the plan to start, a question, a website to allow), Claude shows you the question with its choices and passes on your answer. It never answers for you.
 
@@ -159,7 +162,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 ```json
 {
   "workers": 2,
-  "model": "sonnet",
+  "costProfile": "balanced",
   "turnBudgetUsd": 1,
   "agentBudgetUsd": 5,
   "workerAllowedTools": ["Bash(make test:*)"],
@@ -173,7 +176,8 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | --- | --- | --- |
 | `workers` | 2 | How many builders, 1 to 8 |
 | `team` | Ada (frontend), Linus (backend), Grace (testing), Alan (DevOps), Barbara (docs), … | Name, specialty and model for each builder. When set, its length is the team size |
-| `model` | Claude Code's default | Which Claude model the agents use |
+| `costProfile` | `balanced` | Which model and effort each role gets. `balanced`: Opus plans, does the last review and audits security; Sonnet builds, tests and does the other audits, at medium effort, and redoes sent-back work at high effort. `economy`: Sonnet for all but security, at low effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort |
+| `model` | set by `costProfile` | One model for every agent, over the profile's choice (the profile still sets effort). A model set for a seat, `leadModel` or a checker wins over both |
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it |
 | `qa`, `reviewer`, `security`, `accessibility`, `performance` | not hired | The checkers. `{ "enabled": true }` hires one; `name` and `model` are optional |
@@ -210,24 +214,72 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 
 </details>
 
+## Reports and audit export
+
+`cubicle report` answers three questions from your repo's saved history: what did the agents do, what did the checks catch, and what did it cost? Run it in your repo. It reads `.cubicle/` and changes nothing.
+
+```text
+$ cubicle report
+Cubicle report: shop
+All time, up to 2026-11-06 00:00 UTC
+
+Tasks
+  Done (merged)           1
+  Ready for you           1
+  In checks               1
+  Open                    1
+
+Pull requests
+  Opened                  3
+  Merged                  1
+
+Checks
+  QA                      1 of 2 tasks passed first time, 1 sent back (1 time)
+  Review                  1 of 2 tasks passed first time, 1 sent back (1 time)
+                          Findings: 1 required, 1 optional, 1 nit
+...
+Cost
+  Total                   $3.15
+  Lead                    $0.30
+  Builders                $2.00
+  ...
+  Per merged PR           $3.15 (all spend / 1 merged PR)
+```
+
+It also counts QA's test runs (and how many Cubicle ran itself), and your decisions: questions answered or dismissed, and plans started or changed.
+
+| Option | What it does |
+| --- | --- |
+| `--since <date>` | Only what happened from that date on: `2026-11-01` (the start of the day, UTC), or a time like `2026-11-01T09:00:00Z` |
+| `--json` | Print the whole report as JSON, every row included |
+| `--csv <folder>` | Also write an audit export: `tasks.csv`, `checks.csv`, `findings.csv`, `decisions.csv` and `costs.csv` |
+| `--repo <path>` | Report on another repo (default: the current folder) |
+
+The CSV files follow RFC 4180, so names with commas or quotes open correctly in a spreadsheet. Text that a spreadsheet would run as a formula (it starts with `=`, `+`, `-` or `@`) gets a leading `'`.
+
+**Cost per task** comes from what Cubicle saves on each task: the builder's turns and each check's. Tasks from before Cubicle saved it say "not recorded" rather than guess. The totals per role and per merged PR (all spend divided by merged PRs) count everything.
+
+The export holds task text and review findings, so treat it like your code: it stays on your machine unless you share it.
+
 ## Safety
 
 Cubicle is built so a confused or misbehaving agent can't do real damage:
 
+- **No keys in your history.** Before Cubicle pushes a branch, it scans every commit on it for private keys and API tokens (AWS, GitHub, Anthropic, OpenAI, Stripe, Slack, Google, npm), and refuses to push one, even if a later commit deleted it.
 - **Agents can't push or merge.** `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. Cubicle pushes a builder's own `feat/` branch only when it opens their PR.
 - **Each builder works in its own worktree.** The lead can read your repo but can't edit it.
-- **Every command runs in a sandbox.** Agents' commands, and any script they start, use Claude Code's own sandbox: they write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites you allow (package registries to start). An agent that needs another site asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. See [ADR 020](docs/decisions/020-sandboxed-commands.md).
+- **Every command runs in a sandbox.** Agents' commands, and any script they start, use Claude Code's own sandbox: they write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites you allow (package registries to start). An agent that needs another site asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. Agents can't edit Claude Code's own config (`.claude/`, `.mcp.json`) to loosen their limits, and QA, the reviewer and the auditors ignore the settings in the branch they check. See [ADR 020](docs/decisions/020-sandboxed-commands.md).
 - **Your shell's secrets stay yours.** Agents don't get tokens, keys, passwords or URLs with passwords in them from your environment, unless you pass them on.
 - **Spending caps** apply per turn and per agent.
 - **It only runs on your own machine.** The server listens only on `127.0.0.1` and rejects requests from other sites. Each agent's tool access needs a secret that changes every run.
 - **No AI attribution in your history.** Cubicle refuses commits with AI co-author lines and branches not named `feat/…`.
 
-The full threat model is in [docs/architecture.md](docs/architecture.md#safety). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+What leaves your machine (no telemetry, ever), how each agent is contained, and the risks that are still yours are in the [threat model](docs/threat-model.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## FAQ
 
 **What does it cost?**
-Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The demo costs nothing.
+Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The default `balanced` cost profile keeps Opus for planning, the last review and security, and puts building and testing on Sonnet; each builder and checker also starts every new task with a fresh session, so it doesn't pay to re-read old ones. Set `"costProfile": "max"` for every agent on the top model. The demo costs nothing.
 
 **Does my code leave my machine?**
 Cubicle runs locally and sends nothing anywhere: no account, no telemetry. The agents are Claude Code, which sends what it reads to Anthropic to do its work, just as when you use Claude Code yourself. Branches and pull requests go to your GitHub. The hosted demo runs entirely in your browser, and a test checks it makes no API calls.

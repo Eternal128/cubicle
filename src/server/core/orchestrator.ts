@@ -4,7 +4,8 @@
 // (status, speech bubble), the log and the agent's spend.
 //
 // One turn at a time per agent; agents run in parallel with each other.
-import type { Agent } from "../../shared/types.js";
+import { type CostProfile, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
+import type { Agent, Task } from "../../shared/types.js";
 import type { AgentEvent, AgentRuntime } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { briefFor, type InboxItem, turnPrompt } from "./prompts.js";
@@ -22,6 +23,18 @@ export interface OrchestratorOptions {
    * the place to hand an agent work that would swap its worktree mid-turn.
    */
   afterTurn?: (agentId: string) => void | Promise<void>;
+  /**
+   * On start, when the lead has no mail and no turn running: brings back a
+   * plan still waiting for the human (its card, or the change they asked
+   * for). Its mail was only in memory, so a restart would lose it.
+   */
+  resumePlan?: () => void;
+  /**
+   * The cost profile and the team's model, read at the start of each turn
+   * (Settings can change them). Left out: every agent on its own or the
+   * team's model at Claude Code's default effort, as before profiles.
+   */
+  costPolicy?: () => { profile: CostProfile; teamModel: string | null };
 }
 
 const BUBBLE_MAX = 80;
@@ -33,6 +46,11 @@ export class Orchestrator {
   private idleWaiters: (() => void)[] = [];
   /** Messages delivered into running turns, in case one arrives too late and must go to the next turn. */
   private liveSent = new Map<string, { from: string; text: string }>();
+  /**
+   * The task each agent held when its turn began. A turn's cost arrives at its
+   * end, and by then opening the PR or handing back a check has freed the agent.
+   */
+  private turnTask = new Map<string, string>();
   /** Cubicle is closing and leaving the agents to finish: start nothing new. */
   private detached = false;
 
@@ -49,7 +67,7 @@ export class Orchestrator {
    * in the inbox and starts (or joins) the next turn. `messageId` is the chat
    * message, when there is one, so the UI can show Sent, Waiting and Seen.
    */
-  notify(agentId: string, from: string, text: string, messageId?: string) {
+  notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean } = {}) {
     const agent = this.store.agent(agentId);
     if (agent && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
@@ -61,10 +79,12 @@ export class Orchestrator {
       }
     }
     const inbox = this.inboxes.get(agentId) ?? [];
-    inbox.push({ from, text, messageId });
+    // News that needs no action waits for the agent's next turn instead of starting one.
+    const quiet = options.wake === false;
+    inbox.push({ from, text, messageId, ...(quiet ? { quiet } : {}) });
     this.inboxes.set(agentId, inbox);
     if (messageId) this.store.updateMessage(messageId, { delivery: "waiting" });
-    this.schedule(agentId);
+    if (!quiet) this.schedule(agentId);
   }
 
   start() {
@@ -81,8 +101,9 @@ export class Orchestrator {
   /**
    * After a stop or a restart of Cubicle, workers that were mid-task get a
    * note to carry on (their worktree and session are as they left them), and
-   * the lead hears about backlog waiting for free workers. Agents waiting on
-   * the human are left alone until the answer arrives.
+   * the lead hears about backlog waiting for free workers, or about its plan
+   * if one still waits for the human. Agents waiting on the human are left
+   * alone until the answer arrives.
    */
   private resumeUnfinishedWork() {
     for (const worker of this.store.workers()) {
@@ -95,9 +116,10 @@ export class Orchestrator {
         `Cubicle was restarted and its tools work again. Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first; if your work is committed and tested, open_pull_request.`,
       );
     }
+    const lead = this.store.lead();
+    if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0) this.options.resumePlan?.();
     const backlog = this.store.assignable().length;
     const free = this.store.workers().filter((w) => !w.taskId).length;
-    const lead = this.store.lead();
     if (backlog > 0 && free > 0 && this.pendingMail(lead.id) === 0 && !this.hasOpenQuestion(lead.id)) {
       this.notify(lead.id, "Cubicle", `Cubicle was restarted. ${backlog} task(s) wait in the backlog and ${free} worker(s) are free.`);
     }
@@ -200,6 +222,9 @@ export class Orchestrator {
       this.turns.set(agent.id, controller);
       this.store.updateAgent(agent.id, { status: "working", activity: "Picking up where they left off" });
       this.store.log(agent.id, "system", "Kept working while Cubicle was closed");
+      // Its cost still counts toward the task it holds (the best record left after a restart).
+      if (agent.taskId) this.turnTask.set(agent.id, agent.taskId);
+      else this.turnTask.delete(agent.id);
       void this.consume(agent, run.follow(controller.signal), controller).finally(() => this.turnEnded(agent.id));
     }
     if (names.length > 0) {
@@ -242,7 +267,7 @@ export class Orchestrator {
     return (
       this.turns.size === 0 &&
       this.settling === 0 &&
-      [...this.inboxes].every(([id, inbox]) => inbox.length === 0 || !this.store.running || this.store.agent(id)?.paused === true)
+      [...this.inboxes].every(([id, inbox]) => !needsTurn(inbox) || !this.store.running || this.store.agent(id)?.paused === true)
     );
   }
 
@@ -260,7 +285,7 @@ export class Orchestrator {
     if (this.detached || !this.store.running || this.turns.has(agentId)) return;
     if (this.store.agent(agentId)?.paused) return; // mail waits until resumed
     const inbox = this.inboxes.get(agentId);
-    if (!inbox || inbox.length === 0) return;
+    if (!inbox || !needsTurn(inbox)) return; // quiet news rides along with the next real turn
     const agent = this.store.agent(agentId);
     if (!agent) return;
 
@@ -305,6 +330,28 @@ export class Orchestrator {
   /** After-turn work still running. */
   private settling = 0;
 
+  /**
+   * A builder or checker starting a different task gets a new Claude Code
+   * session. The old one holds every earlier task, and a resumed session
+   * re-reads all of it on every step. Within a task the session is kept, so
+   * review rounds still remember the work. The lead keeps its session: the
+   * plan is its job.
+   */
+  private freshSessionForNewTask(agent: Agent): Agent {
+    if (agent.role === "lead" || !agent.sessionId || !agent.taskId || agent.sessionTaskId === agent.taskId) return agent;
+    if (agent.sessionTaskId === undefined) return agent; // a session from before Cubicle tracked this: it's labelled on this turn
+    this.store.updateAgent(agent.id, { sessionId: null, sessionTaskId: null });
+    this.store.log(agent.id, "system", `Fresh session for ${agent.taskId}`);
+    return { ...agent, sessionId: null, sessionTaskId: null };
+  }
+
+  /** This turn's model and effort, from the cost profile. */
+  private spendFor(agent: Agent): TurnSpend {
+    const policy = this.options.costPolicy?.();
+    const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
+    return turnSpend({ role: agent.role, profile: policy?.profile, agentModel: agent.model, teamModel: policy?.teamModel, sendBacks: task ? sendBacks(task) : 0 });
+  }
+
   private async cwdFor(agent: Agent): Promise<string> {
     if (agent.role === "lead") return this.workspace.root;
     if (agent.branch) {
@@ -319,7 +366,10 @@ export class Orchestrator {
     const { store } = this;
     store.updateAgent(agent.id, { status: "thinking", activity: "Reading the inbox" });
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
-    store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}`);
+    agent = this.freshSessionForNewTask(agent);
+    const spend = this.spendFor(agent);
+    const on = [spend.model, spend.effort && `${spend.effort} effort`].filter(Boolean).join(", ");
+    store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}${on ? ` · on ${on}` : ""}`);
 
     let failed = false;
     try {
@@ -333,6 +383,9 @@ export class Orchestrator {
         cwd,
       });
       const remaining = this.options.agentBudgetUsd - agent.costUsd;
+      const onTask = store.agent(agent.id)?.taskId;
+      if (onTask) this.turnTask.set(agent.id, onTask);
+      else this.turnTask.delete(agent.id);
       return await this.consume(agent, this.runtime.runTurn({
         agent: { ...agent },
         prompt: turnPrompt(agent, inbox),
@@ -341,6 +394,7 @@ export class Orchestrator {
         mcpUrl: this.options.mcpUrl(agent.id),
         mcpToken: this.options.mcpToken(agent.id),
         budgetUsd: Math.max(0.01, Math.min(this.options.turnBudgetUsd, remaining)),
+        ...(this.options.costPolicy ? { spend } : {}),
         signal: controller.signal,
       }), controller);
     } catch (error) {
@@ -389,9 +443,13 @@ export class Orchestrator {
   private apply(agentId: string, event: AgentEvent): boolean {
     const { store } = this;
     switch (event.type) {
-      case "session":
-        store.updateAgent(agentId, { sessionId: event.sessionId });
+      case "session": {
+        // The task this session works on: a builder's or checker's next task starts a new one.
+        const agent = store.agent(agentId);
+        const sessionTaskId = agent && agent.role !== "lead" ? (this.turnTask.get(agentId) ?? agent.taskId) : null;
+        store.updateAgent(agentId, { sessionId: event.sessionId, sessionTaskId });
         return false;
+      }
       case "thinking":
         store.updateAgent(agentId, { status: "thinking" });
         return false;
@@ -426,7 +484,16 @@ export class Orchestrator {
         return false;
       case "done": {
         const agent = store.agent(agentId);
-        if (agent) store.updateAgent(agentId, { costUsd: round(agent.costUsd + event.costUsd) });
+        if (agent) {
+          const spent = turnCost(agent, event);
+          const turn = Math.max(0, spent.costUsd - agent.costUsd); // read before the update: `agent` is the live record
+          // A builder's or checker's turn counts toward the task it began on (or, if it began
+          // on none, the one it holds now). The lead's turns are planning, not any one task.
+          const taskId = this.turnTask.get(agentId) ?? agent.taskId;
+          store.updateAgent(agentId, spent);
+          if (taskId && agent.role !== "lead") store.addTaskCost(taskId, agent.role, turn);
+        }
+        this.turnTask.delete(agentId);
         if (event.summary) store.log(agentId, "result", event.summary);
         return false;
       }
@@ -435,6 +502,33 @@ export class Orchestrator {
         return true;
     }
   }
+}
+
+/** How many times a task has come back to its builder: each request for changes, and QA's failure while it stands. */
+export function sendBacks(task: Pick<Task, "reviews" | "qa">): number {
+  const asked = Object.values(task.reviews ?? {}).reduce((n, review) => n + (review?.changesAsked ?? 0), 0);
+  return asked + (task.qa && !task.qa.passed ? 1 : 0);
+}
+
+/** Does this inbox hold anything that should start a turn (not just quiet news)? */
+function needsTurn(inbox: InboxItem[]): boolean {
+  return inbox.some((item) => !item.quiet);
+}
+
+/**
+ * What a finished turn adds to an agent's spend. A running session total
+ * counts only what's new since the last total seen for the same session (a
+ * different or new session starts from zero), so resumed turns aren't
+ * counted again and again.
+ */
+export function turnCost(agent: Pick<Agent, "costUsd" | "sessionId" | "sessionCost">, done: { costUsd: number; sessionTotal?: true }): Pick<Agent, "costUsd" | "sessionCost"> {
+  if (!done.sessionTotal) return { costUsd: round(agent.costUsd + done.costUsd), sessionCost: agent.sessionCost };
+  const before = agent.sessionId && agent.sessionCost?.sessionId === agent.sessionId ? agent.sessionCost.usd : 0;
+  const turn = Math.max(0, done.costUsd - before);
+  return {
+    costUsd: round(agent.costUsd + turn),
+    sessionCost: agent.sessionId ? { sessionId: agent.sessionId, usd: done.costUsd } : agent.sessionCost,
+  };
 }
 
 /** How a message reads when it arrives in the middle of a turn. */

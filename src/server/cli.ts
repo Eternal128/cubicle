@@ -2,14 +2,17 @@
 // `cubicle`: start the office for the repo you're in, and open it in the browser.
 // `cubicle "a request"`: the same, with the team already working on it.
 // `cubicle doctor`: check that everything Cubicle needs is installed.
+// `cubicle report`: what the team did, what the checks caught, what it cost.
 import { execFile, spawn } from "node:child_process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createApp } from "./app.js";
-import { parseCli } from "./cli-args.js";
+import { type CliCommand, parseCli } from "./cli-args.js";
 import { loadConfig } from "./config.js";
+import { buildReport, formatReport, reportCsvFiles } from "./core/report.js";
+import { readHistory, writeCsvFiles } from "./report-files.js";
 import { formatChecks, runChecks } from "./doctor.js";
 import { realOffice, removeServerFile, writeServerFile } from "./bridge/office.js";
 import { createTeamBridge } from "./bridge/team-bridge.js";
@@ -26,12 +29,14 @@ Usage
   cubicle "<request>" [options]  Start it with the team already on your request
   cubicle doctor [--repo p]      Check that everything Cubicle needs is ready
   cubicle mcp                    Cubicle's team as tools for your own Claude Code (see below)
+  cubicle report [options]       What the team did, what the checks caught, what it cost
 
 Without installing:
   npx cubicle-ai "Add a dark mode toggle"
 
 Use it from Claude Code
-  claude mcp add cubicle -- cubicle mcp
+  claude mcp add cubicle -- npx -y cubicle-ai mcp
+  (installed with npm install -g? then: claude mcp add cubicle -- cubicle mcp)
   Then ask Claude to "have the team add dark mode", or type
   /mcp__cubicle__team add dark mode. Cubicle starts in the background.
 
@@ -41,6 +46,13 @@ Options
   --port <n>        Port for the office (default: 4747; the next free one if taken)
   --demo            A simulated team on a made-up repo. No API key, no cost.
   --no-open         Don't open the browser
+
+Report options
+  --since <date>    Only what happened from this date on: 2026-11-01 (UTC)
+  --json            Print the whole report as JSON
+  --csv <folder>    Also write an audit export: tasks, checks, findings,
+                    decisions and costs, one CSV file each
+
   -v, --version     Print the version
   -h, --help        Show this help
 
@@ -81,6 +93,7 @@ async function main() {
   if (command.kind === "help") return console.log(HELP);
   if (command.kind === "version") return console.log(pkg.version);
   if (command.kind === "mcp") return bridge(command.repoDir);
+  if (command.kind === "report") return report(command);
   if (command.kind === "doctor") {
     process.exitCode = (await doctor(command.repoDir)) ? 0 : 1;
     return;
@@ -132,7 +145,7 @@ async function main() {
   console.log("\n  Press Ctrl+C to stop.\n");
   if (command.open) openBrowser(app.url);
   // So `cubicle mcp` (your Claude Code) can find this office.
-  if (!demo) writeServerFile(app.workspace.root, { url: app.url, pid: process.pid });
+  if (!demo) writeServerFile(app.workspace.root, { url: app.url, pid: process.pid, instance: app.instance });
 
   // A bug in one request or turn should be logged, not take the whole team down.
   process.on("unhandledRejection", (reason) => logError("unhandled rejection", reason));
@@ -156,8 +169,8 @@ async function main() {
     await app.close({ keepAgents: keep });
     process.exit(0);
   };
-  process.on("SIGINT", () => void shutdown());
-  process.on("SIGTERM", () => void shutdown());
+  // SIGHUP too (the terminal closed), so .cubicle/server.json isn't left behind.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => void shutdown());
 }
 
 /**
@@ -165,9 +178,7 @@ async function main() {
  * Nothing may print to stdout here: it's the MCP channel.
  */
 async function bridge(repoDir: string) {
-  const root = await new Promise<string>((done) =>
-    execFile("git", ["rev-parse", "--show-toplevel"], { cwd: repoDir }, (error, stdout) => done(error ? repoDir : stdout.trim())),
-  );
+  const root = await repoRoot(repoDir);
   const office = realOffice(root, fileURLToPath(import.meta.url));
   const transport = new StdioServerTransport();
   transport.onclose = () => {
@@ -176,6 +187,33 @@ async function bridge(repoDir: string) {
   };
   process.stdin.on("end", () => transport.onclose?.());
   await createTeamBridge(office.find).connect(transport);
+}
+
+/** The top of the git repo `dir` is in (where Cubicle keeps .cubicle/), or `dir` itself outside git. */
+function repoRoot(dir: string): Promise<string> {
+  return new Promise<string>((done) =>
+    execFile("git", ["rev-parse", "--show-toplevel"], { cwd: dir }, (error, stdout) => done(error ? dir : stdout.trim())),
+  );
+}
+
+/**
+ * `cubicle report`: reads .cubicle/ and prints the report. With --csv it also
+ * writes the audit export. With --json, stdout is only the JSON, so it can be
+ * piped; anything else goes to stderr.
+ */
+async function report(command: Extract<CliCommand, { kind: "report" }>) {
+  const root = await repoRoot(command.repoDir);
+  const history = readHistory(join(root, ".cubicle"));
+  const result = buildReport({ state: history.state, events: history.events, since: command.since, now: Date.now() });
+  const say = command.json ? (line: string) => console.error(line) : (line: string) => console.log(line);
+  if (command.json) console.log(JSON.stringify(result, null, 2));
+  else process.stdout.write(formatReport(result));
+  if (history.skipped > 0) say(`\nSkipped ${history.skipped} line(s) of .cubicle/events.jsonl that couldn't be read.`);
+  if (command.csvDir) {
+    const written = writeCsvFiles(command.csvDir, reportCsvFiles(result));
+    say(`\nWrote ${written.length} CSV files to ${command.csvDir}: ${written.map((p) => basename(p)).join(", ")}.`);
+    say("They hold task text and review findings. Keep them out of public places.");
+  }
 }
 
 main().catch((error: unknown) => {

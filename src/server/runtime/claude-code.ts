@@ -4,7 +4,7 @@
 // can use only the tools on its role's allow-list.
 import { isAuditor } from "../../shared/checkers.js";
 import type { McpServer, SandboxSettings } from "../../shared/schemas.js";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   closeSync,
@@ -69,6 +69,17 @@ const WORKER_TOOLS = [
 /** Never allowed, whatever the config says. */
 const ALWAYS_DENIED = ["Bash(git push:*)", "Bash(git merge:*)", "Bash(gh pr merge:*)", "Bash(rm -rf:*)", "WebFetch", "WebSearch"];
 
+/**
+ * Claude Code's own config files, which no agent may edit in its desk. A
+ * project's .claude/settings.json can add hooks (which run outside the
+ * sandbox), widen permissions or take commands out of the sandbox. An agent
+ * that could write one would loosen its own limits from its next turn, or
+ * those of QA and the checkers who work on its branch. (`Edit` rules cover
+ * every file-editing tool; the sandbox already keeps shell commands away
+ * from these files.)
+ */
+export const AGENT_CONFIG_FILES = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)", "Edit(**/CLAUDE.local.md)"];
+
 /** Folders with credentials that agents' commands may not read, even inside the sandbox. */
 export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.azure", "~/.kube", "~/.docker", "~/.netrc"];
 
@@ -97,6 +108,29 @@ export function agentSettings(sandbox?: SandboxSettings): string {
   });
 }
 
+/** Newer Claude Code flags Cubicle uses when the installed version has them. */
+export interface ClaudeFlags {
+  /** --effort: how hard the model thinks (the cost profile's per-role effort). */
+  effort: boolean;
+  /**
+   * --exclude-dynamic-system-prompt-sections: moves the folder, git status and
+   * other per-machine lines out of Claude Code's system prompt, so every agent
+   * reads the same cached copy of it instead of each caching its own.
+   */
+  excludeDynamic: boolean;
+}
+
+/** Which of those flags `claude --help` lists. A version that can't say gets none of them. */
+export function detectFlags(command = "claude"): ClaudeFlags {
+  try {
+    const help = spawnSync(command, ["--help"], { encoding: "utf8", timeout: 15_000 });
+    const text = `${help.stdout ?? ""}${help.stderr ?? ""}`;
+    return { effort: /--effort\b/.test(text), excludeDynamic: text.includes("--exclude-dynamic-system-prompt-sections") };
+  } catch {
+    return { effort: false, excludeDynamic: false };
+  }
+}
+
 export interface ClaudeCodeOptions {
   /** Path to the `claude` binary. */
   command?: string;
@@ -113,6 +147,8 @@ export interface ClaudeCodeOptions {
   passEnv?: string[];
   /** The shell environment agents start from (tests pass their own). */
   shellEnv?: Record<string, string | undefined>;
+  /** The newer flags the installed Claude Code has. Left out: none (detected once when the runtime starts its first turn). */
+  flags?: ClaudeFlags;
 }
 
 /** The extra servers this role gets. */
@@ -144,7 +180,12 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
   // The lead, the reviewer and the auditors read: no edits, no shell (and no extra worker tool rules).
   const readOnly = role === "lead" || isAuditor(role);
   const allowed = readOnly ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
-  const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : ALWAYS_DENIED;
+  const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : [...ALWAYS_DENIED, ...AGENT_CONFIG_FILES];
+  // QA, the reviewer and the auditors work in a builder's branch: its .claude/settings.json (hooks, permissions, sandbox
+  // exceptions) mustn't apply to them. Builders work on the human's own branch point, so the repo's settings still apply.
+  const userSettingsOnly = role === "qa" || isAuditor(role);
+  // The cost profile decides when it's given (an agent's or the team's model still wins inside it).
+  const model = request.spend ? request.spend.model : request.agent.model || options.model;
 
   return [
     "-p",
@@ -161,8 +202,7 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
-    // Reviewers and auditors work in a builder's branch: its .claude/settings.json (hooks, permissions) mustn't apply to them.
-    ...(isAuditor(role) ? ["--setting-sources", "user"] : []),
+    ...(userSettingsOnly ? ["--setting-sources", "user"] : []),
     "--permission-mode",
     readOnly ? "default" : "acceptEdits",
     "--allowedTools",
@@ -173,7 +213,9 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     request.budgetUsd.toFixed(2),
     "--settings",
     agentSettings(options.sandbox),
-    ...(request.agent.model || options.model ? ["--model", (request.agent.model || options.model)!] : []),
+    ...(model ? ["--model", model] : []),
+    ...(request.spend?.effort && options.flags?.effort ? ["--effort", request.spend.effort] : []),
+    ...(options.flags?.excludeDynamic ? ["--exclude-dynamic-system-prompt-sections"] : []),
     ...(request.agent.sessionId ? ["--resume", request.agent.sessionId] : []),
   ];
 }
@@ -255,6 +297,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
   }
 
   async *runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
+    this.options.flags ??= detectFlags(this.options.command ?? "claude");
     const dir = join(this.runsDir, `${Date.now()}-${request.agent.id}-${globalThis.crypto.randomUUID().slice(0, 6)}`);
     mkdirSync(dir, { mode: 0o700 });
     // The MCP secret and any configured variables live in private files, never on a command line.
