@@ -42,4 +42,4 @@ The full rules are in [`AGENTS.md`](AGENTS.md), for people and AI assistants ali
 2. Merge to `main`, then tag: `git tag v1.2.3 && git push origin v1.2.3`.
 3. The release workflow tests, packs and smoke-tests the package, publishes it to npm (with provenance), and publishes a GitHub Release with the package attached and that version's changelog section as the notes.
 
-Publishing to npm needs an `NPM_TOKEN` repository secret: an npm granular access token that can publish `@eternal128/cubicle`. Without it, the workflow still makes the GitHub Release and says npm was skipped.
+Publishing to npm needs an `NPM_TOKEN` repository secret: an npm granular access token that can publish the `cubicle-ai` package. Without it, the workflow still makes the GitHub Release and says npm was skipped.
