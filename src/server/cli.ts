@@ -132,7 +132,7 @@ async function main() {
   console.log("\n  Press Ctrl+C to stop.\n");
   if (command.open) openBrowser(app.url);
   // So `cubicle mcp` (your Claude Code) can find this office.
-  if (!demo) writeServerFile(app.workspace.root, { url: app.url, pid: process.pid });
+  if (!demo) writeServerFile(app.workspace.root, { url: app.url, pid: process.pid, instance: app.instance });
 
   // A bug in one request or turn should be logged, not take the whole team down.
   process.on("unhandledRejection", (reason) => logError("unhandled rejection", reason));
@@ -156,8 +156,8 @@ async function main() {
     await app.close({ keepAgents: keep });
     process.exit(0);
   };
-  process.on("SIGINT", () => void shutdown());
-  process.on("SIGTERM", () => void shutdown());
+  // SIGHUP too (the terminal closed), so .cubicle/server.json isn't left behind.
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => void shutdown());
 }
 
 /**

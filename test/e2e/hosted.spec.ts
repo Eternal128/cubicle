@@ -193,28 +193,42 @@ test("a number key picks a choice without also opening an agent", async ({ page 
   await expect(page.getByRole("dialog")).toHaveCount(0); // and agent 1's panel stayed closed
 });
 
-test("the side panel sits beside the office at every width, and the top bar fits", async ({ page }) => {
-  for (const [width, height] of [
-    [390, 844],
-    [1024, 768],
-    [1440, 900],
-  ] as const) {
+// The office keeps its own space at every width: the side panel sits beside
+// it (below it on a phone), the top bar fits, and the only things over the
+// office (the caption and the zoom buttons) never cover each other. Widths
+// include the in-between sizes where the old floating panels used to collide.
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 768],
+  [905, 834],
+  [800, 760],
+  [390, 844],
+  [375, 812],
+] as const) {
+  test(`at ${width}px the side panel sits beside the office and nothing covers anything else`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/?speed=fast");
     await page.locator(".suggestion").first().click();
-    await expect(page.getByRole("region", { name: /Needs you/ })).toBeVisible({ timeout: 30_000 });
+    const needsYou = page.getByRole("region", { name: /Needs you/ });
+    await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+    await expect(page.locator(".caption")).toBeVisible({ timeout: 30_000 });
 
     const stage = (await page.locator(".stage").boundingBox())!;
     const rail = (await page.locator(".rail").boundingBox())!;
     const apart = rail.x >= stage.x + stage.width - 1 || rail.y >= stage.y + stage.height - 1;
-    expect(apart, `side panel overlaps the office at ${width}px`).toBe(true);
+    expect(apart, "the side panel overlaps the office").toBe(true);
 
-    // Every top-bar control is on screen and clickable (none pushed off the right edge).
+    // Every top-bar control is on screen (none pushed off the right edge), and so is Start.
     for (const button of await page.locator(".topbar button").all()) {
       const box = (await button.boundingBox())!;
-      expect(box.x + box.width, `a top-bar button runs off the screen at ${width}px`).toBeLessThanOrEqual(width);
+      expect(box.x + box.width, "a top-bar button runs off the screen").toBeLessThanOrEqual(width);
     }
-    const start = (await page.getByRole("region", { name: /Needs you/ }).getByRole("button", { name: /^Start/ }).boundingBox())!;
+    const start = (await needsYou.getByRole("button", { name: /^Start/ }).boundingBox())!;
     expect(start.x + start.width).toBeLessThanOrEqual(width);
-  }
-});
+
+    const caption = (await page.locator(".caption").boundingBox())!;
+    const zoom = (await page.locator(".zoom-controls").boundingBox())!;
+    const touching = caption.x < zoom.x + zoom.width && zoom.x < caption.x + caption.width && caption.y < zoom.y + zoom.height && zoom.y < caption.y + caption.height;
+    expect(touching, "the caption covers the zoom buttons").toBe(false);
+  });
+}
