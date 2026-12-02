@@ -72,6 +72,8 @@ export function App() {
   // "r" replay, "d" the debug view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A key a panel already used (a number picking a question's choice) isn't also a shortcut.
+      if (e.defaultPrevented) return;
       const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
       if (e.key === "Escape") {
         setSelected(null);
@@ -141,7 +143,7 @@ export function App() {
 
         <div className="overlay overlay-top">
           {HOSTED_DEMO && bannerOpen && !replaying && <DemoBanner onClose={() => setBannerOpen(false)} />}
-          {!replaying && <ActionItems items={questions} agents={state.agents} />}
+          {!replaying && <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />}
         </div>
 
         <Caption state={state} onSelect={select} />

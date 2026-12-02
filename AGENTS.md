@@ -1,6 +1,6 @@
 # Cubicle: Agent Rules
 
-Cubicle runs a small team of AI coding agents on a repo and shows them working in an office. It is built and maintained by James William Hanzell ([@Eternal128](https://github.com/Eternal128)).
+Cubicle is an AI dev team that checks its own work: agents plan, build, test and review changes to a repo, and you watch them in an office. It is built and maintained by James William Hanzell ([@Eternal128](https://github.com/Eternal128)).
 
 Every coding agent working in this repo (Claude Code, Codex, Copilot, Cursor and others) follows this file. So do humans. `CLAUDE.md` only points here.
 

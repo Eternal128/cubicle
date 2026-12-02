@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSmallTalk, planFor, POLISH_STORE_TASKS, subjectOf } from "../../src/server/runtime/demo-planner.js";
+import { choicesFor, demoQuestions, isSmallTalk, planFor, POLISH_STORE_TASKS, subjectOf } from "../../src/server/runtime/demo-planner.js";
 import { humanRequests } from "../../src/server/runtime/scripted.js";
 import { turnPrompt } from "../../src/server/core/prompts.js";
 import { initialState } from "../../src/server/core/team.js";
@@ -68,5 +68,20 @@ describe("the demo planner", () => {
       { from: "human", text: "Also a blog\nwith tags" },
     ]);
     expect(humanRequests(prompt)).toEqual(["Build an online store", "Also a blog\nwith tags"]);
+  });
+});
+
+describe("the demo's questions", () => {
+  it("each comes with two to four choices, the agent's pick first", () => {
+    const questions = demoQuestions();
+    expect(questions.length).toBeGreaterThan(5);
+    for (const q of questions) {
+      const choices = choicesFor(q);
+      expect(choices, q).toBeDefined();
+      expect(choices!.length).toBeGreaterThanOrEqual(2);
+      expect(choices!.length).toBeLessThanOrEqual(4);
+      expect(choices![0]!.recommended, q).toBe(true);
+      expect(choices!.filter((c) => c.recommended)).toHaveLength(1);
+    }
   });
 });

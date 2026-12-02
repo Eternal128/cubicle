@@ -44,9 +44,20 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
 });
-const host = new ToolHost(store, workspace, (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId));
-tools = host;
 let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
+const host = new ToolHost(
+  store,
+  workspace,
+  (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
+  {
+    approvePlans: () => config.approvePlans,
+    sandbox: () => config.sandbox,
+    allowWebsite: (domain) => {
+      config = { ...config, sandbox: { ...config.sandbox, allowedDomains: [...new Set([...config.sandbox.allowedDomains, domain])] } };
+    },
+  },
+);
+tools = host;
 store.setStack(DEMO_STACK);
 const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 

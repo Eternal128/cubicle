@@ -17,12 +17,20 @@ test("the hosted demo runs the whole team in the browser", async ({ page }) => {
 
   await page.locator(".suggestion").first().click();
   await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  // Nobody starts until you do: one click on the plan's card, or its number key.
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+  await needsYou.getByRole("button", { name: /^Start/ }).focus();
+  await page.keyboard.press("1");
+  await expect(page.getByRole("dialog")).toHaveCount(0); // the key picked Start; it didn't also open agent 1
   await expect(page.locator(".pixel-person.pose-walking, .pixel-person.status-working").first()).toBeVisible({ timeout: 15_000 });
 
-  const needsYou = page.getByRole("region", { name: /Needs you/ });
   await expect(needsYou).toContainText("business days", { timeout: 30_000 });
-  await needsYou.getByPlaceholder("Your answer…").fill("Business days only");
-  await needsYou.getByRole("button", { name: "Answer" }).click();
+  // The question comes with choices, like Claude Code's: one click answers it.
+  const choices = needsYou.getByRole("list", { name: /business days/ });
+  await expect(choices.getByRole("button")).toHaveCount(2);
+  await expect(choices.getByRole("button").first()).toContainText("Recommended");
+  await choices.getByRole("button", { name: /^Business days only/ }).click();
   await expect(needsYou).toBeHidden();
 
   expect(apiCalls).toEqual([]);
@@ -86,6 +94,31 @@ test("the team can be changed in Settings, and the office follows", async ({ pag
   await expect(page.locator("svg.office .plate-dim text").filter({ hasText: "Review room" })).toBeVisible();
   await expect(page.locator("svg.office .plate-dim text").filter({ hasText: "Not hired yet" })).toHaveCount(1);
   await expect(page.locator("svg.office .plate:not(.plate-dim) text").filter({ hasText: "Security office" })).toBeVisible();
+});
+
+test("agents' commands are sandboxed, and Settings lists the websites they can reach", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "Running" }).click();
+  await expect(settings.getByLabel("Run agents' commands in a sandbox")).toBeChecked();
+  const sites = settings.getByLabel("Websites agents' commands can reach");
+  await expect(sites).toHaveValue(/registry\.npmjs\.org/);
+
+  // Only plain domains: a URL is refused with how to write it.
+  await sites.fill("registry.npmjs.org\nhttps://api.stripe.com");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/A website is a domain like api\.example\.com/)).toBeVisible();
+  await sites.fill("registry.npmjs.org\n*.stripe.com");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Saved \(for this visit\)/)).toBeVisible();
+
+  // Turned off, the list goes away; the setup checklist says the sandbox is on while it is.
+  await settings.getByRole("tab", { name: "Setup" }).click();
+  await expect(settings.getByText(/commands write only in each agent's folder/)).toBeVisible();
+  await settings.getByRole("tab", { name: "Running" }).click();
+  await settings.getByLabel("Run agents' commands in a sandbox").uncheck();
+  await expect(sites).toHaveCount(0);
 });
 
 test("Settings shows the detected stack, allows its commands, and takes environment variables", async ({ page }) => {
@@ -190,4 +223,17 @@ test("on a phone, every top bar button stays on screen, even with a question wai
   );
   expect(offscreen).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("a number key picks a choice without also opening an agent", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  const first = needsYou.locator(".choice").first();
+  await expect(first).toBeVisible({ timeout: 30_000 });
+  const question = (await needsYou.locator(".question").first().textContent()) ?? "";
+  await first.focus();
+  await page.keyboard.press("1");
+  await expect(needsYou.locator(".question").filter({ hasText: question })).toHaveCount(0); // answered
+  await expect(page.getByRole("dialog")).toHaveCount(0); // and agent 1's panel stayed closed
 });
