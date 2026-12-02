@@ -2,13 +2,33 @@
 
 ## Unreleased
 
-### Fixes
-- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+### You settle what the team can't
+
+- A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
+- Checkers can mark a problem as outside the task (it was already there, or the task never asked about it). It no longer goes back to the builder: you get the same card, with **Make it a follow-up** recommended. The task's own problems still go back as usual.
+
+### The checks' evidence on every PR
+
+- When a task passes its checks, Cubicle posts one comment on its pull request, and edits that same comment if the task comes round again. It says why the PR is safe to merge: the task's goal and risk; the test command Cubicle ran itself, its exit code and the tests QA added; each auditor's and the reviewer's verdict, findings by severity and the blocking ones in full; checks that were skipped or not needed, and why; and what the task cost.
+- The comment is never sent back to an agent as review feedback. Without a GitHub remote nothing is posted: the task card has a button to copy the same text.
+- Each turn by a builder or a checker now counts toward the task it held, so every task shows its cost, split between the builder and each check. The lead's planning isn't counted toward any task.
+
+### A quality and cost report
+
+- `cubicle report` prints what the team did, what the checks caught and what it cost, from your repo's saved history in `.cubicle/`. It counts tasks done, in checks and open; PRs opened and merged; for each check, how many tasks passed first time, how many it sent back, and its findings by severity; QA's test runs; your decisions (questions answered and dismissed, plans started and changed); and cost in total, per role and per merged PR.
+- `--since 2026-11-01` counts only what happened from that date on. `--json` prints the whole report as JSON.
+- `--csv <folder>` writes an audit export: one CSV file each for tasks, checks, findings, decisions and costs. Names with commas or quotes survive (RFC 4180), and text a spreadsheet would run as a formula is made safe.
+- Cost per task comes from what Cubicle now saves on each task. Tasks from before that say "not recorded" rather than guess.
 
 ### A benchmark for the checkers
 - `bench/gates/` measures whether Cubicle's checkers catch mistakes a single agent ships, on the same model: `node bench/gates/run.mjs`. Version 1 has six tasks on a tiny shop. Version 2 (`--suite v2`) has six harder ones on a bookshop, with no hints in the code: reading another customer's order, fetching internal addresses, an unlimited search, an error a screen reader never hears, a discount applied twice, and a CSV export that breaks on names with commas.
 - Each task is scored by hidden checks, and the checks are tested themselves: a correct and a trap-falling solution per task, run in `npm test`.
 - `--lead-model` and `--checker-model` run a cheaper lead or cheaper checkers. Results so far are in `bench/gates/RESULTS.md`, including the runs that went badly.
+
+### Fixes
+
+- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+- A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
 
 ## 1.0.1
 
