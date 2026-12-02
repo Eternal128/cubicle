@@ -186,7 +186,7 @@ export class ScriptedRuntime implements AgentRuntime {
         yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
           tools.sendMessage(agent.id, {
             to: "human",
-            text: `Plan: ${fresh.length} tasks, one PR each, for ${plan.topic}. It's in Needs you: click Start and I'll hand them out.`,
+            text: `Plan: ${fresh.length === 1 ? "1 task, one PR" : `${fresh.length} tasks, one PR each`}, for ${plan.topic}. It's in Needs you: click Start and I'll hand ${fresh.length === 1 ? "it" : "them"} out.`,
           }),
         );
         yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}; waiting for the go-ahead.` };
