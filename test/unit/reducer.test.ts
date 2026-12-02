@@ -30,6 +30,13 @@ describe("UI state reducer", () => {
     expect(next.messages).toHaveLength(1);
   });
 
+  it("takes a dropped task off the board", () => {
+    const task = { id: "t1", title: "Add a dark mode toggle", description: "", status: "spec_ready" as const, assigneeId: null, branch: null, prUrl: null, note: null, createdAt: 1, updatedAt: 1 };
+    const other = { ...task, id: "t2", title: "Add cart tests" };
+    const next = run([{ type: "task", task }, { type: "task", task: other }, { type: "task_removed", taskId: "t1" }])!;
+    expect(next.tasks.map((t) => t.id)).toEqual(["t2"]);
+  });
+
   it("caps the log at 500 entries, dropping the oldest", () => {
     const events: ServerEvent[] = Array.from({ length: 520 }, (_, i) => ({
       type: "log",

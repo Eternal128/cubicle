@@ -11,7 +11,7 @@ import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
-import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
+import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor, taskToDrop } from "./demo-planner.js";
 import { summarizeTool } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
@@ -155,6 +155,26 @@ export class ScriptedRuntime implements AgentRuntime {
     const planReply = /^The human (started your plan|wants changes before the plan starts)/;
     const requests = humanRequests(prompt).filter((r) => !isSmallTalk(r) && !planReply.test(r));
     const request = requests.at(-1);
+
+    // While a plan waits for the human, what they say is about that plan (often the change they
+    // were asked for after Keep planning): a change, not a new request that would add to it.
+    const planned = store.tasks().filter((t) => t.awaitingApproval && t.status !== "done");
+    const typed = /The human wants changes before the plan starts\. They said: (.*)/.exec(prompt)?.[1]?.trim();
+    const said = planned.length > 0 ? (request ?? typed) : undefined;
+    const drop = said ? taskToDrop(said, planned) : null;
+    if (drop || (planned.length > 0 && request)) {
+      let reply = `Noted: "${said}". The plan is adjusted; have another look in Needs you.`;
+      if (drop) {
+        const dropped = yield* this.call(signal, "mcp__cubicle__drop_task", { taskId: drop.id }, () => tools.dropTask(agent.id, { taskId: drop.id }));
+        const left = planned.length - 1;
+        if (dropped) {
+          reply = left > 0 ? `Done: "${drop.title}" is out of the plan. Have another look in Needs you.` : `Done: "${drop.title}" is out, and that was the whole plan. Tell me what to build instead.`;
+        }
+      }
+      yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () => tools.sendMessage(agent.id, { to: "human", text: reply }));
+      yield { type: "done", costUsd: COST_PER_TURN / 2, summary: drop ? `Dropped "${drop.title}" from the plan.` : "Revised the plan." };
+      return;
+    }
 
     if (request) {
       const plan = planFor(request);
