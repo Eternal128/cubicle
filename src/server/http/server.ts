@@ -236,7 +236,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       pattern: /^\/api\/actions\/([\w-]+)\/answer$/,
       handle: async (req, res, [id]) => {
         const body = parse(answerBody, await readJson(req));
-        tools.answer(id!, body.answer);
+        await tools.answer(id!, body.answer);
         send(res, 200, { ok: true });
       },
     },

@@ -315,6 +315,18 @@ export class GitWorkspace implements Workspace {
     await exec("gh", ["pr", "comment", url, "--body", body], this.root);
   }
 
+  async upsertPullRequestComment(url: string, marker: string, body: string): Promise<void> {
+    const pr = parsePrUrl(url);
+    if (!pr) return;
+    const repo = `repos/${pr.owner}/${pr.repo}`;
+    // The first 100 comments: Cubicle posts this one when the checks first pass, so it's near the top.
+    const comments = JSON.parse(await exec("gh", ["api", `${repo}/issues/${pr.number}/comments?per_page=100`], this.root)) as unknown;
+    const id = commentWith(comments, marker);
+    // -f sends the body as a plain string (-F would read a value starting with @ as a file).
+    if (id !== null) await exec("gh", ["api", "--method", "PATCH", `${repo}/issues/comments/${id}`, "-f", `body=${body}`], this.root);
+    else await exec("gh", ["api", "--method", "POST", `${repo}/issues/${pr.number}/comments`, "-f", `body=${body}`], this.root);
+  }
+
   async pullRequestHealth(url: string): Promise<PullRequestHealth> {
     const out = await exec("gh", ["pr", "view", url, "--json", "reviewDecision,mergeable,statusCheckRollup"], this.root);
     return parseHealth(JSON.parse(out) as unknown);
@@ -534,6 +546,13 @@ export function parseFeedback(reviews: unknown, inline: unknown, comments: unkno
     ),
     ...list(comments).map((n): ReviewItem => ({ id: `comment-${n.id}`, kind: "comment", body: n.body ?? "", ...who(n) })),
   ];
+}
+
+/** The id of the first comment (GitHub's REST list of issue comments) whose body has `marker` in it, or null. */
+export function commentWith(comments: unknown, marker: string): number | null {
+  if (!Array.isArray(comments)) return null;
+  const found = (comments as GitHubNote[]).find((c) => typeof c.id === "number" && (c.body ?? "").includes(marker));
+  return found?.id ?? null;
 }
 
 export function prNumber(url: string): number | null {
