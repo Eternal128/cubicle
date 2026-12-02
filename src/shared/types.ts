@@ -104,6 +104,11 @@ export interface ReviewFinding {
   issue: string;
   /** What to do about it. Required for critical and required findings. */
   fix?: string;
+  /**
+   * The problem was there before this change, or is outside what the task
+   * asked for. It doesn't go back to the builder: you decide what happens.
+   */
+  outsideTask?: boolean;
 }
 
 /** What a reviewer or auditor handed back, after Cubicle checked it. */
@@ -117,6 +122,8 @@ export interface CodeReview {
   commit: string;
   /** How many times this check has asked for changes to the task, this time included. */
   changesAsked: number;
+  /** You sent it back from a question about it (with what you said, if you typed it): the builder fixes all of it. */
+  human?: { note?: string };
   at: number;
 }
 
@@ -222,6 +229,11 @@ export interface ActionItem {
   plan?: { taskIds: string[] };
   /** A website an agent's sandbox blocked: Allow adds it to the sandbox's list. */
   website?: { domain: string };
+  /**
+   * A check and a builder that can't agree (asked for changes too many times,
+   * or only about things outside the task): you decide what happens to it.
+   */
+  escalation?: { taskId: string; gate: Exclude<CheckGate, "qa"> };
   answer: string | null;
   /** The human closed it without answering. */
   dismissed?: boolean;

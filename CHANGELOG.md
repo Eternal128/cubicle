@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### You settle what the team can't
+
+- A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
+- Checkers can mark a problem as outside the task (it was already there, or the task never asked about it). It no longer goes back to the builder: you get the same card, with **Make it a follow-up** recommended. The task's own problems still go back as usual.
+
 ## 1.0.1
 
 Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
