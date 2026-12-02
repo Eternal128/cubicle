@@ -100,7 +100,7 @@ export class Orchestrator {
         `Cubicle was restarted and its tools work again. Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first; if your work is committed and tested, open_pull_request.`,
       );
     }
-    const backlog = this.store.tasksWithStatus("spec_ready").length;
+    const backlog = this.store.assignable().length;
     const free = this.store.workers().filter((w) => !w.taskId).length;
     const lead = this.store.lead();
     if (backlog > 0 && free > 0 && this.pendingMail(lead.id) === 0 && !this.hasOpenQuestion(lead.id)) {

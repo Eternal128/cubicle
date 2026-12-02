@@ -3,7 +3,7 @@
 // turns. The agent reaches Cubicle only through the MCP server we pass in, and
 // can use only the tools on its role's allow-list.
 import { isAuditor } from "../../shared/checkers.js";
-import type { McpServer } from "../../shared/schemas.js";
+import type { McpServer, SandboxSettings } from "../../shared/schemas.js";
 import { spawn } from "node:child_process";
 import {
   appendFileSync,
@@ -69,8 +69,33 @@ const WORKER_TOOLS = [
 /** Never allowed, whatever the config says. */
 const ALWAYS_DENIED = ["Bash(git push:*)", "Bash(git merge:*)", "Bash(gh pr merge:*)", "Bash(rm -rf:*)", "WebFetch", "WebSearch"];
 
-/** Commits and PRs carry no AI attribution (AGENTS.md). */
-const SETTINGS = JSON.stringify({ includeCoAuthoredBy: false, attribution: { commit: "", pr: "" } });
+/** Folders with credentials that agents' commands may not read, even inside the sandbox. */
+export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.azure", "~/.kube", "~/.docker", "~/.netrc"];
+
+/**
+ * Claude Code's settings for one agent. Commits and PRs carry no AI
+ * attribution (AGENTS.md). With the sandbox on, every command (and anything
+ * it starts, like an npm script) can write only in the agent's folder and
+ * reach only the allowed websites. It fails closed: if the sandbox can't
+ * start, the agent doesn't run, and it can't retry a command outside it.
+ */
+export function agentSettings(sandbox?: SandboxSettings): string {
+  return JSON.stringify({
+    includeCoAuthoredBy: false,
+    attribution: { commit: "", pr: "" },
+    ...(sandbox?.enabled
+      ? {
+          sandbox: {
+            enabled: true,
+            failIfUnavailable: true,
+            allowUnsandboxedCommands: false,
+            network: { allowedDomains: sandbox.allowedDomains },
+            filesystem: { denyRead: SECRET_FOLDERS },
+          },
+        }
+      : {}),
+  });
+}
 
 export interface ClaudeCodeOptions {
   /** Path to the `claude` binary. */
@@ -82,6 +107,8 @@ export interface ClaudeCodeOptions {
   mcpServers?: Record<string, McpServer>;
   /** Extra environment variables for the claude process. */
   env?: Record<string, string>;
+  /** Where commands may write and which sites they may reach. Off when left out. */
+  sandbox?: SandboxSettings;
   /** Shell variables agents get even though they look secret. */
   passEnv?: string[];
   /** The shell environment agents start from (tests pass their own). */
@@ -145,7 +172,7 @@ export function claudeArgs(request: Omit<TurnRequest, "signal" | "prompt" | "mcp
     "--max-budget-usd",
     request.budgetUsd.toFixed(2),
     "--settings",
-    SETTINGS,
+    agentSettings(options.sandbox),
     ...(request.agent.model || options.model ? ["--model", (request.agent.model || options.model)!] : []),
     ...(request.agent.sessionId ? ["--resume", request.agent.sessionId] : []),
   ];
@@ -211,6 +238,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       workerAllowedTools: settings.workerAllowedTools ?? this.options.workerAllowedTools,
       mcpServers: settings.mcpServers ?? this.options.mcpServers,
       env: settings.env ?? this.options.env,
+      sandbox: settings.sandbox ?? this.options.sandbox,
     };
   }
 

@@ -1,7 +1,7 @@
 // Changing the team while Cubicle runs: who's added, who leaves, who
 // changes specialty or model. Pure, so the rules are unit-tested; the store
 // and orchestrator apply the result.
-import { configSchema, type CubicleConfig, type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
+import { configSchema, type CubicleConfig, DEFAULT_SANDBOX, type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
 import type { Agent, Task } from "../../shared/types.js";
 import type { AgentRuntime } from "../runtime/types.js";
 import type { Orchestrator } from "./orchestrator.js";
@@ -73,7 +73,7 @@ function checkerSetting(agent: Agent | undefined, saved: string): { enabled: boo
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
-    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | CheckerRole | "testCommand">>,
+    Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | "approvePlans" | "sandbox" | CheckerRole | "testCommand">>,
 ): Settings {
   return {
     team: agents
@@ -88,6 +88,8 @@ export function currentSettings(
     mcpServers: Object.fromEntries(Object.entries(config.mcpServers ?? {}).map(([name, s]) => [name, maskServer(s)])),
     env: mask(config.env ?? {}),
     keepAgentsRunning: config.keepAgentsRunning ?? true,
+    approvePlans: config.approvePlans ?? true,
+    sandbox: { ...(config.sandbox ?? DEFAULT_SANDBOX), allowedDomains: [...(config.sandbox ?? DEFAULT_SANDBOX).allowedDomains] },
     ...(Object.fromEntries(
       CHECKERS.map((c) => [c.role, checkerSetting(agents.find((a) => a.role === c.role), config[c.role]?.name ?? c.name)]),
     ) as Pick<Settings, CheckerRole>),
@@ -129,6 +131,8 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     mcpServers: settings.mcpServers,
     env: settings.env,
     keepAgentsRunning: settings.keepAgentsRunning ?? true,
+    approvePlans: settings.approvePlans ?? true,
+    sandbox: settings.sandbox ?? DEFAULT_SANDBOX,
     ...Object.fromEntries(CHECKERS.flatMap((c) => (settings[c.role] ? [[c.role, checkerConfig(settings[c.role])]] : []))),
     ...(settings.testCommand?.trim() ? { testCommand: settings.testCommand.trim() } : {}),
   });
@@ -163,7 +167,7 @@ export function applySettings(
     checkers.flatMap((c) => (c.agent ? [c.added ? fresh(c.agent) : c.agent] : [])),
   );
   deps.orchestrator.setBudgets(config.turnBudgetUsd, config.agentBudgetUsd);
-  deps.runtime.configure?.({ model: config.model, workerAllowedTools: config.workerAllowedTools, mcpServers: config.mcpServers, env: config.env });
+  deps.runtime.configure?.({ model: config.model, workerAllowedTools: config.workerAllowedTools, mcpServers: config.mcpServers, env: config.env, sandbox: config.sandbox });
   deps.store.setOfficeName(config.officeName ?? null);
   return config;
 }
