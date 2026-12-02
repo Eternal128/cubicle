@@ -223,7 +223,7 @@ Cubicle is built so a confused or misbehaving agent can't do real damage:
 - **It only runs on your own machine.** The server listens only on `127.0.0.1` and rejects requests from other sites. Each agent's tool access needs a secret that changes every run.
 - **No AI attribution in your history.** Cubicle refuses commits with AI co-author lines and branches not named `feat/…`.
 
-The full threat model is in [docs/architecture.md](docs/architecture.md#safety). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+What leaves your machine (no telemetry, ever), how each agent is contained, and the risks that are still yours are in the [threat model](docs/threat-model.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## FAQ
 

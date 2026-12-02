@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### A threat model
+- `docs/threat-model.md` says what leaves your machine (your model provider, GitHub, allowed websites; nothing to Cubicle's authors: no telemetry, no update checks), how each role is contained against prompt injection, every control and where it lives, and the risks that are still yours.
+
 ### No secrets pushed
 - Before Cubicle pushes a branch (a builder's pull request, or QA's tests), it scans every commit on it for private keys and API tokens: AWS, GitHub, Anthropic, OpenAI, Stripe live, Slack, Google and npm. A key added and later deleted still counts, because pushing would publish it in the history.
 - The agent is told what kind of key it found and where (never the value), and how to take it out of the history. Made-up values that say "example" or "fake" pass.
