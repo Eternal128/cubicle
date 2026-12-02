@@ -2,8 +2,57 @@
 
 ## Unreleased
 
+### Fixes
+- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+
 ### The event log stays a sensible size
 - `.cubicle/events.jsonl` is rotated once it passes 32 MB (to `events-<time>.jsonl`), and only the 3 newest rotated logs are kept, so a long-running repo can't fill the disk. At most about 128 MB in all.
+
+## 1.0.1
+
+Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
+
+### Fixes
+- The "use it from Claude Code" setup now works without installing Cubicle first: `claude mcp add cubicle -- npx -y cubicle-ai mcp`. The old line, `-- cubicle mcp`, only worked after `npm install -g cubicle-ai`.
+
+### A lighter team
+- The lead no longer takes a turn just to hear news it can't act on. "Ada opened a PR and is free" and "this task passed its checks" now start a lead turn only when there's a task to hand out, or everything's ready for you (the lead's moment to sum up). Otherwise the news waits for the lead's next turn.
+- Choose the lead's model in Settings → Running ("Model for the lead", or `leadModel` in `.cubicle/config.json`). Planning small requests rarely needs the biggest model.
+
+### Agents' costs counted right
+- Claude Code reports a resumed session's running total, not each turn's cost, and Cubicle added that total up every turn. Agents that worked over many turns looked several times more expensive than they were and could hit their budget early. In one measured run, a team that really spent $0.99 showed $2.11. Each turn now counts only what it added. Totals already saved from before this fix stay as they were.
+
+### A threat model
+- `docs/threat-model.md` says what leaves your machine (your model provider, GitHub, allowed websites; nothing to Cubicle's authors: no telemetry, no update checks), how each role is contained against prompt injection, every control and where it lives, and the risks that are still yours.
+
+### No secrets pushed
+- Before Cubicle pushes a branch (a builder's pull request, or QA's tests), it scans every commit on it for private keys and API tokens: AWS, GitHub, Anthropic, OpenAI, Stripe live, Slack, Google and npm. A key added and later deleted still counts, because pushing would publish it in the history.
+- The agent is told what kind of key it found and where (never the value), and how to take it out of the history. Made-up values that say "example" or "fake" pass.
+
+### Nothing floating covers anything else
+- The demo note, Needs you, the caption and the dock now share one column on the left. When the dock wrapped to two rows (most windows narrower than about 1100px with the chat open), the caption landed on top of the legend, and a tall Needs you card could cover both. Now Needs you scrolls within the space left, and the caption always sits just above the dock.
+- On phones, the demo note no longer covers the zoom buttons.
+
+### Plans that can't get stuck
+- Turning off "Ask me before starting a plan" while a plan waits for you now starts it: the card closes and the lead hands out the tasks. Before, the tasks could stay unassignable with nothing in the office to start them.
+- A change you ask for on the plan card while the team is stopped now survives a restart of Cubicle: the lead gets it when the team starts again. A plan still waiting with no card open shows its card again.
+- When a merged PR unblocks a task in a plan you haven't started, the lead is no longer told to assign it.
+
+### The bridge finds the right office
+- `cubicle mcp` now talks only to an office on this machine (`http://127.0.0.1` or `http://localhost`). A `.cubicle/server.json` that points anywhere else, say one committed to a repo you cloned, is refused with a message saying so, and nothing is sent.
+- Every office gets a new id each run, written to `.cubicle/server.json`. The bridge checks it, and that the office's process is still running, before using an office. A file left over from a crash can no longer send your request to another repo's office that took the same port; Cubicle starts this repo's own instead.
+- An office that is running but slow to answer is waited for, not doubled: the bridge no longer starts a second office for the same repo.
+- Closing the terminal Cubicle runs in (SIGHUP) now cleans up `.cubicle/server.json`, like Ctrl+C does.
+
+### Agents can't loosen their own limits
+- Builders and QA can no longer edit Claude Code's own config in their desk (`.claude/`, `.mcp.json`, `CLAUDE.local.md`). A `.claude/settings.json` can add hooks, which run outside the sandbox, widen permissions or take commands out of the sandbox, so an agent that wrote one would have loosened its own limits from its next turn.
+- QA now ignores the `.claude/settings.json` in the builder's branch it tests, like the reviewer and the auditors already did.
+
+### `cubicle doctor ../api` no longer starts a team
+- A command followed by more words (`cubicle doctor ../api`, `cubicle mcp serve`) was read as a request for the team ("doctor ../api") and started paid agents. Now it stops and says how to point at another folder: `cubicle doctor --repo ../api`.
+
+### The hosted demo deploys again
+- Vercel now builds a pull request's preview only when the push can change the demo. Docs, tests, CI and "merge main into this branch" pushes are skipped, and main always builds. With many open pull requests, every push had started a preview build, Vercel's daily build cap ran out, and main's own deploy failed with "Deployment rate limited", so the live demo stopped updating.
 
 ## 1.0.0
 

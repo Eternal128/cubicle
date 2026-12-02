@@ -4,7 +4,8 @@
 // like the real thing in the ways Cubicle relies on: it echoes each input
 // message when it picks it up, picks up messages that arrive mid-turn at the
 // next step, and answers everything it has seen in one result.
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const out = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -15,11 +16,17 @@ const EXIT_DELAY_MS = Number(process.env.FAKE_EXIT_DELAY_MS ?? 0);
 const queue = [];
 let busy = false;
 let ended = false;
-let cost = 0;
+// Like the real thing, a resumed session keeps counting: total_cost_usd is the
+// session's running total, not this turn's. FAKE_STATE_DIR keeps the totals
+// between runs (one file per session); without it every run starts from zero.
+const resumed = process.argv.includes("--resume") ? process.argv[process.argv.indexOf("--resume") + 1] : null;
+const sessionId = resumed ?? "fake-session";
+const stateFile = process.env.FAKE_STATE_DIR ? join(process.env.FAKE_STATE_DIR, `${sessionId}.json`) : null;
+let cost = resumed && stateFile && existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")).cost : 0;
 
 // Tests of what an agent can see: write out the environment it was given.
 if (process.env.FAKE_ENV_OUT) writeFileSync(process.env.FAKE_ENV_OUT, JSON.stringify(process.env));
-out({ type: "system", subtype: "init", session_id: "fake-session" });
+out({ type: "system", subtype: "init", session_id: sessionId });
 
 async function work() {
   if (busy || queue.length === 0) return;
@@ -37,7 +44,8 @@ async function work() {
   await new Promise((r) => setTimeout(r, STEP_MS));
   out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } });
   pickUp(); // anything that arrived during the step
-  cost += 0.01;
+  cost = Math.round((cost + 0.01) * 100) / 100;
+  if (stateFile) writeFileSync(stateFile, JSON.stringify({ cost }));
   out({ type: "assistant", message: { content: [{ type: "text", text: `Handled ${seen.length}` }] } });
   if (RESULT_DELAY_MS) await new Promise((r) => setTimeout(r, RESULT_DELAY_MS));
   out({ type: "result", subtype: "success", total_cost_usd: cost, result: seen.map((s) => s.split("\n")[0]).join(" | ") });

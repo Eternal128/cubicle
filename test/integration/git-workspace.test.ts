@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findSecrets } from "../../src/server/core/secret-scan.js";
 import { GitWorkspace, githubRepoPath } from "../../src/server/workspace/git.js";
 
 let repo: string;
@@ -257,6 +258,23 @@ describe("GitWorkspace: what the reviewer reads", () => {
     expect(patch).toContain("diff --git a/theme.js b/theme.js");
     expect(patch).toContain("+export const theme = 'dark';");
     expect(await ws.branchDiff("feat/review-me", 40)).toEqual({ patch: patch.slice(0, 40), cut: true });
+  });
+});
+
+describe("GitWorkspace: what a push would publish", () => {
+  it("gives every commit's patch, so a key added and then deleted is still found", async () => {
+    const ws = await GitWorkspace.open(repo);
+    const desk = await ws.createDesk("Ada", "feat/config");
+    const key = ["AKIA", "Q7ZR".repeat(4)].join(""); // built at runtime: this file never holds a whole key
+    writeFileSync(join(desk.path, "config.js"), `export const key = "${key}";\n`);
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add config");
+    writeFileSync(join(desk.path, "config.js"), "export const key = process.env.KEY;\n");
+    git(desk.path, "commit", "-q", "-am", "Read the key from the environment");
+
+    expect((await ws.branchDiff("feat/config", 40_000)).patch).not.toContain(key); // the final diff looks clean
+    const { patch } = await ws.branchHistoryPatch("feat/config", 1_000_000);
+    expect(findSecrets(patch)).toEqual([{ kind: "an AWS access key", file: "config.js", line: 1 }]);
   });
 });
 

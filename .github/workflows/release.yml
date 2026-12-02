@@ -2,7 +2,7 @@ name: Release
 
 # Push a version tag (git tag v1.0.0 && git push origin v1.0.0) to build,
 # test and publish the package:
-#   - to npm, when the NPM_TOKEN secret is set: npx cubicle-ai
+#   - to npm, through npm's trusted publishing (no token): npx cubicle-ai
 #   - as a GitHub Release with the packed file attached:
 #     npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/cubicle-ai-1.0.0.tgz
 on:
@@ -11,7 +11,10 @@ on:
 
 permissions:
   contents: write
-  id-token: write # npm provenance: links the published package to this run
+  # npm trusted publishing: npm checks this run's identity (repo + this
+  # workflow file) instead of a token, and signs provenance linking the
+  # published package to this run. Set up on npmjs.com: CONTRIBUTING.md.
+  id-token: write
 
 jobs:
   release:
@@ -20,9 +23,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-          registry-url: https://registry.npmjs.org
+      - name: Use npm 11.5.1 or newer (trusted publishing needs it)
+        run: |
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" || npm install -g npm@11
+          npm --version
       - run: npm ci
       - run: git config --global user.email "ci@example.com" && git config --global user.name "CI"
       - run: npm run typecheck
@@ -52,19 +58,12 @@ jobs:
           cubicle --version
           cubicle --demo --no-open --port 4810 & sleep 3
           curl -sf http://localhost:4810/api/state > /dev/null
-      - name: Check for an npm token
-        id: npm
-        run: echo "token=${{ secrets.NPM_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
       - name: Publish to npm
-        if: steps.npm.outputs.token == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         # From the folder, not the .tgz: provenance needs package.json. The
         # contents are the same as the smoke-tested file (no build runs).
+        # Fails if npm doesn't trust this workflow (see CONTRIBUTING.md), and
+        # then no GitHub Release is made either.
         run: npm publish --access public --provenance
-      - name: Say npm was skipped
-        if: steps.npm.outputs.token != 'true'
-        run: echo "::warning::NPM_TOKEN isn't set, so this version wasn't published to npm. The GitHub Release still has the package."
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
