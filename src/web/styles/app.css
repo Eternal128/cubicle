@@ -2237,3 +2237,33 @@ kbd {
 .sev-nit {
   color: var(--ink-3);
 }
+
+/* ---------- Loading panels ---------- */
+
+/* Shown for the moment a panel's chunk is still on its way (see panels/lazy.tsx). */
+.skeleton {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0;
+}
+.skeleton-line {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--sunken) 0%, var(--surface-2) 50%, var(--sunken) 100%);
+  background-size: 200% 100%;
+  animation: skeleton-sweep 1.2s ease-in-out infinite;
+}
+.skeleton-title {
+  width: 40%;
+  height: 16px;
+  margin-bottom: 4px;
+}
+@keyframes skeleton-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
