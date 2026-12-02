@@ -14,13 +14,13 @@ import { saveConfig } from "./config.js";
 import { applySettings, currentSettings } from "./core/settings.js";
 import { DEMO_CHECKS } from "./core/setup.js";
 import { runChecks } from "./doctor.js";
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import type { CubicleConfig } from "../shared/schemas.js";
 import { Orchestrator } from "./core/orchestrator.js";
-import { Store } from "./core/store.js";
+import { type Persistence, Store } from "./core/store.js";
 import { initialState } from "./core/team.js";
 import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
@@ -51,12 +51,20 @@ export interface AppOptions {
   /** How often to check open PRs on GitHub. */
   prSyncMs?: number;
   claudeCommand?: string;
+  /**
+   * Where the team's state is saved between runs. By default .cubicle/ in the
+   * repo, and nowhere in demo mode. Tests pass one kept in memory to restart
+   * the app with the same state.
+   */
+  persistence?: Persistence;
 }
 
 export interface App {
   url: string;
   /** The port the server listens on (the next free one if the one asked for was taken). */
   port: number;
+  /** A new id every run, served at /api/office and written to .cubicle/server.json, so `cubicle mcp` finds this office and not another. */
+  instance: string;
   /** An agent's MCP secret (tests use it to act as an agent). */
   mcpToken(agentId: string): string;
   store: Store;
@@ -120,12 +128,13 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   // .cubicle/ holds state, logs and secrets: private to you before anything is written to it.
   const tightened = demo ? [] : makePrivate(join(workspace.root, ".cubicle"));
-  const persistence = demo ? null : new FilePersistence(join(workspace.root, ".cubicle"));
+  const persistence = options.persistence ?? (demo ? null : new FilePersistence(join(workspace.root, ".cubicle")));
   // The demo shows the whole path, so it comes with every checker; real teams hire them in Settings.
   const checkers = Object.fromEntries(CHECKERS.map((c) => [c.role, config[c.role] ?? (demo ? { enabled: true, name: c.name } : undefined)]));
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
   storeRef = store;
   if (config.officeName) store.setOfficeName(config.officeName);
+  store.updateAgent(store.lead().id, { model: config.leadModel ?? null }); // the config decides, even over a saved state
   const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));
   detectStack();
   let liveConfig = config;
@@ -175,11 +184,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
+    resumePlan: () => tools?.resumePlan(),
   });
   tools = new ToolHost(
     store,
     workspace,
-    (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
+    (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
     {
       testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
       approvePlans: () => liveConfig.approvePlans,
@@ -197,7 +207,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const settings = {
     get: () => currentSettings(store.agents(), liveConfig),
     save: (body: Settings) => {
-      liveConfig = applySettings({ store, orchestrator, runtime }, body, liveConfig);
+      liveConfig = applySettings({ store, orchestrator, runtime, tools }, body, liveConfig);
       if (!demo) saveConfig(workspace.root, liveConfig);
     },
   };
@@ -216,7 +226,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     return workspace.root;
   };
 
+  const instance = randomUUID();
   const server = createHttpServer({
+    instance,
     store,
     tools,
     orchestrator,
@@ -245,6 +257,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   return {
     url: `http://localhost:${port}`,
     port,
+    instance,
     mcpToken: tokenFor,
     store,
     tools,
