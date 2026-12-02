@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixes
+- A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+
 ### A lighter office UI
 - The office loads about 30% less JavaScript before it appears (93 KB gzipped, down from 131 KB). zod no longer ships to the browser: the UI imported one constant from the schemas file, which pulled in every schema. A unit test now fails if a UI file imports a value from `shared/schemas.ts`. Based on #31.
 - Settings, the task board, an agent's drawer, the activity feed and the shortcut list load in their own small files, fetched in the background once the office is on screen, so opening them is still instant. A placeholder in the panel's shape shows if one is opened before it arrives.
