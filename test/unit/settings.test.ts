@@ -77,6 +77,14 @@ describe("settings and the config file", () => {
     expect(passing.passEnv).toEqual(["NPM_TOKEN"]);
   });
 
+  it("keeps the lead's own model, or none (the team's)", () => {
+    const form = { team: [{ name: "Ada", skill: "frontend" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
+    expect(configFor({ ...form, model: "sonnet", leadModel: " haiku " }, base)).toMatchObject({ model: "sonnet", leadModel: "haiku" });
+    expect(configFor({ ...form, leadModel: "" }, base)).not.toHaveProperty("leadModel");
+    expect(currentSettings(team(), { ...base, leadModel: "haiku" }).leadModel).toBe("haiku");
+    expect(currentSettings(team(), base)).not.toHaveProperty("leadModel");
+  });
+
   it("asks before starting plans unless turned off, and keeps the choice", () => {
     expect(base.approvePlans).toBe(true);
     const form = { team: [{ name: "Ada", skill: "frontend" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };

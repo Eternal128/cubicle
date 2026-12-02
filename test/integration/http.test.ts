@@ -102,11 +102,12 @@ describe("listenOnFreePort", () => {
     const res = await fetch(url("/api/settings"), {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...settings, team: [...settings.team, { name: "Grace", skill: "testing" }], agentBudgetUsd: 9, officeName: "HQ" }),
+      body: JSON.stringify({ ...settings, team: [...settings.team, { name: "Grace", skill: "testing" }], agentBudgetUsd: 9, officeName: "HQ", leadModel: "haiku" }),
     });
     expect(res.status).toBe(200);
     expect(app.store.workers().map((w) => w.name)).toEqual(["Ada", "Linus", "Grace"]);
     expect(app.store.snapshot().officeName).toBe("HQ");
+    expect(app.store.lead().model).toBe("haiku"); // the lead's next turn uses it
 
     const bad = await fetch(url("/api/settings"), {
       method: "POST",

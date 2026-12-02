@@ -127,6 +127,14 @@ export class MemoryWorkspace implements Workspace {
     return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
   }
 
+  /** Test helper: what each branch's commits add, as a patch (the pretend repo has no file contents). */
+  readonly historyPatches = new Map<string, string>();
+
+  async branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
+    const patch = this.historyPatches.get(branch) ?? "";
+    return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
+  }
+
   async runInDesk(workerName: string): Promise<{ exitCode: number | null; output: string }> {
     const scripted = this.nextRuns.get(workerName);
     this.nextRuns.delete(workerName);
