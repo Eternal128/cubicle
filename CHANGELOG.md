@@ -11,6 +11,28 @@
 ### Checks on the UI in every PR
 - CI fails if the JavaScript or CSS loaded before the office appears grows past its budget (`npm run check:bundle`), and lists every file's size in the job summary.
 - Every PR's CI run uploads a `ui-report`: screenshots of the office idle, with a plan waiting and with the team working, in light and dark, at phone, laptop and desktop widths; an accessibility scan (critical issues fail the build, the rest are listed); and a rendering probe (frame rate and DOM changes while the team works).
+
+## 1.0.1
+
+Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
+
+### Fixes
+- The "use it from Claude Code" setup now works without installing Cubicle first: `claude mcp add cubicle -- npx -y cubicle-ai mcp`. The old line, `-- cubicle mcp`, only worked after `npm install -g cubicle-ai`.
+
+### A lighter team
+- The lead no longer takes a turn just to hear news it can't act on. "Ada opened a PR and is free" and "this task passed its checks" now start a lead turn only when there's a task to hand out, or everything's ready for you (the lead's moment to sum up). Otherwise the news waits for the lead's next turn.
+- Choose the lead's model in Settings → Running ("Model for the lead", or `leadModel` in `.cubicle/config.json`). Planning small requests rarely needs the biggest model.
+
+### Agents' costs counted right
+- Claude Code reports a resumed session's running total, not each turn's cost, and Cubicle added that total up every turn. Agents that worked over many turns looked several times more expensive than they were and could hit their budget early. In one measured run, a team that really spent $0.99 showed $2.11. Each turn now counts only what it added. Totals already saved from before this fix stay as they were.
+
+### A threat model
+- `docs/threat-model.md` says what leaves your machine (your model provider, GitHub, allowed websites; nothing to Cubicle's authors: no telemetry, no update checks), how each role is contained against prompt injection, every control and where it lives, and the risks that are still yours.
+
+### No secrets pushed
+- Before Cubicle pushes a branch (a builder's pull request, or QA's tests), it scans every commit on it for private keys and API tokens: AWS, GitHub, Anthropic, OpenAI, Stripe live, Slack, Google and npm. A key added and later deleted still counts, because pushing would publish it in the history.
+- The agent is told what kind of key it found and where (never the value), and how to take it out of the history. Made-up values that say "example" or "fake" pass.
+
 ### Nothing floating covers anything else
 - The demo note, Needs you, the caption and the dock now share one column on the left. When the dock wrapped to two rows (most windows narrower than about 1100px with the chat open), the caption landed on top of the legend, and a tall Needs you card could cover both. Now Needs you scrolls within the space left, and the caption always sits just above the dock.
 - On phones, the demo note no longer covers the zoom buttons.

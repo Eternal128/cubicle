@@ -10,6 +10,7 @@ import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, Revie
 import type { SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution } from "../workspace/trailers.js";
+import { findSecrets, secretsNotice } from "./secret-scan.js";
 import { assignmentNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice } from "./prompts.js";
 import {
   applyRiskFloor,
@@ -52,7 +53,11 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
 }
 
 /** Delivers a message to an agent's inbox and wakes it up. */
-export type Notify = (agentId: string, from: string, text: string, messageId?: string) => void;
+/**
+ * Tells an agent something. `wake: false` leaves it in their inbox for their
+ * next turn instead of starting one: for news they don't need to act on.
+ */
+export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean }) => void;
 
 /** A task's check is next: it's pending, and every check before it passed or was skipped (review comes after QA). */
 function isNext(task: Task, gate: CheckGate): boolean {
@@ -68,6 +73,8 @@ function listed(items: string[]): string {
 
 /** The most of a branch's diff the reviewer is sent; past it, they read the files. */
 const REVIEW_DIFF_CHARS = 40_000;
+/** How much of a branch's history the secret scan reads before pushing (a few MB of patches covers any real task). */
+const SECRET_SCAN_CHARS = 8_000_000;
 
 /** What the tool host reads from the live config, and the one config change it makes. */
 export interface ToolHostOptions {
@@ -137,6 +144,24 @@ export class ToolHost {
   }
 
   // ---- helpers ----
+
+  /** Is there a task the lead could hand out now? */
+  private leadHasWork(): boolean {
+    return this.store.assignable().length > 0 && this.store.workers().some((w) => !w.taskId && !w.paused);
+  }
+
+  /** Has every open task reached the human? That's when the lead sums up. */
+  private allReady(): boolean {
+    const open = this.store.tasks().filter((t) => t.status !== "done");
+    return open.length > 0 && open.every((t) => t.status === "review");
+  }
+
+  /** Before anything is pushed: pushing publishes every commit, so the whole history is scanned, not just the final diff. */
+  private async refuseSecrets(branch: string): Promise<void> {
+    const history = await this.workspace.branchHistoryPatch(branch, SECRET_SCAN_CHARS).catch(() => null);
+    const secrets = history ? findSecrets(history.patch) : [];
+    if (secrets.length > 0) throw new ToolError(secretsNotice(secrets));
+  }
 
   private agent(agentId: string): Agent {
     const agent = this.store.agent(agentId);
@@ -344,7 +369,7 @@ export class ToolHost {
     if (next) return this.dispatchAudit(task, next.gate);
     const passed = checks.filter((c) => c.status === "passed").map((c) => GATE_LABEL[c.gate]);
     this.moveTask(task, "review", { note: passed.length > 0 ? `Passed ${listed(passed)}: ready for you` : "Pull request open" });
-    this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`);
+    this.notify(this.store.lead().id, "Cubicle", `${task.id} "${task.title}" passed its checks and is ready for the human.`, undefined, { wake: this.leadHasWork() || this.allReady() });
   }
 
   /** Gives a task to the QA tester if they're free: QA gets the branch, the builder's copy is cleared away. */
@@ -565,6 +590,7 @@ export class ToolHost {
     if (flagged.length > 0) throw new ToolError(`Some commits have AI attribution lines (${flagged[0]}). Remove them and try again.`);
     const removed = removedTests(await this.workspace.changedFiles(branch).catch(() => []));
     if (removed.length > 0) throw new ToolError(`This branch removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}. Put them back.`);
+    if (qaChanges.length > 0) await this.refuseSecrets(branch);
 
     // Cubicle's own check: it runs the tests in QA's copy of the branch.
     const command = this.testCommand();
@@ -820,6 +846,7 @@ export class ToolHost {
     }
     const bodyFlags = findAiAttribution(input.body);
     if (bodyFlags.length > 0) throw new ToolError(`Remove the AI attribution line from the PR body: ${bodyFlags[0]}`);
+    await this.refuseSecrets(branch);
 
     // The build-done handoff: every acceptance criterion answered, and how it was tested.
     let spec = task.spec;
@@ -896,7 +923,8 @@ export class ToolHost {
     const lead = this.store.lead();
     const verb = previousPr && pr && previousPr === pr.url ? "Updated" : "Opened"; // a push after feedback or QA
     this.store.addMessage(agent.id, lead.id, `${verb} ${where} for "${task.title}".`);
-    this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`);
+    // The lead only needs a turn for this if there's a task to hand the freed builder (or everything's ready to sum up).
+    this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`, undefined, { wake: this.leadHasWork() || this.allReady() });
     return `${verb} ${where}${pr ? `: ${pr.url}` : ""}. ${next === "checks" ? "It's going through its checks" : "The task is in review"}, and you're free.`;
   }
 

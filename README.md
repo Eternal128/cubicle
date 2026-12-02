@@ -146,8 +146,10 @@ Everything else is in **Settings** in the app, and is saved to `.cubicle/config.
 **Or hand work to the team from your own Claude Code.** Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
 
 ```bash
-claude mcp add cubicle -- cubicle mcp
+claude mcp add cubicle -- npx -y cubicle-ai mcp
 ```
+
+(If you installed Cubicle with `npm install -g cubicle-ai`, `claude mcp add cubicle -- cubicle mcp` does the same and starts faster.)
 
 Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team add dark mode`. Cubicle starts in the background if it isn't running. When the team needs you (the plan to start, a question, a website to allow), Claude shows you the question with its choices and passes on your answer. It never answers for you.
 
@@ -214,6 +216,7 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 
 Cubicle is built so a confused or misbehaving agent can't do real damage:
 
+- **No keys in your history.** Before Cubicle pushes a branch, it scans every commit on it for private keys and API tokens (AWS, GitHub, Anthropic, OpenAI, Stripe, Slack, Google, npm), and refuses to push one, even if a later commit deleted it.
 - **Agents can't push or merge.** `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. Cubicle pushes a builder's own `feat/` branch only when it opens their PR.
 - **Each builder works in its own worktree.** The lead can read your repo but can't edit it.
 - **Every command runs in a sandbox.** Agents' commands, and any script they start, use Claude Code's own sandbox: they write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites you allow (package registries to start). An agent that needs another site asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. Agents can't edit Claude Code's own config (`.claude/`, `.mcp.json`) to loosen their limits, and QA, the reviewer and the auditors ignore the settings in the branch they check. See [ADR 020](docs/decisions/020-sandboxed-commands.md).
@@ -222,7 +225,7 @@ Cubicle is built so a confused or misbehaving agent can't do real damage:
 - **It only runs on your own machine.** The server listens only on `127.0.0.1` and rejects requests from other sites. Each agent's tool access needs a secret that changes every run.
 - **No AI attribution in your history.** Cubicle refuses commits with AI co-author lines and branches not named `feat/…`.
 
-The full threat model is in [docs/architecture.md](docs/architecture.md#safety). To report a vulnerability, see [SECURITY.md](SECURITY.md).
+What leaves your machine (no telemetry, ever), how each agent is contained, and the risks that are still yours are in the [threat model](docs/threat-model.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## FAQ
 
