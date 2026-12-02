@@ -106,6 +106,18 @@ function isGoAhead(answer: string): boolean {
   return /^(start|yes|ok|okay|go|go ahead|approve|approved|looks good|lgtm)[.!]*$/i.test(answer.trim());
 }
 
+/** What the lead hears when its plan starts: `ready` are the tasks it can assign now. */
+function planStartedNotice(how: string, ready: string[]): string {
+  return ready.length > 0
+    ? `${how} Assign these to free workers now: ${ready.join(", ")}.`
+    : `${how} Its tasks wait on others to merge first; you'll be told when they're unblocked.`;
+}
+
+/** What the lead hears when the human answers the plan card with a change (or Keep planning). */
+function planChangesNotice(answer: string): string {
+  return `The human wants changes before the plan starts.${answer.trim().toLowerCase() === PLAN_KEEP.toLowerCase() ? " Ask them what to change with ask_human." : ` They said: ${answer}`}\nChange the tasks with edit_task (or create_task for a missing one), then end your turn. Cubicle shows them the new plan.`;
+}
+
 export class ToolHost {
   constructor(
     private readonly store: Store,
@@ -937,26 +949,66 @@ export class ToolHost {
   private answerPlan(itemId: string, taskIds: string[], answer: string): void {
     const item = this.store.answerActionItem(itemId, answer);
     if (isGoAhead(answer)) {
-      const ready = taskIds.flatMap((id) => {
-        const task = this.store.task(id);
-        if (!task?.awaitingApproval) return [];
-        this.store.updateTask(id, { awaitingApproval: false });
-        return task.status === "spec_ready" ? [`${task.id} "${task.title}"`] : [];
-      });
-      this.notify(
-        item.agentId,
-        "human",
-        ready.length > 0
-          ? `The human started your plan. Assign these to free workers now: ${ready.join(", ")}.`
-          : "The human started your plan. Its tasks wait on others to merge first; you'll be told when they're unblocked.",
-      );
+      this.notify(item.agentId, "human", planStartedNotice("The human started your plan.", this.releasePlan(taskIds)));
       return;
     }
+    this.notify(item.agentId, "human", planChangesNotice(answer));
+  }
+
+  /** Lets the plan's tasks go to workers. Returns the ones a free worker can take now, for the lead's notice. */
+  private releasePlan(taskIds: string[]): string[] {
+    return taskIds.flatMap((id) => {
+      const task = this.store.task(id);
+      if (!task?.awaitingApproval) return [];
+      this.store.updateTask(id, { awaitingApproval: false });
+      return task.status === "spec_ready" ? [`${task.id} "${task.title}"`] : [];
+    });
+  }
+
+  /**
+   * Plan approval was turned off (Settings), or is off when a saved plan is
+   * found: a plan waiting for Start starts now, its card closes, and the lead
+   * hears it can assign. Without this its tasks would wait for a card that's
+   * never shown again, and assign_task would keep refusing them.
+   */
+  startWaitingPlan(): void {
+    const waiting = this.store.tasks().filter((t) => t.awaitingApproval);
+    if (waiting.length === 0) return;
+    for (const card of this.store.snapshot().actionItems.filter((i) => i.plan && i.answer === null)) this.store.dismissActionItem(card.id);
+    const ready = this.releasePlan(waiting.map((t) => t.id));
+    if (waiting.every((t) => t.status === "done")) return; // nothing left to tell the lead about
+    const lead = this.store.lead();
+    if (this.store.running && lead.status === "waiting" && !this.store.snapshot().actionItems.some((i) => i.agentId === lead.id && i.answer === null)) {
+      this.store.updateAgent(lead.id, { status: "idle", activity: null }); // it was waiting on the card just closed
+    }
     this.notify(
-      item.agentId,
-      "human",
-      `The human wants changes before the plan starts.${answer.trim().toLowerCase() === PLAN_KEEP.toLowerCase() ? " Ask them what to change with ask_human." : ` They said: ${answer}`}\nChange the tasks with edit_task (or create_task for a missing one), then end your turn. Cubicle shows them the new plan.`,
+      lead.id,
+      "Cubicle",
+      planStartedNotice(`The human started your plan by turning off "Ask me before starting a plan" in Settings.`, ready),
     );
+  }
+
+  /**
+   * When the team starts (after a stop, or a restart of Cubicle): a plan whose
+   * tasks still wait for the human, with no card open, would otherwise sit
+   * there with nothing to say why. The card's answers are saved but the lead's
+   * mail isn't, so a change the human asked for goes to the lead again; with
+   * no such answer, the card comes back. With plan approval off, the plan
+   * starts. The orchestrator calls this only when the lead has no mail and
+   * isn't mid-turn, so nothing is said twice.
+   */
+  resumePlan(): void {
+    if (!this.store.tasks().some((t) => t.awaitingApproval && t.status !== "done")) return;
+    if (!this.approvePlans()) return this.startWaitingPlan();
+    const cards = this.store.snapshot().actionItems.filter((i) => i.plan);
+    if (cards.some((i) => i.answer === null)) return; // the human can still answer it
+    const last = cards.at(-1);
+    const lead = this.store.lead();
+    if (last && !last.dismissed && last.answer !== null && !isGoAhead(last.answer)) {
+      this.notify(lead.id, "Cubicle", `Cubicle was restarted before you acted on this. ${planChangesNotice(last.answer)}`);
+      return;
+    }
+    this.offerPlan(lead);
   }
 
   /** The human closes a question without answering it. */
@@ -1033,10 +1085,11 @@ export class ToolHost {
   /**
    * After the lead's turn: if it planned tasks the human hasn't started, show
    * them the plan to start or change. Done after the turn, not on each
-   * create_task, so the card holds the whole plan.
+   * create_task, so the card holds the whole plan. With plan approval off,
+   * any plan still waiting starts instead, so none is left stranded.
    */
   private offerPlan(lead: Agent): void {
-    if (!this.approvePlans()) return;
+    if (!this.approvePlans()) return this.startWaitingPlan();
     const waiting = this.store.tasks().filter((t) => t.awaitingApproval && t.status !== "done");
     const open = this.store.snapshot().actionItems.filter((i) => i.plan && i.answer === null);
     const ids = waiting.map((t) => t.id);
@@ -1073,7 +1126,9 @@ export class ToolHost {
           .tasksWithStatus("backlog")
           .filter((t) => t.dependsOn?.includes(task.id) && this.blockers(t).length === 0);
         for (const t of unblocked) this.moveTask(t, "spec_ready", { note: `Unblocked: ${task.title} merged` });
-        const more = unblocked.length > 0 ? ` That unblocks ${unblocked.map((t) => `${t.id} "${t.title}"`).join(", ")}: assign it to a free worker.` : "";
+        // A task in a plan the human hasn't started can't be assigned yet: naming it would only cost the lead a refused assign_task.
+        const assignable = unblocked.filter((t) => !t.awaitingApproval);
+        const more = assignable.length > 0 ? ` That unblocks ${assignable.map((t) => `${t.id} "${t.title}"`).join(", ")}: assign it to a free worker.` : "";
         this.notify(lead.id, "Cubicle", `The PR for ${task.id} "${task.title}" was merged.${more}`);
       } else if (state === "closed") {
         await this.abandonChecks(task, "The PR was closed before this check finished");

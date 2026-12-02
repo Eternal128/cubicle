@@ -13,6 +13,7 @@
 - The top bar says what the team is doing in words ("2 building, 1 in checks"). The "1 question for you" pill is gone: Needs you shows the question, and the tab title still counts it.
 - The colour legend is replaced by a Team tab: everyone with what they're doing in words. The keyboard-shortcut button moves to the top bar.
 - The hosted demo's note is a strip under the top bar, so it never covers the office.
+- This replaces the shared floating column from #53: with nothing floating beside the office, the caption, the dock and Needs you can't collide at any width. A browser test checks six widths from 375 to 1440px.
 - Same shortcuts as before: c shows or hides the chat (and the panel), b the board, a the activity, Esc goes back to the chat. Hiding the panel leaves a Panel button in the top bar, and a new question brings the panel back.
 - The browser tests can run on other ports (`CUBICLE_E2E_PORT`), so two copies can run on one machine.
 
@@ -25,6 +26,26 @@
 ### Checks on the UI in every PR
 - CI fails if the JavaScript or CSS loaded before the office appears grows past its budget (`npm run check:bundle`), and lists every file's size in the job summary.
 - Every PR's CI run uploads a `ui-report`: screenshots of the office idle, with a plan waiting and with the team working, in light and dark, at phone, laptop and desktop widths; an accessibility scan (critical issues fail the build, the rest are listed); and a rendering probe (frame rate and DOM changes while the team works).
+### Plans that can't get stuck
+- Turning off "Ask me before starting a plan" while a plan waits for you now starts it: the card closes and the lead hands out the tasks. Before, the tasks could stay unassignable with nothing in the office to start them.
+- A change you ask for on the plan card while the team is stopped now survives a restart of Cubicle: the lead gets it when the team starts again. A plan still waiting with no card open shows its card again.
+- When a merged PR unblocks a task in a plan you haven't started, the lead is no longer told to assign it.
+
+### The bridge finds the right office
+- `cubicle mcp` now talks only to an office on this machine (`http://127.0.0.1` or `http://localhost`). A `.cubicle/server.json` that points anywhere else, say one committed to a repo you cloned, is refused with a message saying so, and nothing is sent.
+- Every office gets a new id each run, written to `.cubicle/server.json`. The bridge checks it, and that the office's process is still running, before using an office. A file left over from a crash can no longer send your request to another repo's office that took the same port; Cubicle starts this repo's own instead.
+- An office that is running but slow to answer is waited for, not doubled: the bridge no longer starts a second office for the same repo.
+- Closing the terminal Cubicle runs in (SIGHUP) now cleans up `.cubicle/server.json`, like Ctrl+C does.
+
+### Agents can't loosen their own limits
+- Builders and QA can no longer edit Claude Code's own config in their desk (`.claude/`, `.mcp.json`, `CLAUDE.local.md`). A `.claude/settings.json` can add hooks, which run outside the sandbox, widen permissions or take commands out of the sandbox, so an agent that wrote one would have loosened its own limits from its next turn.
+- QA now ignores the `.claude/settings.json` in the builder's branch it tests, like the reviewer and the auditors already did.
+
+### `cubicle doctor ../api` no longer starts a team
+- A command followed by more words (`cubicle doctor ../api`, `cubicle mcp serve`) was read as a request for the team ("doctor ../api") and started paid agents. Now it stops and says how to point at another folder: `cubicle doctor --repo ../api`.
+
+### The hosted demo deploys again
+- Vercel now builds a pull request's preview only when the push can change the demo. Docs, tests, CI and "merge main into this branch" pushes are skipped, and main always builds. With many open pull requests, every push had started a preview build, Vercel's daily build cap ran out, and main's own deploy failed with "Deployment rate limited", so the live demo stopped updating.
 
 ## 1.0.0
 
