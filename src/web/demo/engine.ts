@@ -47,7 +47,7 @@ let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
 const host = new ToolHost(
   store,
   workspace,
-  (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
+  (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
   {
     approvePlans: () => config.approvePlans,
     sandbox: () => config.sandbox,

@@ -132,6 +132,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
   storeRef = store;
   if (config.officeName) store.setOfficeName(config.officeName);
+  store.updateAgent(store.lead().id, { model: config.leadModel ?? null }); // the config decides, even over a saved state
   const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));
   detectStack();
   let liveConfig = config;
@@ -186,7 +187,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   tools = new ToolHost(
     store,
     workspace,
-    (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
+    (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
     {
       testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
       approvePlans: () => liveConfig.approvePlans,
