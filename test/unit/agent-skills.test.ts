@@ -113,6 +113,11 @@ describe("the briefs", () => {
     expect(briefFor(lead, ctx)).not.toContain("cubicle:incremental-implementation");
   });
 
+  it("makes loading a skill a step in a builder's task, not just a suggestion", () => {
+    expect(briefFor(worker("frontend"), ctx)).toMatch(/1\. get_my_task[^\n]*Then load the skill that fits the task with the Skill tool \(cubicle:frontend-ui-engineering if nothing fits better\) before you change anything\./);
+    expect(briefFor(worker(null), { ...ctx, skills: false })).not.toContain("Then load the skill");
+  });
+
   it("leaves the skills out when they're turned off", () => {
     for (const agent of [lead, worker("frontend"), { ...worker(null), role: "qa" as const }, { ...worker(null), role: "reviewer" as const }]) {
       const brief = briefFor(agent, { ...ctx, skills: false });

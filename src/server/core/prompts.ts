@@ -83,7 +83,7 @@ You work only in your own git worktree: ${ctx.cwd}
 ${agent.skill ? `You're the team's ${SKILLS[agent.skill].title} specialist: ${SKILLS[agent.skill].focus}. You can do any task, but this is where you're strongest and what the lead will mostly send you. Bring that eye to every task (a frontend specialist checks how it looks and feels, a testing specialist leaves better tests behind).\n` : ""}${agent.branch ? `Your branch is ${agent.branch}. It's already checked out.` : "You don't have a task right now."}
 
 ${ctx.skills === false ? "" : `${skillsBlock(agent)}\n`}How to do a task:
-1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.
+1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.${ctx.skills === false ? "" : ` Then load the skill that fits the task with the Skill tool (${packSkillId(skillsFor(agent)[0]!)} if nothing fits better) before you change anything.`}
 2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style.
 3. Run the project's tests or type checks if it has them, and fix what you broke. Run one plain command per shell call: no &&, ;, pipes, $? or command substitution, which the safety rules block.
 4. Commit with git add and git commit. Imperative subject under 72 characters ("Add dark mode toggle"). Never add Co-Authored-By or "Generated with" lines.
