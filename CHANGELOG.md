@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Less work to watch the office
+- People walk without re-rendering the whole team every frame: each step moves their drawing directly, and React redraws someone only when they turn, change pose or the draw order changes. About 70% fewer page changes while the team works, at the same 60 fps.
+- Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
+- Sprites and colour palettes are built once per look and reused, so the existing sprite cache finally hits.
+
 ### A lighter office UI
 - The office loads about 30% less JavaScript before it appears (93 KB gzipped, down from 131 KB). zod no longer ships to the browser: the UI imported one constant from the schemas file, which pulled in every schema. A unit test now fails if a UI file imports a value from `shared/schemas.ts`. Based on #31.
 - Settings, the task board, an agent's drawer, the activity feed and the shortcut list load in their own small files, fetched in the background once the office is on screen, so opening them is still instant. A placeholder in the panel's shape shows if one is opened before it arrives.
