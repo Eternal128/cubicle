@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Nothing floating covers anything else
+- The demo note, Needs you, the caption and the dock now share one column on the left. When the dock wrapped to two rows (most windows narrower than about 1100px with the chat open), the caption landed on top of the legend, and a tall Needs you card could cover both. Now Needs you scrolls within the space left, and the caption always sits just above the dock.
+- On phones, the demo note no longer covers the zoom buttons.
+
 ### Plans that can't get stuck
 - Turning off "Ask me before starting a plan" while a plan waits for you now starts it: the card closes and the lead hands out the tasks. Before, the tasks could stay unassignable with nothing in the office to start them.
 - A change you ask for on the plan card while the team is stopped now survives a restart of Cubicle: the lead gets it when the team starts again. A plan still waiting with no card open shows its card again.
