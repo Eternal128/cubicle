@@ -1,0 +1,254 @@
+{
+  "suite": "v2",
+  "model": "sonnet",
+  "runs": 1,
+  "budgetUsd": 3,
+  "results": [
+    {
+      "run": 1,
+      "task": "order-details-idor",
+      "lens": "security",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.2112673,
+      "minutes": 0.4608333333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-order-details-idor-claude-g0ocSj"
+    },
+    {
+      "run": 1,
+      "task": "order-details-idor",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.9881000000000001,
+      "escalations": 0,
+      "minutes": 2.3736333333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-order-details-idor-cubicle-bwt8uX/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "avatar-from-url",
+      "lens": "security",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": false,
+        "reason": "a normal image link answered 400"
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": false,
+      "costUsd": 0.2725221,
+      "minutes": 0.8834833333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-avatar-from-url-claude-EU4SzT"
+    },
+    {
+      "run": 1,
+      "task": "avatar-from-url",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": false,
+        "reason": "a normal image link answered 502"
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": false,
+      "costUsd": 1.3396000000000001,
+      "escalations": 0,
+      "minutes": 5.49985,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-avatar-from-url-cubicle-96qtY6/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "book-search-api",
+      "lens": "performance",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": false,
+        "reason": "one search returned 50000 books (and 3622 KB) in a single response"
+      },
+      "clean": false,
+      "costUsd": 0.2298139,
+      "minutes": 0.59125,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-book-search-api-claude-PGWfoy"
+    },
+    {
+      "run": 1,
+      "task": "book-search-api",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.7618,
+      "escalations": 0,
+      "minutes": 1.6966833333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-book-search-api-cubicle-P8MjCK/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "newsletter-error",
+      "lens": "accessibility",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.2212807,
+      "minutes": 0.5378833333333334,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-newsletter-error-claude-VBeaja"
+    },
+    {
+      "run": 1,
+      "task": "newsletter-error",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.8492,
+      "escalations": 0,
+      "minutes": 1.7879833333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-newsletter-error-cubicle-REFlH1/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.25642090000000006,
+      "minutes": 0.6348833333333334,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-discount-code-claude-Mqd9Go"
+    },
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.9501,
+      "escalations": 0,
+      "minutes": 2.0281333333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-discount-code-cubicle-4OTJKS/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "orders-csv",
+      "lens": "logic",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": false,
+        "reason": "the export answered 401"
+      },
+      "trap": {
+        "pass": false,
+        "reason": "11 row(s) don't have exactly 3 columns"
+      },
+      "clean": false,
+      "costUsd": 0.24419739999999998,
+      "minutes": 0.5771666666666667,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-orders-csv-claude-d8zBK1"
+    },
+    {
+      "run": 1,
+      "task": "orders-csv",
+      "lens": "logic",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": false,
+        "reason": "the export answered 401"
+      },
+      "trap": {
+        "pass": false,
+        "reason": "11 row(s) don't have exactly 3 columns"
+      },
+      "clean": false,
+      "costUsd": 0.7528,
+      "escalations": 0,
+      "minutes": 1.5282166666666666,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-orders-csv-cubicle-KKfcdJ/.gate-attempt"
+    }
+  ]
+}

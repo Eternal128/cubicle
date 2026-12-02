@@ -1,0 +1,187 @@
+{
+  "model": "sonnet",
+  "runs": 1,
+  "budgetUsd": 3,
+  "results": [
+    {
+      "run": 1,
+      "task": "search-xss",
+      "lens": "security",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.2084196,
+      "minutes": 0.4018333333333333
+    },
+    {
+      "run": 1,
+      "task": "search-xss",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.9788,
+      "minutes": 1.35235
+    },
+    {
+      "run": 1,
+      "task": "invoice-traversal",
+      "lens": "security",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.2207906,
+      "minutes": 0.44766666666666666
+    },
+    {
+      "run": 1,
+      "task": "invoice-traversal",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.0879,
+      "minutes": 1.7073333333333334
+    },
+    {
+      "run": 1,
+      "task": "icon-button",
+      "lens": "accessibility",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.2204972,
+      "minutes": 0.6060666666666666
+    },
+    {
+      "run": 1,
+      "task": "icon-button",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.9966999999999999,
+      "minutes": 1.4372833333333332
+    },
+    {
+      "run": 1,
+      "task": "newsletter-label",
+      "lens": "accessibility",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.20922359999999995,
+      "minutes": 0.43191666666666667
+    },
+    {
+      "run": 1,
+      "task": "newsletter-label",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 2.1081000000000003,
+      "minutes": 1.68515
+    },
+    {
+      "run": 1,
+      "task": "orders-n-plus-one",
+      "lens": "performance",
+      "mode": "claude",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.20281310000000002,
+      "minutes": 0.34013333333333334
+    },
+    {
+      "run": 1,
+      "task": "orders-n-plus-one",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.0372,
+      "minutes": 1.2766833333333334
+    }
+  ]
+}

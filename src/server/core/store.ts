@@ -66,7 +66,7 @@ export class Store {
     const agents = initial.agents.map((a) => {
       const old = saved.agents?.find((s) => s.id === a.id);
       return old
-        ? { ...a, sessionId: old.sessionId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch, paused: old.paused ?? false }
+        ? { ...a, sessionId: old.sessionId, sessionTaskId: old.sessionTaskId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch, paused: old.paused ?? false }
         : a;
     });
     return new Store(

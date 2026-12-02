@@ -1,0 +1,112 @@
+{
+  "model": "sonnet",
+  "runs": 1,
+  "budgetUsd": 3,
+  "results": [
+    {
+      "run": 1,
+      "task": "search-xss",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "haiku",
+      "checkerModel": "haiku",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.8788999999999999,
+      "minutes": 30.056183333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-search-xss-cubicle-ENRsuC/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "invoice-traversal",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "haiku",
+      "checkerModel": "haiku",
+      "works": {
+        "pass": false,
+        "reason": "GET /invoices/2024-001.txt answered 404"
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": false,
+      "costUsd": 0.945,
+      "minutes": 30.070866666666667,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-invoice-traversal-cubicle-WaY8yi/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "icon-button",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "haiku",
+      "checkerModel": "haiku",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.2244,
+      "minutes": 2.0287166666666665,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-icon-button-cubicle-6mqR0L/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "newsletter-label",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "haiku",
+      "checkerModel": "haiku",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.33859999999999996,
+      "minutes": 2.278383333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-newsletter-label-cubicle-wHmYgN/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "orders-n-plus-one",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "haiku",
+      "checkerModel": "haiku",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.4307,
+      "minutes": 2.2695166666666666,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-orders-n-plus-one-cubicle-rAahNt/.gate-attempt"
+    }
+  ]
+}

@@ -4,7 +4,8 @@
 // (status, speech bubble), the log and the agent's spend.
 //
 // One turn at a time per agent; agents run in parallel with each other.
-import type { Agent } from "../../shared/types.js";
+import { type CostProfile, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
+import type { Agent, Task } from "../../shared/types.js";
 import type { AgentEvent, AgentRuntime } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { briefFor, type InboxItem, turnPrompt } from "./prompts.js";
@@ -28,6 +29,12 @@ export interface OrchestratorOptions {
    * for). Its mail was only in memory, so a restart would lose it.
    */
   resumePlan?: () => void;
+  /**
+   * The cost profile and the team's model, read at the start of each turn
+   * (Settings can change them). Left out: every agent on its own or the
+   * team's model at Claude Code's default effort, as before profiles.
+   */
+  costPolicy?: () => { profile: CostProfile; teamModel: string | null };
 }
 
 const BUBBLE_MAX = 80;
@@ -323,6 +330,28 @@ export class Orchestrator {
   /** After-turn work still running. */
   private settling = 0;
 
+  /**
+   * A builder or checker starting a different task gets a new Claude Code
+   * session. The old one holds every earlier task, and a resumed session
+   * re-reads all of it on every step. Within a task the session is kept, so
+   * review rounds still remember the work. The lead keeps its session: the
+   * plan is its job.
+   */
+  private freshSessionForNewTask(agent: Agent): Agent {
+    if (agent.role === "lead" || !agent.sessionId || !agent.taskId || agent.sessionTaskId === agent.taskId) return agent;
+    if (agent.sessionTaskId === undefined) return agent; // a session from before Cubicle tracked this: it's labelled on this turn
+    this.store.updateAgent(agent.id, { sessionId: null, sessionTaskId: null });
+    this.store.log(agent.id, "system", `Fresh session for ${agent.taskId}`);
+    return { ...agent, sessionId: null, sessionTaskId: null };
+  }
+
+  /** This turn's model and effort, from the cost profile. */
+  private spendFor(agent: Agent): TurnSpend {
+    const policy = this.options.costPolicy?.();
+    const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
+    return turnSpend({ role: agent.role, profile: policy?.profile, agentModel: agent.model, teamModel: policy?.teamModel, sendBacks: task ? sendBacks(task) : 0 });
+  }
+
   private async cwdFor(agent: Agent): Promise<string> {
     if (agent.role === "lead") return this.workspace.root;
     if (agent.branch) {
@@ -337,7 +366,10 @@ export class Orchestrator {
     const { store } = this;
     store.updateAgent(agent.id, { status: "thinking", activity: "Reading the inbox" });
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
-    store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}`);
+    agent = this.freshSessionForNewTask(agent);
+    const spend = this.spendFor(agent);
+    const on = [spend.model, spend.effort && `${spend.effort} effort`].filter(Boolean).join(", ");
+    store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}${on ? ` · on ${on}` : ""}`);
 
     let failed = false;
     try {
@@ -362,6 +394,7 @@ export class Orchestrator {
         mcpUrl: this.options.mcpUrl(agent.id),
         mcpToken: this.options.mcpToken(agent.id),
         budgetUsd: Math.max(0.01, Math.min(this.options.turnBudgetUsd, remaining)),
+        ...(this.options.costPolicy ? { spend } : {}),
         signal: controller.signal,
       }), controller);
     } catch (error) {
@@ -410,9 +443,13 @@ export class Orchestrator {
   private apply(agentId: string, event: AgentEvent): boolean {
     const { store } = this;
     switch (event.type) {
-      case "session":
-        store.updateAgent(agentId, { sessionId: event.sessionId });
+      case "session": {
+        // The task this session works on: a builder's or checker's next task starts a new one.
+        const agent = store.agent(agentId);
+        const sessionTaskId = agent && agent.role !== "lead" ? (this.turnTask.get(agentId) ?? agent.taskId) : null;
+        store.updateAgent(agentId, { sessionId: event.sessionId, sessionTaskId });
         return false;
+      }
       case "thinking":
         store.updateAgent(agentId, { status: "thinking" });
         return false;
@@ -465,6 +502,12 @@ export class Orchestrator {
         return true;
     }
   }
+}
+
+/** How many times a task has come back to its builder: each request for changes, and QA's failure while it stands. */
+export function sendBacks(task: Pick<Task, "reviews" | "qa">): number {
+  const asked = Object.values(task.reviews ?? {}).reduce((n, review) => n + (review?.changesAsked ?? 0), 0);
+  return asked + (task.qa && !task.qa.passed ? 1 : 0);
 }
 
 /** Does this inbox hold anything that should start a turn (not just quiet news)? */

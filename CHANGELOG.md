@@ -10,6 +10,15 @@
 - The agent's drawer lists their skills, and the office shows when someone reads one ("Reading the test driven development skill").
 - The reviewer now reads the tests first, checks each finding against the code around it before reporting it, and treats a quietly lowered bar (a skipped test, a silenced check, a moved threshold) as something to fix. QA covers boundaries, errors and repeats, and reports a lowered bar as a failure.
 
+### The same team for less
+
+- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort. `balanced`, the new default, keeps Opus where one decision steers a lot of work (the lead's plan, the last review, the security audit) and gives building, testing and the accessibility and performance audits to Sonnet at medium effort. `economy` puts everyone but security on Sonnet at low effort. `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- A builder whose work QA or a check sends back tries again one effort level higher, up to high. Thinking goes where a check has shown the task is hard.
+- A builder or checker starting a different task starts a fresh Claude Code session. Before, each one resumed a single session forever and re-read every earlier task on every step. Within a task the session is kept, so review rounds still remember the work. The lead keeps its session.
+- Agents share one cached copy of Claude Code's instructions: Cubicle passes `--exclude-dynamic-system-prompt-sections`, which moves each agent's folder and git status out of them.
+- A model you set for a seat, the lead, a checker or the whole team still wins over the profile. Cubicle checks `claude --help` once and leaves out `--effort` and the cache flag if your Claude Code doesn't have them yet.
+- Each turn's log line says which model and effort it ran on.
+
 ### You settle what the team can't
 
 - A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
@@ -27,6 +36,11 @@
 - `--since 2026-11-01` counts only what happened from that date on. `--json` prints the whole report as JSON.
 - `--csv <folder>` writes an audit export: one CSV file each for tasks, checks, findings, decisions and costs. Names with commas or quotes survive (RFC 4180), and text a spreadsheet would run as a formula is made safe.
 - Cost per task comes from what Cubicle now saves on each task. Tasks from before that say "not recorded" rather than guess.
+
+### A benchmark for the checkers
+- `bench/gates/` measures whether Cubicle's checkers catch mistakes a single agent ships, on the same model: `node bench/gates/run.mjs`. Version 1 has six tasks on a tiny shop. Version 2 (`--suite v2`) has six harder ones on a bookshop, with no hints in the code: reading another customer's order, fetching internal addresses, an unlimited search, an error a screen reader never hears, a discount applied twice, and a CSV export that breaks on names with commas.
+- Each task is scored by hidden checks, and the checks are tested themselves: a correct and a trap-falling solution per task, run in `npm test`.
+- `--lead-model` and `--checker-model` run a cheaper lead or cheaper checkers. Results so far are in `bench/gates/RESULTS.md`, including the runs that went badly.
 
 ### Fixes
 
