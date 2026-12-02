@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { sendMessageBody } from "../shared/schemas.js";
 
-export const COMMANDS = ["doctor", "mcp"] as const;
+export const COMMANDS = ["doctor", "mcp", "report"] as const;
 
 export type CliCommand =
   | { kind: "help" }
@@ -19,6 +19,17 @@ export type CliCommand =
   | { kind: "doctor"; repoDir: string }
   /** `cubicle mcp`: the team as tools for your own Claude Code. */
   | { kind: "mcp"; repoDir: string }
+  /** `cubicle report`: what the team did, what the checks caught, and what it cost. */
+  | {
+      kind: "report";
+      repoDir: string;
+      /** Count only what happened from this time on (ms since 1970), or everything. */
+      since: number | null;
+      /** Print the whole report as JSON instead of text. */
+      json: boolean;
+      /** Write the audit export's CSV files into this folder. */
+      csvDir: string | null;
+    }
   | {
       kind: "start";
       repoDir: string;
@@ -40,6 +51,9 @@ export function parseCli(argv: string[], cwd: string): CliCommand {
       port: { type: "string", default: "4747" },
       demo: { type: "boolean", default: false },
       "no-open": { type: "boolean", default: false },
+      since: { type: "string" },
+      json: { type: "boolean", default: false },
+      csv: { type: "string" },
       version: { type: "boolean", short: "v" },
       help: { type: "boolean", short: "h" },
     },
@@ -58,8 +72,14 @@ export function parseCli(argv: string[], cwd: string): CliCommand {
         `\`cubicle ${command}\` takes no other words (got "${extra}"). To use another folder, write \`cubicle ${command} --repo ${extra}\`. To give the team a request that starts with "${command}", put it in quotes.`,
       );
     }
+    if (command === "report") {
+      const since = values.since === undefined ? null : parseSince(values.since);
+      return { kind: "report", repoDir, since, json: values.json, csvDir: values.csv === undefined ? null : resolve(cwd, values.csv) };
+    }
+    refuseReportOptions(values, command);
     return { kind: command, repoDir };
   }
+  refuseReportOptions(values, null);
 
   const words = positionals.join(" ").trim();
   let request: string | null = null;
@@ -77,4 +97,20 @@ export function parseCli(argv: string[], cwd: string): CliCommand {
   const workers = values.workers === undefined ? undefined : Number(values.workers); // .cubicle/config.json's schema checks it
 
   return { kind: "start", repoDir, port, workers, demo: values.demo, open: !values["no-open"], request };
+}
+
+/** `--since 2026-11-01` (the start of that day, UTC) or a full time like `2026-11-01T09:00:00Z`. */
+export function parseSince(text: string): number {
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(text);
+  const at = dateOnly ? Date.parse(`${text}T00:00:00Z`) : Date.parse(text);
+  // A day that doesn't exist (2026-02-30) would otherwise roll over into the next month.
+  if (Number.isNaN(at) || (dateOnly && new Date(at).toISOString().slice(0, 10) !== text)) throw new Error(`--since needs a date like 2026-11-01, or a time like 2026-11-01T09:00:00Z (got "${text}").`);
+  return at;
+}
+
+/** --since, --json and --csv only mean something to `cubicle report`. Anywhere else they'd be silently ignored, so say so. */
+function refuseReportOptions(values: { since?: string; json?: boolean; csv?: string }, command: string | null) {
+  const used = [values.since !== undefined ? "--since" : null, values.json ? "--json" : null, values.csv !== undefined ? "--csv" : null].filter((o) => o !== null);
+  if (used.length === 0) return;
+  throw new Error(`${used.join(", ")} only ${used.length === 1 ? "works" : "work"} with \`cubicle report\`${command ? `, not \`cubicle ${command}\`` : ""}.`);
 }
