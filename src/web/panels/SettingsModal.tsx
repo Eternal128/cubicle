@@ -124,6 +124,17 @@ export function SettingsModal({
                   <small>Each worker can have their own on the Team tab.</small>
                 </label>
                 <label className="field">
+                  <span>Model for the lead</span>
+                  <select value={form.leadModel ?? ""} onChange={(e) => update({ leadModel: e.target.value || undefined })}>
+                    {MODELS.map((m) => (
+                      <option key={m} value={m}>
+                        {m || "Team model"}
+                      </option>
+                    ))}
+                  </select>
+                  <small>Planning small requests rarely needs the biggest model. A cheaper one here cuts the cost of every request.</small>
+                </label>
+                <label className="field">
                   <span>Budget per turn (US$)</span>
                   <input
                     type="number"

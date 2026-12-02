@@ -43,12 +43,13 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpUrl: () => "",
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
+  resumePlan: () => tools?.resumePlan(),
 });
 let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
 const host = new ToolHost(
   store,
   workspace,
-  (agentId, from, text, messageId) => orchestrator.notify(agentId, from, text, messageId),
+  (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
   {
     approvePlans: () => config.approvePlans,
     sandbox: () => config.sandbox,
@@ -107,7 +108,7 @@ export const actions = {
   getSettings: async (): Promise<Settings> => currentSettings(store.agents(), config),
   saveSettings: (settings: Settings) =>
     attempt(() => {
-      config = applySettings({ store, orchestrator, runtime }, settings, config);
+      config = applySettings({ store, orchestrator, runtime, tools: host }, settings, config);
     }),
   setup: async (): Promise<SetupCheck[]> => DEMO_CHECKS,
   detectStack: () => attempt(() => store.setStack(DEMO_STACK)),

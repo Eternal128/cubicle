@@ -141,27 +141,31 @@ export function App() {
 
         {!replaying && <ResumedToast resumed={state.resumed ?? null} />}
 
-        <div className="overlay overlay-top">
-          {HOSTED_DEMO && bannerOpen && !replaying && <DemoBanner onClose={() => setBannerOpen(false)} />}
-          {!replaying && <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />}
-        </div>
-
-        <Caption state={state} onSelect={select} clock={replay.state ? replay.clock : undefined} />
-
         {replaying && <ReplayBar replay={replay} waiting={openQuestions(live).length + readyToMerge(live).length} />}
-        <div className="overlay overlay-dock" hidden={replaying}>
-          <Legend />
-          <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => toggleSheet("board")}>
-            <span aria-hidden="true">▦</span> Task board
-            <span className="dock-count">{state.tasks.length}</span>
-            {inReview > 0 && <span className="dock-note">{inReview} ready for you</span>}
-          </button>
-          <button className="dock-btn" aria-expanded={sheet === "activity"} onClick={() => toggleSheet("activity")}>
-            <span aria-hidden="true">≡</span> Activity
-          </button>
-          <button className="dock-btn dock-help" onClick={() => setHelpOpen(true)} aria-label="Keyboard shortcuts (?)">
-            ?
-          </button>
+        <div className="overlay overlay-side">
+          <div className="overlay-top">
+            {HOSTED_DEMO && bannerOpen && !replaying && <DemoBanner onClose={() => setBannerOpen(false)} />}
+            {!replaying && <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />}
+          </div>
+
+          <div className="overlay-bottom">
+            <Caption state={state} onSelect={select} clock={replay.state ? replay.clock : undefined} />
+
+            <div className="overlay-dock" hidden={replaying}>
+              <Legend />
+              <button className="dock-btn" aria-expanded={boardOpen} aria-controls="board-sheet" onClick={() => toggleSheet("board")}>
+                <span aria-hidden="true">▦</span> Task board
+                <span className="dock-count">{state.tasks.length}</span>
+                {inReview > 0 && <span className="dock-note">{inReview} ready for you</span>}
+              </button>
+              <button className="dock-btn" aria-expanded={sheet === "activity"} onClick={() => toggleSheet("activity")}>
+                <span aria-hidden="true">≡</span> Activity
+              </button>
+              <button className="dock-btn dock-help" onClick={() => setHelpOpen(true)} aria-label="Keyboard shortcuts (?)">
+                ?
+              </button>
+            </div>
+          </div>
         </div>
 
         {chatOpen ? (

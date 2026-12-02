@@ -35,6 +35,8 @@ export interface Agent {
   branch: string | null;
   /** Claude Code session, resumed on every turn so the agent remembers. */
   sessionId: string | null;
+  /** The last running cost total Claude Code reported for this agent's session, to count only what each turn adds. */
+  sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
   costUsd: number;
   turns: number;
