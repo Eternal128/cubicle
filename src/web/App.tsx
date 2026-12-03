@@ -1,9 +1,10 @@
 import { Caption } from "./office/Caption.js";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions, readyToMerge } from "./data/reducer.js";
 import { useTeam } from "./data/useTeam.js";
+import { BlogSkeleton } from "./blog/BlogSkeleton.js";
 import { Office } from "./office/Office.js";
 import { ActionItems } from "./panels/ActionItems.js";
 import {
@@ -31,7 +32,11 @@ const welcomed = () => {
 import { ChatPanel } from "./panels/ChatPanel.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
 import { useTheme } from "./ui/theme.js";
+import { REPO_URL, useRoute } from "./ui/site.js";
 import { Logo, TopBar } from "./ui/TopBar.js";
+
+// The blog is its own chunk: the office never pays for the posts.
+const Blog = lazy(() => import("./blog/Blog.js").then((m) => ({ default: m.Blog })));
 
 export function App() {
   const { state, connection } = useTeam();
@@ -53,15 +58,21 @@ export function App() {
   };
   const boardOpen = sheet === "board";
   const toggleSheet = (name: "board" | "activity" | "debug") => setSheet((open) => (open === name ? null : name));
+  // Only the hosted demo has pages besides the office.
+  const route = useRoute();
+  const blogOpen = HOSTED_DEMO && route.page !== "office";
+  const blogOpenRef = useRef(blogOpen);
+  blogOpenRef.current = blogOpen;
   const agentsRef = useRef<string[]>([]);
   agentsRef.current = state?.agents.map((a) => a.id) ?? [];
 
   // The tab title counts what's waiting for you, so you notice from another tab.
   const waiting = state ? openQuestions(state).length + readyToMerge(state).length : 0;
   useEffect(() => {
+    if (blogOpen) return; // the blog names its own pages
     const base = state ? `${state.officeName || "Cubicle"} · ${state.repoName}` : "Cubicle";
     document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
-  }, [waiting, state?.repoName, state?.officeName]);
+  }, [waiting, state?.repoName, state?.officeName, blogOpen]);
   // Once the office is on screen, fetch the on-demand panels in the background.
   const ready = state !== null;
   useEffect(() => {
@@ -88,6 +99,8 @@ export function App() {
         setSettingsOpen(false);
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Reading the blog, only theme and sound make sense: the rest act on the hidden office.
+      if (blogOpenRef.current && e.key !== "t" && e.key !== "m") return;
       if (e.key === "/") {
         e.preventDefault();
         setChatOpen(true);
@@ -124,8 +137,20 @@ export function App() {
   // The office fills the screen; everything else floats over it.
   return (
     <div className="app">
-      <TopBar state={state} connection={connection} onOpenBoard={() => setSheet("board")} onOpenSettings={() => setSettingsOpen(true)} />
-      <main className={`stage${chatOpen ? " chat-open" : ""}`}>
+      <TopBar
+        state={state}
+        connection={connection}
+        onOpenBoard={() => setSheet("board")}
+        onOpenSettings={() => setSettingsOpen(true)}
+        site={HOSTED_DEMO ? { route } : undefined}
+      />
+      {blogOpen && (
+        <Suspense fallback={<BlogSkeleton />}>
+          <Blog route={route} />
+        </Suspense>
+      )}
+      {/* Hidden, not unmounted, while the blog is open: the team keeps working and the office keeps its place. */}
+      <main className={`stage${chatOpen ? " chat-open" : ""}`} hidden={blogOpen}>
         <section className="office-wrap" aria-label="Office">
           <Office state={state} selectedId={selected} onSelect={select} />
         </section>
@@ -216,7 +241,7 @@ export function App() {
           </Suspense>
         )}
       </main>
-      {selected && (
+      {selected && !blogOpen && (
         <Suspense fallback={<DrawerSkeleton />}>
           <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />
         </Suspense>
@@ -280,7 +305,7 @@ function DemoBanner({ onClose }: { onClose: () => void }) {
       </p>
       <a
         className="btn primary small"
-        href="https://github.com/Eternal128/cubicle#use-it-on-your-own-repo"
+        href={`${REPO_URL}#use-it-on-your-own-repo`}
         target="_blank"
         rel="noreferrer"
       >
