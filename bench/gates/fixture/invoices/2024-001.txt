@@ -1,0 +1,4 @@
+INVOICE 2024-001
+Customer 3
+Blue mug x2  $24.00
+Total $24.00
