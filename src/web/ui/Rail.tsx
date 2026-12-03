@@ -6,10 +6,8 @@
 import { type KeyboardEvent, type RefObject, Suspense } from "react";
 import type { TeamState } from "../../shared/types.js";
 import { openQuestions } from "../data/reducer.js";
-import { ActionItems } from "../panels/ActionItems.js";
 import { ChatPanel } from "../panels/ChatPanel.js";
-import { ActivityFeed, PanelSkeleton, TaskBoard } from "../panels/lazy.js";
-import { TeamList } from "../panels/TeamList.js";
+import { ActionItems, ActivityFeed, PanelSkeleton, TaskBoard, TeamList } from "../panels/lazy.js";
 import { Icon } from "./Icon.js";
 
 export type RailTab = "chat" | "board" | "activity" | "team";
@@ -26,6 +24,7 @@ export function Rail({
   unread,
   chatInput,
   onSelectAgent,
+  readOnly = false,
 }: {
   state: TeamState;
   tab: RailTab;
@@ -34,8 +33,10 @@ export function Rail({
   unread: number;
   chatInput: RefObject<HTMLTextAreaElement | null>;
   onSelectAgent: (id: string) => void;
+  /** Replay: the team as it was. Nothing here may act on the live team, so questions and the composer are left out. */
+  readOnly?: boolean;
 }) {
-  const questions = openQuestions(state);
+  const questions = readOnly ? [] : openQuestions(state);
   const counts: Partial<Record<RailTab, number>> = { board: state.tasks.length, chat: unread };
 
   // Arrow keys move between tabs, as screen-reader users expect of a tab list.
@@ -52,7 +53,9 @@ export function Rail({
     <aside className="rail" aria-label="Side panel">
       {questions.length > 0 && (
         <div className="rail-needs">
-          <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />
+          <Suspense fallback={<PanelSkeleton rows={3} />}>
+            <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />
+          </Suspense>
         </div>
       )}
       <div className="rail-head">
@@ -80,10 +83,10 @@ export function Rail({
         </button>
       </div>
       <div className="rail-pane" id="rail-pane" role="tabpanel" aria-labelledby={`rail-tab-${tab}`}>
-        {tab === "chat" && <ChatPanel state={state} inputRef={chatInput} />}
+        {tab === "chat" && <ChatPanel state={state} inputRef={chatInput} readOnly={readOnly} />}
         {tab === "board" && (
           <Suspense fallback={<PanelSkeleton rows={5} />}>
-            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={onSelectAgent} />
+            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={onSelectAgent} readOnly={readOnly} />
           </Suspense>
         )}
         {tab === "activity" && (
@@ -91,7 +94,11 @@ export function Rail({
             <ActivityFeed state={state} />
           </Suspense>
         )}
-        {tab === "team" && <TeamList agents={state.agents} onSelect={onSelectAgent} />}
+        {tab === "team" && (
+          <Suspense fallback={<PanelSkeleton rows={4} />}>
+            <TeamList agents={state.agents} onSelect={onSelectAgent} />
+          </Suspense>
+        )}
       </div>
     </aside>
   );

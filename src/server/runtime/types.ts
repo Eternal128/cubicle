@@ -7,6 +7,8 @@ import type { Agent, TokenUsage } from "../../shared/types.js";
 export type AgentEvent =
   /** The runtime knows the session id (resume it next turn). */
   | { type: "session"; sessionId: string }
+  /** The runtime compacted the agent's context: details of its task may be gone. */
+  | { type: "compaction" }
   /** The model is generating text or thinking. */
   | { type: "thinking" }
   /** Text the agent wrote. */

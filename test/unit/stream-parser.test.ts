@@ -15,6 +15,11 @@ const transcript = [
 ].map((l) => JSON.stringify(l));
 
 describe("StreamParser", () => {
+  it("turns a compact_boundary system line into a compaction event", () => {
+    const line = { type: "system", subtype: "compact_boundary", session_id: "sess-123", compact_metadata: { trigger: "auto", pre_tokens: 150000 } };
+    expect(new StreamParser().feed(JSON.stringify(line))).toEqual([{ type: "compaction" }]);
+  });
+
   const usage = { input_tokens: 4, cache_read_input_tokens: 30_000, cache_creation_input_tokens: 996, output_tokens: 500 };
   const reply = (extra: object = {}, message: object = {}) =>
     JSON.stringify({ type: "assistant", message: { model: "claude-x", content: [], usage, ...message }, ...extra });
