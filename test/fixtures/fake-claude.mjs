@@ -48,7 +48,9 @@ async function work() {
   if (stateFile) writeFileSync(stateFile, JSON.stringify({ cost }));
   out({ type: "assistant", message: { content: [{ type: "text", text: `Handled ${seen.length}` }] } });
   if (RESULT_DELAY_MS) await new Promise((r) => setTimeout(r, RESULT_DELAY_MS));
-  out({ type: "result", subtype: "success", total_cost_usd: cost, result: seen.map((s) => s.split("\n")[0]).join(" | ") });
+  // "Fail this turn" ends the turn in an error, still reporting the session's running total.
+  if (seen.some((s) => s.includes("Fail this turn"))) out({ type: "result", subtype: "error_during_execution", is_error: true, total_cost_usd: cost });
+  else out({ type: "result", subtype: "success", total_cost_usd: cost, result: seen.map((s) => s.split("\n")[0]).join(" | ") });
   busy = false;
   if (queue.length > 0) void work();
   else if (ended) setTimeout(() => process.exit(0), EXIT_DELAY_MS);

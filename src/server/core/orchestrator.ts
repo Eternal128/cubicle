@@ -6,9 +6,10 @@
 // One turn at a time per agent; agents run in parallel with each other.
 import { type CostProfile, TURN_CAP_MESSAGE, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
 import type { Agent, Task, TokenUsage } from "../../shared/types.js";
-import type { AgentEvent, AgentRuntime } from "../runtime/types.js";
+import type { AgentEvent, AgentRuntime, RateLimit } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { briefFor, type InboxItem, turnPrompt } from "./prompts.js";
+import { planRateLimit, type RateLimitPlan, restingActivity, resumesAt, waitingOnRateLimit } from "./rate-limit.js";
 import type { Store } from "./store.js";
 
 export interface OrchestratorOptions {
@@ -39,7 +40,27 @@ export interface OrchestratorOptions {
   agentSkills?: () => boolean;
   /** The task board as list_tasks shows it. A lead on a fresh session is given it first. */
   boardText?: () => string;
+  /** The agent's task, spec and rules again, for the turn after its context was compacted. */
+  reground?: (agentId: string) => Promise<string>;
+  /** The longest wait for a rate limit to reset (the config's rateLimitMaxWaitHours). */
+  rateLimitMaxWaitHours?: number;
+  /** Time and timers for rate-limit waits, injected by tests. */
+  clock?: Clock;
 }
+
+export interface Clock {
+  now(): number;
+  /** Runs `fn` after `ms`. Returns a cancel function. */
+  setTimer(fn: () => void, ms: number): () => void;
+}
+
+const REAL_CLOCK: Clock = {
+  now: () => Date.now(),
+  setTimer: (fn, ms) => {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
+  },
+};
 
 const BUBBLE_MAX = 80;
 
@@ -63,6 +84,12 @@ export class Orchestrator {
    * end, and by then opening the PR or handing back a check has freed the agent.
    */
   private turnTask = new Map<string, string>();
+  /** Agents whose context was compacted, with the task they held then. Their next turn gets it again. */
+  private compacted = new Map<string, string>();
+  /** Failed tries at re-sending each agent's task after a compaction. */
+  private regroundFailures = new Map<string, number>();
+  /** The task re-sent in the turn now running, to send again if a rate limit stops that turn before the agent sees it. */
+  private regrounded = new Map<string, string>();
   /** Cubicle is closing and leaving the agents to finish: start nothing new. */
   private detached = false;
   /** Leads whose next turn starts a fresh session and is given the board. */
@@ -73,6 +100,14 @@ export class Orchestrator {
   private capped = new Set<string>();
   /** The inbox each running turn was started with. */
   private turnInbox = new Map<string, InboxItem[]>();
+  /** Rate limits that ended a running turn, until the turn is settled. */
+  private limits = new Map<string, RateLimit>();
+  /** Limited turns in a row, per agent. */
+  private limitHits = new Map<string, number>();
+  /** The open "rate limit, what now?" card per agent, so a question that only mentions rate limits isn't taken for it. */
+  private limitAsks = new Map<string, string>();
+  /** Cancels each waiting agent's resume timer. */
+  private limitTimers = new Map<string, () => void>();
 
   constructor(
     private readonly store: Store,
@@ -116,6 +151,8 @@ export class Orchestrator {
       if (agent.paused || this.turns.has(agent.id)) continue;
       this.store.updateAgent(agent.id, { status: this.hasOpenQuestion(agent.id) ? "waiting" : "idle", activity: null });
     }
+    // A wait that was on when Cubicle or the team stopped carries on (or ends now, if its time has passed).
+    for (const agent of this.store.agents()) if (agent.rateLimitedUntil != null) this.waitUntil(agent.id, agent.rateLimitedUntil);
     this.resumeUnfinishedWork();
     for (const agent of this.store.agents()) this.schedule(agent.id);
   }
@@ -131,7 +168,7 @@ export class Orchestrator {
     for (const worker of this.store.workers()) {
       const task = worker.taskId ? this.store.task(worker.taskId) : undefined;
       if (!task || (task.status !== "assigned" && task.status !== "in_progress")) continue;
-      if (this.hasOpenQuestion(worker.id) || this.pendingMail(worker.id) > 0) continue;
+      if (this.hasOpenQuestion(worker.id) || this.pendingMail(worker.id) > 0 || this.isRateLimited(worker.id)) continue;
       this.notify(
         worker.id,
         "Cubicle",
@@ -139,6 +176,7 @@ export class Orchestrator {
       );
     }
     const lead = this.store.lead();
+    // Even while rate limited: the notice it sends waits in the inbox until the limit resets.
     if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0) this.options.resumePlan?.();
     const backlog = this.store.assignable().length;
     const free = this.store.workers().filter((w) => !w.taskId).length;
@@ -150,6 +188,7 @@ export class Orchestrator {
   stop() {
     if (!this.store.running) return;
     this.store.setRunning(false);
+    this.cancelTimers();
     for (const controller of this.turns.values()) controller.abort();
     for (const agent of this.store.agents()) this.store.updateAgent(agent.id, { status: "off", activity: null });
   }
@@ -168,7 +207,7 @@ export class Orchestrator {
     this.store.updateAgent(agent.id, {
       paused: false,
       status: this.store.running ? (this.hasOpenQuestion(agent.id) ? "waiting" : "idle") : "off",
-      activity: null,
+      activity: restingActivity(agent),
     });
     this.store.log(agent.id, "system", "Resumed");
     this.schedule(agent.id);
@@ -182,7 +221,9 @@ export class Orchestrator {
   restart(agentId: string) {
     const agent = this.requireAgent(agentId);
     this.turns.get(agent.id)?.abort();
-    this.store.updateAgent(agent.id, { sessionId: null, paused: false, status: this.store.running ? "idle" : "off", activity: null });
+    this.compacted.delete(agent.id); // a fresh session has nothing compacted: the restart notice says where to start
+    this.clearRateLimit(agent.id); // you asked for a fresh try: stop waiting
+    this.store.updateAgent(agent.id, { sessionId: null, context: undefined, paused: false, status: this.store.running ? "idle" : "off", activity: null });
     this.store.log(agent.id, "system", "Restarted with a fresh session");
     const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
     if (task && (task.status === "assigned" || task.status === "in_progress")) {
@@ -219,7 +260,10 @@ export class Orchestrator {
   forget(agentId: string) {
     this.turns.get(agentId)?.abort();
     this.inboxes.delete(agentId);
+    this.clearRateLimit(agentId);
     this.budgetWarned.delete(agentId);
+    this.compacted.delete(agentId);
+    this.regroundFailures.delete(agentId);
   }
 
   /**
@@ -263,6 +307,7 @@ export class Orchestrator {
    */
   detach() {
     this.detached = true;
+    this.cancelTimers();
     this.runtime.detach?.();
   }
 
@@ -289,7 +334,7 @@ export class Orchestrator {
     return (
       this.turns.size === 0 &&
       this.settling === 0 &&
-      [...this.inboxes].every(([id, inbox]) => !needsTurn(inbox) || !this.store.running || this.store.agent(id)?.paused === true)
+      [...this.inboxes].every(([id, inbox]) => !needsTurn(inbox) || !this.store.running || this.store.agent(id)?.paused === true || this.isRateLimited(id))
     );
   }
 
@@ -306,6 +351,7 @@ export class Orchestrator {
   private schedule(agentId: string) {
     if (this.detached || !this.store.running || this.turns.has(agentId)) return;
     if (this.store.agent(agentId)?.paused) return; // mail waits until resumed
+    if (this.isRateLimited(agentId)) return; // and until a rate limit resets
     const inbox = this.inboxes.get(agentId);
     if (!inbox || !needsTurn(inbox)) return; // quiet news rides along with the next real turn
     const agent = this.store.agent(agentId);
@@ -362,9 +408,9 @@ export class Orchestrator {
   private freshSessionForNewTask(agent: Agent): Agent {
     if (agent.role === "lead" || !agent.sessionId || !agent.taskId || agent.sessionTaskId === agent.taskId) return agent;
     if (agent.sessionTaskId === undefined) return agent; // a session from before Cubicle tracked this: it's labelled on this turn
-    this.store.updateAgent(agent.id, { sessionId: null, sessionTaskId: null });
+    this.store.updateAgent(agent.id, { sessionId: null, sessionTaskId: null, context: undefined });
     this.store.log(agent.id, "system", `Fresh session for ${agent.taskId}`);
-    return { ...agent, sessionId: null, sessionTaskId: null };
+    return { ...agent, sessionId: null, sessionTaskId: null, context: undefined };
   }
 
   /**
@@ -391,10 +437,10 @@ export class Orchestrator {
     this.inboxes.set(agentId, inbox);
   }
 
-  /** The board, as the start of a prompt. Empty if no board source is wired. */
-  private boardText(): string | undefined {
+  /** The board, as a notice ahead of the mail (like the task re-send after a compaction). None if no board source is wired. */
+  private boardNotice(): InboxItem[] {
     const board = this.options.boardText?.();
-    return board ? `Your session was reset to keep it small. The task board right now:\n${board}` : undefined;
+    return board ? [{ from: "Cubicle", text: `Your session was reset to keep it small. The task board right now:\n${board}` }] : [];
   }
 
   /** This turn's model and effort, from the cost profile. */
@@ -421,7 +467,7 @@ export class Orchestrator {
     agent = this.freshSessionForNewTask(agent);
     this.turnInbox.set(agent.id, inbox);
     const fresh = agent.role === "lead" && this.needsBoard.delete(agent.id);
-    const board = fresh ? this.boardText() : undefined;
+    const board = fresh ? this.boardNotice() : [];
     if (fresh) this.freshTurn.add(agent.id);
     else this.freshTurn.delete(agent.id);
     const spend = this.spendFor(agent);
@@ -445,9 +491,10 @@ export class Orchestrator {
       const onTask = store.agent(agent.id)?.taskId;
       if (onTask) this.turnTask.set(agent.id, onTask);
       else this.turnTask.delete(agent.id);
+      const again = await this.regrounding(agent.id);
       return await this.consume(agent, this.runtime.runTurn({
         agent: { ...agent },
-        prompt: turnPrompt(agent, inbox, board),
+        prompt: turnPrompt(agent, [...board, ...again, ...inbox]),
         brief,
         cwd,
         mcpUrl: this.options.mcpUrl(agent.id),
@@ -462,6 +509,37 @@ export class Orchestrator {
       store.log(agent.id, "error", (error as Error).message);
     }
     this.finishTurn(agent, failed, controller);
+  }
+
+  /**
+   * After a compaction: the agent's task again, once, ahead of this turn's mail.
+   * Nothing if it has since been freed or moved to another task. A failure is
+   * logged and tried again next turn, without losing this turn's mail.
+   */
+  private async regrounding(agentId: string): Promise<InboxItem[]> {
+    const taskId = this.compacted.get(agentId);
+    if (!taskId || !this.options.reground) return [];
+    if (this.store.agent(agentId)?.taskId !== taskId) {
+      this.compacted.delete(agentId);
+      return [];
+    }
+    try {
+      const text = await this.options.reground(agentId);
+      this.compacted.delete(agentId);
+      this.regrounded.set(agentId, taskId);
+      this.regroundFailures.delete(agentId);
+      return [{ from: "Cubicle", text }];
+    } catch (error) {
+      // One more try on the next turn, then give up: a failure that keeps happening (a branch
+      // gone, say) shouldn't log on every turn the agent takes.
+      const tries = (this.regroundFailures.get(agentId) ?? 0) + 1;
+      if (tries >= 2) {
+        this.compacted.delete(agentId);
+        this.regroundFailures.delete(agentId);
+      } else this.regroundFailures.set(agentId, tries);
+      this.store.log(agentId, "error", `Couldn't re-send the task: ${(error as Error).message}`);
+      return [];
+    }
   }
 
   /** Applies a turn's events until it ends, then settles the agent's status. */
@@ -488,6 +566,10 @@ export class Orchestrator {
     this.capped.delete(agent.id);
     this.turnInbox.delete(agent.id);
     this.freshTurn.delete(agent.id);
+    const limit = this.limits.get(agent.id);
+    this.limits.delete(agent.id);
+    const regrounded = this.regrounded.get(agent.id);
+    this.regrounded.delete(agent.id);
 
     if (!store.running) return; // stop() already reset the desk
     const current = store.agent(agent.id);
@@ -497,6 +579,10 @@ export class Orchestrator {
       return;
     }
     if (controller.signal.aborted) failed = false; // restarted: not a failure
+    // A limited turn may never have reached the model: the task goes again with the next one.
+    if (limit && failed && regrounded && !this.compacted.has(agent.id)) this.compacted.set(agent.id, regrounded);
+    if (limit && failed && this.handleRateLimit(agent.id, limit, current.turns + 1)) return;
+    if (!failed) this.limitHits.delete(agent.id);
     store.updateAgent(agent.id, {
       status: this.hasOpenQuestion(agent.id) ? "waiting" : failed ? "error" : "idle",
       activity: failed ? "Something went wrong (see log)" : null,
@@ -518,6 +604,65 @@ export class Orchestrator {
     this.freshLeadSession(agentId, `Fresh session: last turn cost $${turn.toFixed(2)} of the $${cap.toFixed(2)} turn cap`);
   }
 
+  /** True while an agent waits for a rate limit to reset. Don't nudge it. */
+  isRateLimited(agentId: string): boolean {
+    const agent = this.store.agent(agentId);
+    return !!agent && waitingOnRateLimit(agent);
+  }
+
+  /** Starts waiting and returns true, or raises an action item and returns false. */
+  private handleRateLimit(agentId: string, limit: RateLimit, turns: number): boolean {
+    const { store } = this;
+    const hits = (this.limitHits.get(agentId) ?? 0) + 1;
+    this.limitHits.set(agentId, hits);
+    const capHours = this.options.rateLimitMaxWaitHours ?? 6;
+    const plan = planRateLimit(limit, this.clock.now(), capHours * 3_600_000, hits);
+    if (plan.kind === "ask") {
+      const open = this.limitAsks.get(agentId);
+      const asked = open !== undefined && store.snapshot().actionItems.some((i) => i.id === open && i.answer === null);
+      if (!asked) this.limitAsks.set(agentId, store.addActionItem(agentId, rateLimitQuestion(store.agent(agentId)!.name, plan, capHours)).id);
+      return false;
+    }
+    store.updateAgent(agentId, { status: this.hasOpenQuestion(agentId) ? "waiting" : "idle", rateLimitedUntil: plan.until, turns });
+    store.log(agentId, "system", restingActivity({ rateLimitedUntil: plan.until })!);
+    this.waitUntil(agentId, plan.until);
+    return true;
+  }
+
+  private get clock(): Clock {
+    return this.options.clock ?? REAL_CLOCK;
+  }
+
+  private waitUntil(agentId: string, until: number) {
+    this.limitTimers.get(agentId)?.();
+    if (!this.store.agent(agentId)?.paused) this.store.updateAgent(agentId, { activity: restingActivity({ rateLimitedUntil: until }) });
+    this.limitTimers.set(agentId, this.clock.setTimer(() => this.rateLimitOver(agentId), Math.max(0, until - this.clock.now())));
+  }
+
+  private rateLimitOver(agentId: string) {
+    this.clearRateLimit(agentId);
+    const agent = this.store.agent(agentId);
+    if (!agent) return;
+    if (!agent.paused) this.store.updateAgent(agentId, { activity: null });
+    const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
+    const carryOn =
+      task && (task.status === "assigned" || task.status === "in_progress")
+        ? `Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first.`
+        : "Carry on with what you were doing when it stopped you.";
+    this.notify(agentId, "Cubicle", `The rate limit has reset. ${carryOn}`);
+  }
+
+  private clearRateLimit(agentId: string) {
+    this.limitTimers.get(agentId)?.();
+    this.limitTimers.delete(agentId);
+    if (this.isRateLimited(agentId)) this.store.updateAgent(agentId, { rateLimitedUntil: null });
+  }
+
+  private cancelTimers() {
+    for (const cancel of this.limitTimers.values()) cancel();
+    this.limitTimers.clear();
+  }
+
   /** Applies one runtime event. Returns true if it was an error. */
   private apply(agentId: string, event: AgentEvent): boolean {
     const { store } = this;
@@ -526,7 +671,26 @@ export class Orchestrator {
         // The task this session works on: a builder's or checker's next task starts a new one.
         const agent = store.agent(agentId);
         const sessionTaskId = agent && agent.role !== "lead" ? (this.turnTask.get(agentId) ?? agent.taskId) : null;
-        store.updateAgent(agentId, { sessionId: event.sessionId, sessionTaskId });
+        const stale = agent?.sessionId !== event.sessionId ? { context: undefined } : {};
+        store.updateAgent(agentId, { sessionId: event.sessionId, sessionTaskId, ...stale });
+        return false;
+      }
+      case "context": {
+        const last = store.agent(agentId)?.context;
+        // The window size arrives when a turn ends: keep it while the model is the same.
+        const window = last && last.model === event.model ? last.window : null;
+        store.updateAgent(agentId, { context: { used: event.used, model: event.model, window } });
+        return false;
+      }
+      case "context_window": {
+        const last = store.agent(agentId)?.context;
+        if (last?.model === event.model) store.updateAgent(agentId, { context: { ...last, window: event.window } });
+        return false;
+      }
+      case "compaction": {
+        const taskId = store.agent(agentId)?.taskId;
+        if (taskId) this.compacted.set(agentId, taskId);
+        store.log(agentId, "system", "Context compacted");
         return false;
       }
       case "thinking":
@@ -584,9 +748,20 @@ export class Orchestrator {
           this.capped.add(agentId);
           return false;
         }
+        if (event.rateLimit) this.limits.set(agentId, event.rateLimit);
         return true;
     }
   }
+}
+
+function rateLimitQuestion(name: string, plan: Extract<RateLimitPlan, { kind: "ask" }>, capHours: number): string {
+  const why =
+    plan.reason === "too_far"
+      ? `it doesn't reset until ${resumesAt(plan.resetsAt)}, more than the ${capHours} hours Cubicle waits (rateLimitMaxWaitHours in .cubicle/config.json)`
+      : plan.reason === "unknown"
+        ? "Cubicle can't tell when it resets"
+        : "it keeps being limited after the reported reset time";
+  return `${name} hit a rate limit and stopped: ${why}. Reply here when they should try again.`;
 }
 
 /** How many times a task has come back to its builder: each request for changes, and QA's failure while it stands. */

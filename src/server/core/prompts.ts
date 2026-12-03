@@ -349,14 +349,13 @@ export function qaFailureNotice(task: Task, qaName: string): string {
 }
 
 /** This turn's prompt: everything that arrived since the last turn. */
-export function turnPrompt(agent: Agent, inbox: InboxItem[], board?: string): string {
+export function turnPrompt(agent: Agent, inbox: InboxItem[]): string {
   const lines = inbox.map((item) => `From ${item.from}:\n${item.text.trim()}`);
   const footer =
     agent.role === "lead"
       ? "Act on this with your tools. When you're done, end your turn with a one-line summary."
       : "Act on this with your tools. When you've opened the pull request (or asked for help), end your turn with a one-line summary.";
-  const start = board ? `${board}\n\n` : "";
-  return `${start}New in your inbox:\n\n${lines.join("\n\n---\n\n")}\n\n${footer}`;
+  return `New in your inbox:\n\n${lines.join("\n\n---\n\n")}\n\n${footer}`;
 }
 
 /** The notice a worker gets when a task is assigned. `ticketBranch` is set for a part of a ticket. */
