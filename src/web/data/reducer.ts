@@ -47,6 +47,11 @@ export function totalCost(state: TeamState): number {
   return state.agents.reduce((sum, a) => sum + a.costUsd, 0);
 }
 
+/** Is part of the team's spend unknown? (Codex agents report tokens, not dollars.) */
+export function costUnknown(state: TeamState): boolean {
+  return state.agents.some((a) => a.costUnknown === true);
+}
+
 /** Pull requests with nothing blocking them: approved (or no review needed), green, no conflicts. */
 export function readyToMerge(state: TeamState) {
   return state.tasks.filter((t) => t.status === "review" && t.pr?.ready);

@@ -5,6 +5,7 @@
 //
 // It calls the same ToolHost as real agents (via MCP), so the demo exercises
 // the real checks: the state machine, branch rules, trailer checks and all.
+import { type AgentSkill, packSkillId, skillsFor } from "../../shared/agent-skills.js";
 import { pickTaskFor } from "../../shared/skills.js";
 import type { Agent, Task } from "../../shared/types.js";
 import type { Store } from "../core/store.js";
@@ -12,7 +13,7 @@ import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
 import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor } from "./demo-planner.js";
-import { summarizeTool } from "./stream-parser.js";
+import { summarizeTool } from "./tool-summary.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
 export type { DemoTask } from "./demo-planner.js";
@@ -132,6 +133,12 @@ export class ScriptedRuntime implements AgentRuntime {
     }
   }
 
+  /** Loads a skill the way a real agent does before it starts: the agent's first, unless a more fitting one is named. */
+  private async *useSkill(signal: AbortSignal, agent: Pick<Agent, "role" | "skill">, skill?: AgentSkill): AsyncGenerator<AgentEvent> {
+    const name = skill ?? skillsFor(agent)[0];
+    if (name) yield* this.call(signal, "Skill", { skill: packSkillId(name) });
+  }
+
   private async *say(signal: AbortSignal, text: string): AsyncGenerator<AgentEvent> {
     yield { type: "text", text };
     await this.pause(signal);
@@ -170,10 +177,13 @@ export class ScriptedRuntime implements AgentRuntime {
       }
 
       yield* this.say(signal, "Mwahaha… let me inspect the lair. I mean, the repo.");
+      yield* this.useSkill(signal, agent, "planning-and-task-breakdown");
       yield* this.call(signal, "Glob", { pattern: "src/**/*" });
       for (const file of plan.reads) yield* this.call(signal, "Read", { file_path: file });
       yield* this.say(signal, `Excellent. ${plan.intro}`);
 
+      const ticket = tools.openTicket();
+      const shape = ticket ? `parts, built at the same time and shipped as one PR on ${ticket.branch}` : "tasks, one PR each";
       for (const task of fresh) {
         this.scripts.set(task.title, task);
         yield* this.call(signal, "mcp__cubicle__create_task", { title: task.title }, () =>
@@ -185,7 +195,7 @@ export class ScriptedRuntime implements AgentRuntime {
         yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
           tools.sendMessage(agent.id, {
             to: "human",
-            text: `Plan: ${fresh.length} tasks, one PR each, for ${plan.topic}. It's in Needs you: click Start and I'll hand them out.`,
+            text: `Plan: ${fresh.length} ${shape}, for ${plan.topic}. It's in Needs you: click Start and I'll hand them out.`,
           }),
         );
         yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}; waiting for the go-ahead.` };
@@ -197,7 +207,7 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `Plan: ${fresh.length} tasks, one PR each, for ${plan.topic}. ${who}${backlog ? ` ${backlog} more ${backlog === 1 ? "waits" : "wait"} in the backlog for whoever frees up first.` : ""}`,
+          text: `Plan: ${fresh.length} ${shape}, for ${plan.topic}. ${who}${backlog ? ` ${backlog} more ${backlog === 1 ? "waits" : "wait"} in the backlog for whoever frees up first.` : ""}`,
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}.` };
@@ -337,6 +347,7 @@ export class ScriptedRuntime implements AgentRuntime {
     if (task.status === "assigned") {
       yield* this.say(signal, STARTERS[(agent.turns + task.title.length) % STARTERS.length]!);
       yield* this.call(signal, "mcp__cubicle__get_my_task", {}, () => tools.getMyTask(agent.id));
+      yield* this.useSkill(signal, agent);
       yield* this.call(signal, "mcp__cubicle__update_task", {}, () =>
         tools.updateTask(agent.id, { status: "in_progress", note: "Reading the code" }),
       );
@@ -446,6 +457,7 @@ export class ScriptedRuntime implements AgentRuntime {
     const builderTest = script.files.at(-1) ?? "src/app.test.ts";
     const qaTest = builderTest.replace(/(\.test|\.spec)?(\.[jt]sx?)$/, ".edge.test$2");
     yield* this.call(signal, "mcp__cubicle__get_my_task", {});
+    yield* this.useSkill(signal, agent, "test-engineering");
     yield* this.say(signal, "Testing it against the spec, edge cases first. Not the happy path.");
     for (const file of script.files.slice(0, -1)) yield* this.call(signal, "Read", { file_path: file });
     yield* this.call(signal, "Write", { file_path: qaTest });
@@ -500,6 +512,7 @@ export class ScriptedRuntime implements AgentRuntime {
     const script = this.scriptFor(task);
     const lines = ScriptedRuntime.AUDIT_LINES[gate];
     yield* this.call(signal, "mcp__cubicle__get_my_task", {}, () => tools.getMyTask(agent.id));
+    yield* this.useSkill(signal, agent);
     yield* this.say(signal, lines.start);
     for (const file of [...script.files].reverse()) yield* this.call(signal, "Read", { file_path: file });
     await this.pause(signal);

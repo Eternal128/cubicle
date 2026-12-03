@@ -58,6 +58,16 @@ test("the hosted demo plans what you actually ask for, with a caption of who is 
   await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
 });
 
+test("Keep planning on the plan card sends the change you typed", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+  await needsYou.getByLabel(/Your answer to/).fill("Do the cart tests first");
+  await needsYou.getByRole("button", { name: /^Keep planning/ }).click();
+  await expect(page.locator(".msg").filter({ hasText: 'Noted: "Do the cart tests first"' })).toBeVisible({ timeout: 30_000 });
+});
+
 test("the team can be changed in Settings, and the office follows", async ({ page }) => {
   await page.goto("/?speed=fast");
   await expect(page.locator(".pixel-person")).toHaveCount(8); // the lead, Ada, Linus, and five checkers in their rooms
@@ -180,6 +190,8 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
 });
 
 test("people on the sofa share one row of names, and no two name tags overlap", async ({ page }) => {
+  // It waits for the whole demo to finish, so it needs more than the usual 60 seconds.
+  test.setTimeout(150_000);
   await page.goto("/?speed=fast");
   await page.getByRole("button", { name: "Settings (,)" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
@@ -194,7 +206,7 @@ test("people on the sofa share one row of names, and no two name tags overlap", 
   await needsYou.getByRole("list", { name: /business days/ }).getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
   // Everyone done: the three workers end up on the sofa.
   const lounge = page.locator(".tag-lounge");
-  await expect(lounge).toContainText(/Ada.*Grace.*Linus|Ada.*Linus.*Grace|Grace.*Ada.*Linus|Grace.*Linus.*Ada|Linus.*Ada.*Grace|Linus.*Grace.*Ada/, { timeout: 45_000 });
+  await expect(lounge).toContainText(/Ada.*Grace.*Linus|Ada.*Linus.*Grace|Grace.*Ada.*Linus|Grace.*Linus.*Ada|Linus.*Ada.*Grace|Linus.*Grace.*Ada/, { timeout: 90_000 });
 
   const tags = await page.locator("svg.office .tag").evaluateAll((els) =>
     els.map((el) => {
@@ -257,3 +269,34 @@ for (const [width, height] of [
     expect(overlaps).toEqual([]);
   });
 }
+
+test("the hosted demo keeps a link to the repo, and has the engineering blog", async ({ page }) => {
+  await page.goto("/");
+
+  // The demo note links to the repo, but it can be closed. The top bar's GitHub button stays.
+  await page.getByRole("button", { name: "Hide this note" }).click();
+  await expect(page.getByRole("link", { name: /^GitHub/ })).toHaveAttribute("href", "https://github.com/Eternal128/cubicle");
+
+  // The Blog tab lists the posts, newest first.
+  const site = page.getByRole("navigation", { name: "Site" });
+  await site.getByRole("link", { name: "Blog" }).click();
+  await expect(page).toHaveURL(/#\/blog$/);
+  await expect(page.getByRole("heading", { level: 1, name: "How Cubicle is built" })).toBeVisible();
+  await expect(site.getByRole("link", { name: "Blog" })).toHaveAttribute("aria-current", "page");
+  const posts = page.getByRole("list", { name: "Posts, newest first" }).getByRole("listitem");
+  await expect(posts.first()).toBeVisible();
+
+  // A post opens in the page, with its contents and links to the decisions on GitHub.
+  const title = (await posts.first().locator(".post-title").textContent()) ?? "";
+  await posts.first().getByRole("link").click();
+  await expect(page).toHaveURL(/#\/blog\/\d{4}-\d{2}-\d{2}-/);
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "On this page" })).toBeVisible();
+  await expect(page.locator(".prose a[href^='https://github.com/Eternal128/cubicle/']").first()).toBeAttached();
+
+  // Back goes back, and the office is still there with its team.
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "How Cubicle is built" })).toBeVisible();
+  await site.getByRole("link", { name: "Office" }).click();
+  await expect(page.locator(".pixel-person")).toHaveCount(8);
+});
