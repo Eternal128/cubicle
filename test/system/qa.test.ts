@@ -52,8 +52,10 @@ describe("QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.commit(task.branch!, "Add edge-case tests", ["src/theme.edge.test.ts"]);
     const reply = await app.tools.reportTests("margaret", { result: "pass", testsAdded: ["src/theme.edge.test.ts"], notes: "Edge cases." });
-    expect(reply).toMatch(/`npm test` passed, 1 test file added/);
+    expect(reply).toBe("Cubicle is running `npm test` now. You'll hear the result when it ends.");
+    await app.tools.whenTestsDone();
     const after = app.store.task(task.id)!;
+    expect(after.note).toMatch(/`npm test` passed, 1 test file added/);
     expect(after).toMatchObject({ status: "review", qa: { passed: true, verified: true, command: "npm test", exitCode: 0 } });
     expect(after.checks!.find((c) => c.gate === "qa")!.status).toBe("passed");
     expect(Object.keys(after.qaOwned!)).toEqual(["src/theme.edge.test.ts"]);
@@ -65,6 +67,7 @@ describe("QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.nextRuns.set("Margaret", { exitCode: 1, output: "✗ theme › remembers after reload" });
     await app.tools.reportTests("margaret", { result: "pass", notes: "Looks fine." });
+    await app.tools.whenTestsDone();
     const after = app.store.task(task.id)!;
     expect(after.qa).toMatchObject({ passed: false, exitCode: 1 });
     expect(after.status).toBe("in_progress"); // back to Ada
@@ -81,6 +84,7 @@ describe("QA", () => {
       notes: "One edge case fails.",
       failures: [{ test: "theme.edge.test.ts › an empty preference", reason: "Throws instead of following the system setting." }],
     });
+    await app.tools.whenTestsDone();
     expect(app.store.task(task.id)).toMatchObject({ status: "in_progress", note: "Fixing what Margaret found" });
     expect(app.store.snapshot().messages.filter((m) => m.from === "ada").map((m) => m.text)).toEqual(['Opened PR #1 for "Add theme switch".']);
 
@@ -95,6 +99,7 @@ describe("QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.nextRuns.set("Margaret", { exitCode: 1, output: "✗" });
     await app.tools.reportTests("margaret", { result: "fail", notes: "x", failures: [{ test: "t", reason: "r" }] });
+    await app.tools.whenTestsDone();
     ws.commit(task.branch!, "Fix it", ["src/theme.ts"]);
     expect(await app.tools.openPullRequest("ada", handoff)).toMatch(/^Updated PR #1: .*going through its checks/);
     expect(app.store.snapshot().messages.at(-1)!.text).toBe('Updated PR #1 for "Add theme switch".');
@@ -146,6 +151,7 @@ describe("QA", () => {
     const second = await builtBy("Linus", "Add a footer");
     expect(app.store.task(second.id)).toMatchObject({ status: "checks", note: "Waiting for Margaret (QA)" });
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     expect(app.store.task(first.id)!.status).toBe("review");
     expect(app.store.agent("margaret")!.taskId).toBe(second.id);
   });
@@ -210,11 +216,13 @@ describe("the demo team with QA", () => {
       await app.tools.syncPullRequests();
       return { exitCode: 0, output: "ok" };
     };
-    const reply = await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
-    expect(reply).toMatch(/moved on while the tests ran/);
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     expect(app.store.task(task.id)).toMatchObject({ status: "done" });
     expect(app.store.task(task.id)!.qa).toBeUndefined();
     expect(ws.pullRequests.size).toBe(prs);
+    expect(app.store.agent("margaret")!.taskId).toBeNull(); // QA is freed once the run ends
+    expect(ws.desks.has("Margaret")).toBe(false);
   });
 
   it("skips a waiting QA check once nobody is hired for QA", async () => {
@@ -231,6 +239,7 @@ describe("the demo team with QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.commit(task.branch!, "QA: edge cases", ["src/theme.edge.test.ts"]);
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine.", testsAdded: ["src/theme.edge.test.ts"] });
+    await app.tools.whenTestsDone();
     expect(app.store.task(task.id)).toMatchObject({ status: "review" });
     // main changed QA's file too; Cubicle merges main in cleanly when GitHub reports a conflict.
     ws.setHealth(task.prUrl!, { conflicts: true });

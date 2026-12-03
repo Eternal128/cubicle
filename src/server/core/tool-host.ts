@@ -8,7 +8,7 @@ import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGat
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
 import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
 import type { SandboxSettings } from "../../shared/schemas.js";
-import type { Workspace } from "../workspace/types.js";
+import type { FileChange, Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
@@ -92,7 +92,31 @@ export interface ToolHostOptions {
   allowWebsite?: (domain: string) => void;
   /** The lead is mid-turn: it may still be planning a ticket's parts. */
   leadBusy?: () => boolean;
+  /** The time, in ms. Injected so tests control it. */
+  now?: () => number;
+  /**
+   * Starts a countdown and returns how to cancel it: the limit on a test run.
+   * Injected so a test can pass the limit without waiting for it.
+   */
+  startTimer?: (ms: number, fn: () => void) => () => void;
 }
+
+/** How long Cubicle lets QA's test run go on. */
+const TEST_LIMIT_MS = 10 * 60_000;
+
+/** What a background test run needs to finish the report once the tests end. */
+interface QaReport {
+  taskId: string;
+  agentId: string;
+  agentName: string;
+  branch: string;
+  head: string;
+  qaChanges: FileChange[];
+  input: { result: "pass" | "fail"; testsAdded?: string[]; notes: string; failures?: { test: string; reason: string }[] };
+  command: string | null;
+}
+
+const alreadyRunning = (taskId: string) => new ToolError(`Cubicle is already running the tests for ${taskId}. You'll be told when they finish.`);
 
 export { PLAN_KEEP, PLAN_START };
 const planOptions = (lead: string): Choice[] => [
@@ -150,6 +174,10 @@ export class ToolHost {
   private evidencePosted = new Map<string, string>();
   /** Evidence posts in flight, one at a time per task, so two can't both add a comment. */
   private evidencePosting = new Map<string, Promise<void>>();
+  /** Tasks whose tests Cubicle is running now. QA's desk stays until the run ends. */
+  private testRuns = new Set<string>();
+  /** The background runs, from start to recorded, so tests can wait for them. */
+  private pending = new Set<Promise<void>>();
 
   constructor(
     private readonly store: Store,
@@ -157,6 +185,17 @@ export class ToolHost {
     private readonly notify: Notify,
     private readonly options: ToolHostOptions = {},
   ) {}
+
+  private clock(): number {
+    return this.options.now ? this.options.now() : Date.now();
+  }
+
+  private startTimer(ms: number, fn: () => void): () => void {
+    if (this.options.startTimer) return this.options.startTimer(ms, fn);
+    const timer = setTimeout(fn, ms);
+    (timer as { unref?: () => void }).unref?.(); // the limit alone shouldn't keep a closing process alive
+    return () => clearTimeout(timer);
+  }
 
   /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
   private testCommand(): string | null {
@@ -671,6 +710,7 @@ export class ToolHost {
     this.requireRole(agent, "qa");
     const task = this.currentTask(agent);
     if (task.status !== "checks" || !task.branch) throw new ToolError(`${task.id} isn't waiting for QA (it's ${label(task.status)}).`);
+    if (this.testRuns.has(task.id)) throw alreadyRunning(task.id);
     if (input.result === "fail" && (input.failures ?? []).length === 0) {
       throw new ToolError("A failing result needs failures: which test, and what's wrong, so the builder can fix it.");
     }
@@ -697,15 +737,75 @@ export class ToolHost {
     if (removed.length > 0) throw new ToolError(`This branch removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}. Put them back.`);
     if (qaChanges.length > 0) await this.refuseSecrets(branch);
 
-    // Cubicle's own check: it runs the tests in QA's copy of the branch.
     const command = this.testCommand();
-    const run = command ? await this.workspace.runInDesk(agent.name, command, 10 * 60_000) : null;
-    const passed = input.result === "pass" && (run ? run.exitCode === 0 : true);
-    // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
-    const still = this.store.task(task.id);
-    if (!still || still.status !== "checks" || this.store.agent(agent.id)?.taskId !== task.id) {
-      return `${task.id} moved on while the tests ran (it's ${label(still?.status ?? "done")}), so there's nothing to record. You're free.`;
+    const report: QaReport = { taskId: task.id, agentId: agent.id, agentName: agent.name, branch, head, qaChanges, input, command };
+    // No test command known: QA's word is all there is, so there's nothing to run.
+    if (!command) return this.finishReport(report, null);
+
+    // Cubicle's own check runs in the background: the tests can take longer than the agent's tool call may wait.
+    if (this.testRuns.has(task.id)) throw alreadyRunning(task.id); // a second report could arrive while the checks above awaited
+    this.store.updateTask(task.id, {
+      qaRun: { command, startedAt: this.clock() },
+      checks: (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, note: `Cubicle is running \`${command}\`` } : c)),
+      note: `Cubicle is running \`${command}\` for QA`,
+    });
+    this.testRuns.add(task.id);
+    const done = this.runTests(report, command).finally(() => this.pending.delete(done));
+    this.pending.add(done);
+    return `Cubicle is running \`${command}\` now. You'll hear the result when it ends.`;
+  }
+
+  /** Resolves when every background test run has been recorded (tests, demo). */
+  async whenTestsDone(): Promise<void> {
+    while (this.pending.size > 0) await Promise.all([...this.pending]);
+  }
+
+  /**
+   * Runs the tests in QA's desk, then records the result. QA's desk stays
+   * until this ends (releaseChecker waits on `testRuns`). Never throws: a
+   * failure is recorded or told to QA, as there's no tool call left to carry it.
+   */
+  private async runTests(report: QaReport, command: string): Promise<void> {
+    let stop = () => {};
+    const limit = new Promise<"timeout">((resolve) => {
+      stop = this.startTimer(TEST_LIMIT_MS, () => resolve("timeout"));
+    });
+    const started = this.workspace
+      .runInDesk(report.agentName, command, TEST_LIMIT_MS)
+      .catch((error: unknown) => ({ exitCode: null, output: `Couldn't run the tests: ${(error as Error).message}` }));
+    const outcome = await Promise.race([started, limit]);
+    stop();
+    this.testRuns.delete(report.taskId); // the desk can go from here
+    const run = outcome === "timeout" ? { exitCode: null, output: "", timedOut: true } : outcome;
+    try {
+      await this.finishReport(report, run);
+    } catch (error) {
+      // Pushing QA's tests failed: nothing is recorded, and QA fixes it and reports again, as when it failed in the call itself.
+      const task = this.store.task(report.taskId);
+      if (task?.qaRun) this.store.updateTask(task.id, { qaRun: undefined, checks: (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, note: "QA's tests couldn't be pushed" } : c)) });
+      this.notify(report.agentId, "Cubicle", `The tests finished, but nothing was recorded. ${(error as Error).message}\nFix that, then report_tests again.`);
     }
+  }
+
+  /**
+   * Records what the test run showed (or QA's word alone, with no run): the
+   * moved-on check, pushing QA's tests, the verdict, and the next step for
+   * the task. Returns what QA is told.
+   */
+  private async finishReport(report: QaReport, run: { exitCode: number | null; output: string; timedOut?: boolean } | null): Promise<string> {
+    const { taskId, agentId, branch, head, qaChanges, input, command } = report;
+    // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
+    const still = this.store.task(taskId);
+    const qaCheck = still?.checks?.find((c) => c.gate === "qa");
+    if (!still || still.status !== "checks" || qaCheck?.status !== "running" || this.store.agent(agentId)?.taskId !== taskId) {
+      if (still?.qaRun) this.store.updateTask(taskId, { qaRun: undefined });
+      if (still && this.store.agent(agentId)?.taskId === taskId) {
+        await this.releaseChecker(still); // its desk was kept for the run
+        await this.dispatchWaitingChecks();
+      }
+      return `${taskId} moved on while the tests ran (it's ${label(still?.status ?? "done")}), so there's nothing to record. You're free.`;
+    }
+    const task = still;
 
     if (qaChanges.length > 0) {
       try {
@@ -714,33 +814,58 @@ export class ToolHost {
         throw new ToolError(`Couldn't push your tests: ${(error as Error).message}`);
       }
     }
+    const passed = input.result === "pass" && (run ? run.exitCode === 0 : true);
     const written = qaChanges.filter((c) => !c.status.startsWith("D")).map((c) => c.path);
     const ids = await this.workspace.fileIds(head, written);
     const owned = ownedAfter(task.qaOwned, qaChanges, ids); // deleted or renamed-away tests aren't QA's any more
+    const timedOut = run?.timedOut === true;
+    const ran = run && !timedOut ? run : null;
     const result: QaResult = {
       passed,
       command,
       exitCode: run?.exitCode ?? null,
       output: run?.output ?? "",
-      verified: run !== null,
+      verified: ran !== null,
       testsAdded: written,
       notes: input.notes,
-      failures: input.failures ?? (run && run.exitCode !== 0 ? [{ test: command!, reason: `exited with ${run.exitCode}` }] : []),
+      failures: timedOut
+        ? [{ test: command!, reason: "didn't finish in 10 minutes, so Cubicle stopped it" }, ...(input.failures ?? [])]
+        : (input.failures ?? (run && run.exitCode !== 0 ? [{ test: command!, reason: `exited with ${run.exitCode}` }] : [])),
       at: Date.now(),
     };
     const summary = passed
       ? `${run ? `\`${command}\` passed` : "Passed (no test command to verify with)"}${written.length > 0 ? `, ${written.length} test file${written.length === 1 ? "" : "s"} added` : ""}`
-      : `Failed: ${result.failures.map((f) => f.test).join(", ") || `\`${command}\` exited with ${run?.exitCode}`}`;
+      : timedOut
+        ? `Failed: \`${command}\` didn't finish in 10 minutes`
+        : `Failed: ${result.failures.map((f) => f.test).join(", ") || `\`${command}\` exited with ${run?.exitCode}`}`;
     const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: passed ? ("passed" as const) : ("failed" as const), note: summary } : c));
-    this.store.updateTask(task.id, { qa: result, qaOwned: owned, qaHead: head, checks, note: `QA: ${summary}` });
+    this.store.updateTask(task.id, { qa: result, qaOwned: owned, qaHead: head, qaRun: undefined, checks, note: `QA: ${summary}` });
     await this.releaseChecker(task);
 
     if (passed) await this.advanceChecks(task.id);
     else await this.returnToBuilder(this.store.task(task.id)!);
     await this.dispatchWaitingChecks();
-    return passed
+    const reply = passed
       ? `Recorded. ${summary}. The task moves on.`
       : `Recorded. ${summary}. It goes back to the builder; your tests are kept and they can't change them.`;
+    if (run) this.notify(agentId, "Cubicle", `${reply} You're free.`, undefined, { wake: false }); // QA's call returned before the run ended, so the verdict comes here
+    return reply;
+  }
+
+  /**
+   * On start: Cubicle's test run for QA's report is gone (it ran inside the
+   * old process), so the check goes back to QA to report again.
+   */
+  resumeTestRuns(): void {
+    for (const task of this.store.tasks()) {
+      if (!task.qaRun || this.testRuns.has(task.id)) continue;
+      const holder = this.store.checkers().find((c) => c.role === "qa" && c.taskId === task.id);
+      const live = task.status === "checks" && task.checks?.find((c) => c.gate === "qa")?.status === "running" && holder;
+      const checks = live ? (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, note: `Cubicle restarted during the test run: ${holder.name} reports again` } : c)) : task.checks;
+      this.store.updateTask(task.id, { qaRun: undefined, ...(checks ? { checks } : {}), ...(live ? { note: `Cubicle restarted during the test run: ${holder.name} reports again` } : {}) });
+      if (live) this.notify(holder.id, "Cubicle", `Cubicle was restarted while it ran the tests for ${task.id}, so that run was lost and nothing was recorded. Report your result again with report_tests.`);
+      else if (holder) void this.releaseChecker(task); // the task moved on during the run: QA is free
+    }
   }
 
   /** QA found problems: the task goes back to its builder, with what failed. */
@@ -773,6 +898,7 @@ export class ToolHost {
 
   /** Frees whoever is checking a task (their desk goes; the branch stays). */
   private async releaseChecker(task: Task): Promise<void> {
+    if (this.testRuns.has(task.id)) return; // Cubicle is running tests in QA's desk: it's freed when the run ends
     for (const checker of this.store.checkers()) {
       if (!checker || checker.taskId !== task.id) continue;
       this.store.updateAgent(checker.id, { taskId: null, branch: null });

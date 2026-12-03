@@ -29,6 +29,8 @@ export interface OrchestratorOptions {
    * for). Its mail was only in memory, so a restart would lose it.
    */
   resumePlan?: () => void;
+  /** On start: a test run Cubicle was making for QA when it closed is lost, so QA is asked to report again. */
+  resumeTestRuns?: () => void;
   /**
    * The cost profile and the team's model, read at the start of each turn
    * (Settings can change them). Left out: every agent on its own or the
@@ -121,6 +123,7 @@ export class Orchestrator {
       );
     }
     const lead = this.store.lead();
+    this.options.resumeTestRuns?.();
     if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0) this.options.resumePlan?.();
     const backlog = this.store.assignable().length;
     const free = this.store.workers().filter((w) => !w.taskId).length;

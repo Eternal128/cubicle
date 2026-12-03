@@ -30,6 +30,7 @@ async function built(title: string, worker: "Ada" | "Linus" = "Ada", acceptance 
   ws.branchChanges.set(branch, (files.length > 0 ? files : ["src/app.ts"]).map((path) => ({ status: "M", path })));
   await app.tools.openPullRequest(worker.toLowerCase(), handoff(title));
   await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+  await app.tools.whenTestsDone();
   return app.store.task(task.id)!;
 }
 
@@ -62,6 +63,7 @@ describe("the auditors", () => {
     ws.commit(task.branch!, "Name the switch", ["src/app.ts"]);
     await app.tools.openPullRequest("ada", handoff("Add a dark mode toggle"));
     await app.tools.reportTests("margaret", { result: "pass", notes: "Still fine." });
+    await app.tools.whenTestsDone();
     expect(await app.tools.getMyTask("vint")).toMatch(/You asked for these changes last time[\s\S]*The switch has no name/);
     await submit("vint", approve);
     expect(app.store.task(task.id)!.reviews?.accessibility).toMatchObject({ approved: true, changesAsked: 1 });

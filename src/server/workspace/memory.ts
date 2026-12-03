@@ -132,7 +132,8 @@ export class MemoryWorkspace implements Workspace {
   /** The files each pretend commit touched, per branch (in order, like commits). */
   readonly commitFiles = new Map<string, string[][]>();
   /** Test and demo helper: the next run in a desk exits with this code and output. */
-  readonly nextRuns = new Map<string, { exitCode: number; output: string }>();
+  /** A promise holds the run open until the test resolves it, so a run can take time. */
+  readonly nextRuns = new Map<string, { exitCode: number; output: string } | Promise<{ exitCode: number; output: string }>>();
   /** Test helper: files left uncommitted in a worker's desk. */
   readonly dirty = new Map<string, string[]>();
 
