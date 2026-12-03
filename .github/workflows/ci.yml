@@ -43,9 +43,19 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # Fails if the office UI grows past its budget; the sizes go in the job summary.
+      - run: npm run check:bundle
       - run: npm run build:demo
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      # Screenshots of each state, theme and width, the accessibility scan and the
+      # rendering probe (test/e2e/ui-report.spec.ts), for reviewers to open.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-report
+          path: test-results/ui-report/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

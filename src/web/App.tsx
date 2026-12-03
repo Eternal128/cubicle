@@ -5,12 +5,21 @@ import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions, readyToMerge } from "./data/reducer.js";
 import { useTeam } from "./data/useTeam.js";
 import { BlogSkeleton } from "./blog/BlogSkeleton.js";
-import { TaskBoard } from "./board/TaskBoard.js";
 import { Office } from "./office/Office.js";
 import { ActionItems } from "./panels/ActionItems.js";
-import { ActivityFeed } from "./panels/ActivityFeed.js";
-import { DebugPanel, ShortcutHelp } from "./panels/Extras.js";
-import { SettingsModal, Welcome } from "./panels/SettingsModal.js";
+import {
+  ActivityFeed,
+  AgentDrawer,
+  DebugPanel,
+  DrawerSkeleton,
+  ModalSkeleton,
+  PanelSkeleton,
+  preloadPanels,
+  SettingsModal,
+  ShortcutHelp,
+  TaskBoard,
+  Welcome,
+} from "./panels/lazy.js";
 
 const WELCOME_KEY = "cubicle:welcomed";
 const welcomed = () => {
@@ -20,7 +29,6 @@ const welcomed = () => {
     return true;
   }
 };
-import { AgentDrawer } from "./panels/AgentDrawer.js";
 import { ChatPanel } from "./panels/ChatPanel.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
 import { useTheme } from "./ui/theme.js";
@@ -65,6 +73,11 @@ export function App() {
     const base = state ? `${state.officeName || "Cubicle"} · ${state.repoName}` : "Cubicle";
     document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
   }, [waiting, state?.repoName, state?.officeName, blogOpen]);
+  // Once the office is on screen, fetch the on-demand panels in the background.
+  const ready = state !== null;
+  useEffect(() => {
+    if (ready) preloadPanels();
+  }, [ready]);
   const [bannerOpen, setBannerOpen] = useState(true);
   const unread = useUnread(state, chatOpen);
   const chatInput = useRef<HTMLTextAreaElement>(null);
@@ -187,45 +200,72 @@ export function App() {
 
         {boardOpen && (
           <div className="overlay board-sheet" id="board-sheet">
-            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={select} onClose={() => setSheet(null)} />
+            <Suspense fallback={<PanelSkeleton rows={5} />}>
+              <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={select} onClose={() => setSheet(null)} />
+            </Suspense>
           </div>
         )}
         {sheet === "activity" && (
           <div className="overlay board-sheet">
-            <ActivityFeed state={state} onClose={() => setSheet(null)} />
+            <Suspense fallback={<PanelSkeleton rows={6} />}>
+              <ActivityFeed state={state} onClose={() => setSheet(null)} />
+            </Suspense>
           </div>
         )}
         {sheet === "debug" && (
           <div className="overlay board-sheet">
-            <DebugPanel state={state} onClose={() => setSheet(null)} />
+            <Suspense fallback={<PanelSkeleton rows={6} />}>
+              <DebugPanel state={state} onClose={() => setSheet(null)} />
+            </Suspense>
           </div>
         )}
-        {helpOpen && <ShortcutHelp onClose={() => setHelpOpen(false)} />}
-        {settingsOpen && <SettingsModal stack={state.stack} onClose={() => setSettingsOpen(false)} />}
+        {helpOpen && (
+          <Suspense fallback={<ModalSkeleton />}>
+            <ShortcutHelp onClose={() => setHelpOpen(false)} />
+          </Suspense>
+        )}
+        {settingsOpen && (
+          <Suspense fallback={<ModalSkeleton className="settings" />}>
+            <SettingsModal stack={state.stack} onClose={() => setSettingsOpen(false)} />
+          </Suspense>
+        )}
         {welcomeOpen && !state.demo && (
-          <Welcome
-            onClose={closeWelcome}
-            onOpenSettings={() => {
-              closeWelcome();
-              setSettingsOpen(true);
-            }}
-          />
+          <Suspense fallback={<ModalSkeleton className="welcome" />}>
+            <Welcome
+              onClose={closeWelcome}
+              onOpenSettings={() => {
+                closeWelcome();
+                setSettingsOpen(true);
+              }}
+            />
+          </Suspense>
         )}
       </main>
-      {selected && !blogOpen && <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />}
+      {selected && !blogOpen && (
+        <Suspense fallback={<DrawerSkeleton />}>
+          <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />
+        </Suspense>
+      )}
     </div>
   );
 }
 
+const TOAST_MS = 20_000;
+
 /** After a restart: who kept working while Cubicle was closed. Shows for a while, or until closed. */
 function ResumedToast({ resumed }: { resumed: TeamState["resumed"] }) {
   const [hidden, setHidden] = useState<number | null>(null);
-  const [, tick] = useState(0);
+  const [, expire] = useState(0);
+  const at = resumed?.at ?? null;
+  // One timer for when this toast runs out, rather than a clock for the page's whole life.
   useEffect(() => {
-    const timer = setInterval(() => tick((n) => n + 1), 2000);
-    return () => clearInterval(timer);
-  }, []);
-  if (!resumed || hidden === resumed.at || Date.now() - resumed.at > 20_000) return null;
+    if (at === null) return;
+    const left = at + TOAST_MS - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => expire((n) => n + 1), left);
+    return () => clearTimeout(timer);
+  }, [at]);
+  if (!resumed || hidden === resumed.at || Date.now() - resumed.at > TOAST_MS) return null;
   const names = resumed.names.length <= 1 ? resumed.names[0] : `${resumed.names.slice(0, -1).join(", ")} and ${resumed.names.at(-1)}`;
   return (
     <div className="overlay toast" role="status">
