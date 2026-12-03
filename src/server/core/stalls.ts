@@ -20,6 +20,8 @@ interface Watched {
   /** The last tool call or nudge, or when the watch first saw this task. */
   since: number;
   stage: "working" | "nudged" | "asked";
+  /** The card we raised, once asked. */
+  cardId?: string;
 }
 
 export class StallWatch {
@@ -35,6 +37,10 @@ export class StallWatch {
    * for a long time is timed from when it began.
    */
   toolCall(agentId: string): void {
+    // Working again by itself: take back our card, or it would hold the agent as waiting on you.
+    const card = this.watched.get(agentId)?.cardId;
+    const open = card ? this.store.snapshot().actionItems.find((i) => i.id === card && i.answer === null) : undefined;
+    if (open) this.store.dismissActionItem(open.id);
     const taskId = this.store.agent(agentId)?.taskId;
     if (taskId) this.watched.set(agentId, { taskId, since: this.options.now(), stage: "working" });
   }
@@ -66,11 +72,11 @@ export class StallWatch {
         this.watched.set(agent.id, { ...seen, since: now, stage: "nudged" });
         this.options.nudge(agent.id);
       } else {
-        this.watched.set(agent.id, { ...seen, stage: "asked" });
-        this.store.addActionItem(
+        const card = this.store.addActionItem(
           agent.id,
           `${agent.name} seems stuck on "${task.title}": no tool use for ${minutes * 2} minutes, even after a nudge. Open their desk to see why, then answer here to tell them what to do.`,
         );
+        this.watched.set(agent.id, { ...seen, stage: "asked", cardId: card.id });
       }
     }
   }

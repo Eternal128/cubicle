@@ -106,6 +106,17 @@ describe("stalled agents", () => {
     expect(o.nudges()).toHaveLength(1);
   });
 
+  it("take back the card when the agent gets going again by itself", async () => {
+    const o = office();
+    await o.pass(0);
+    await o.pass(10);
+    await o.pass(10);
+    expect(o.cards().filter((c) => c.answer === null)).toHaveLength(1);
+    await o.turn(TOOL);
+    expect(o.cards()[0]).toMatchObject({ dismissed: true });
+    expect(o.store.agent(o.worker.id)!.status).not.toBe("waiting");
+  });
+
   it("leave the Nudge button's message coming from the human", async () => {
     const o = office();
     o.tools.nudge(o.worker.id);
