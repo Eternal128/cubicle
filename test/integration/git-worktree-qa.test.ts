@@ -37,6 +37,7 @@ afterEach(() => {
 
 describe("worktree: .cubicle/ exclusion", () => {
   it("does not add .cubicle/ again when it is already excluded, even without a trailing newline", async () => {
+    mkdirSync(join(repo, ".git", "info"), { recursive: true }); // a git template may leave it out
     writeFileSync(exclude(), "*.log\n.cubicle/");
     await open(tree);
     expect(readFileSync(exclude(), "utf8")).toBe("*.log\n.cubicle/");

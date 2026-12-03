@@ -1,6 +1,6 @@
 // QA: more worktree cases: git status in the worktree, a missing info/ folder, a desk's status.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -48,6 +48,7 @@ describe("worktree: status and exclude file", () => {
   });
 
   it("adds a newline before .cubicle/ when the exclude file has none", async () => {
+    mkdirSync(join(repo, ".git", "info"), { recursive: true }); // a git template may leave it out
     writeFileSync(join(repo, ".git", "info", "exclude"), "*.log");
     await open(tree);
     expect(readFileSync(join(repo, ".git", "info", "exclude"), "utf8")).toBe("*.log\n.cubicle/\n");
