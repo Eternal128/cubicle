@@ -57,6 +57,8 @@ export class Orchestrator {
   private turnTask = new Map<string, string>();
   /** Agents whose context was compacted, with the task they held then. Their next turn gets it again. */
   private compacted = new Map<string, string>();
+  /** Failed tries at re-sending each agent's task after a compaction. */
+  private regroundFailures = new Map<string, number>();
   /** Cubicle is closing and leaving the agents to finish: start nothing new. */
   private detached = false;
 
@@ -168,6 +170,7 @@ export class Orchestrator {
   restart(agentId: string) {
     const agent = this.requireAgent(agentId);
     this.turns.get(agent.id)?.abort();
+    this.compacted.delete(agent.id); // a fresh session has nothing compacted: the restart notice says where to start
     this.store.updateAgent(agent.id, { sessionId: null, paused: false, status: this.store.running ? "idle" : "off", activity: null });
     this.store.log(agent.id, "system", "Restarted with a fresh session");
     const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
@@ -207,6 +210,7 @@ export class Orchestrator {
     this.inboxes.delete(agentId);
     this.budgetWarned.delete(agentId);
     this.compacted.delete(agentId);
+    this.regroundFailures.delete(agentId);
   }
 
   /**
@@ -432,8 +436,16 @@ export class Orchestrator {
     try {
       const text = await this.options.reground(agentId);
       this.compacted.delete(agentId);
+      this.regroundFailures.delete(agentId);
       return [{ from: "Cubicle", text }];
     } catch (error) {
+      // One more try on the next turn, then give up: a failure that keeps happening (a branch
+      // gone, say) shouldn't log on every turn the agent takes.
+      const tries = (this.regroundFailures.get(agentId) ?? 0) + 1;
+      if (tries >= 2) {
+        this.compacted.delete(agentId);
+        this.regroundFailures.delete(agentId);
+      } else this.regroundFailures.set(agentId, tries);
       this.store.log(agentId, "error", `Couldn't re-send the task: ${(error as Error).message}`);
       return [];
     }

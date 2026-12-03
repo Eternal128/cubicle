@@ -105,6 +105,27 @@ describe("re-grounding edges", () => {
     expect(await turn("second")).toContain(MARK);
   });
 
+  it("gives up after a second failure, so a lasting one isn't logged on every turn", async () => {
+    await assign();
+    await firstTurn();
+    vi.spyOn(tools, "reground").mockRejectedValue(new Error("branch gone"));
+    await turn();
+    await turn();
+    expect(await turn()).not.toContain(MARK);
+    expect(store.snapshot().log.filter((l) => l.text.includes("Couldn't re-send the task"))).toHaveLength(2);
+  });
+
+  it("tells a restarted agent only that it was restarted, not that it was compacted", async () => {
+    await assign();
+    await firstTurn();
+    const before = prompts.length;
+    orchestrator.restart("ada");
+    await orchestrator.whenIdle();
+    const prompt = prompts.slice(before).join("\n");
+    expect(prompt).toContain("You were restarted with a fresh session");
+    expect(prompt).not.toContain(MARK);
+  });
+
   it("adds nothing for a worker compacted while holding no task, even once it gets one", async () => {
     for (const agent of store.agents()) if (agent.id !== "ada") orchestrator.pause(agent.id);
     orchestrator.notify("ada", "human", "hello");
