@@ -144,6 +144,7 @@ cubicle/
 ├── docs/
 │   ├── plan.md                  This file
 │   ├── decisions/               Architecture decision records (ADRs), one per big choice
+│   │   └── blog/                Long-form posts on the hard decisions: options, evidence, costs
 │   └── screenshots/
 ├── .githooks/                   commit-msg + pre-push: feat/ branches, no AI trailers
 ├── .github/workflows/ci.yml     typecheck · test · build · e2e on every PR
