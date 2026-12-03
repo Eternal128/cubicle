@@ -226,8 +226,15 @@ export class Store {
   updateTask(id: string, patch: Partial<Omit<Task, "id" | "createdAt">>): Task {
     const task = this.task(id);
     if (!task) throw new Error(`Unknown task ${id}`);
-    if (patch.status && patch.status !== task.status) transition(task, patch.status); // throws on an illegal move
-    Object.assign(task, patch, { updatedAt: Date.now() });
+    const now = Date.now();
+    if (patch.status && patch.status !== task.status) {
+      transition(task, patch.status); // throws on an illegal move
+      // How long tasks take: from first being worked on to done.
+      // A worker can open the PR without saying "in progress" first: the clock starts on whichever comes first.
+      if (["in_progress", "checks", "review"].includes(patch.status) && task.startedAt === undefined) task.startedAt = now;
+      if (patch.status === "done") task.doneAt = now;
+    }
+    Object.assign(task, patch, { updatedAt: now });
     this.emit({ type: "task", task: { ...task } });
     return task;
   }

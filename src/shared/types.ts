@@ -227,6 +227,9 @@ export interface Task {
   evidence?: string;
   createdAt: number;
   updatedAt: number;
+  /** When work on it first started (in progress), and when it was done. */
+  startedAt?: number;
+  doneAt?: number;
 }
 
 /** How an open pull request is doing. */

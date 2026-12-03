@@ -324,6 +324,19 @@ code,
   color: var(--ink-2);
   padding: 0 6px;
 }
+/* The spend opens the costs: a quiet button that only shows it's one on hover. */
+.spend-btn {
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+.spend-btn:hover {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+}
 .topbar .btn {
   white-space: nowrap;
 }

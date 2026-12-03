@@ -190,6 +190,27 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
 
+test("the spend in the top bar opens what the work cost, per task and per agent", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await needsYou.getByRole("button", { name: /^Start/ }).click({ timeout: 30_000 });
+  await needsYou.getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
+  await expect(page.locator(".msg").filter({ hasText: /Opened PR #2/ })).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole("button", { name: /Costs:/ }).click();
+  const costs = page.getByRole("region", { name: "Costs" }).or(page.locator(".costs"));
+  await expect(costs.getByRole("rowheader", { name: /Show a shipping estimate/ })).toBeVisible();
+  const shipping = costs.getByRole("row", { name: /Show a shipping estimate/ });
+  await expect(shipping).toContainText("Linus");
+  await expect(shipping).not.toContainText("$0.00");
+  await expect(costs.getByRole("meter", { name: /Ada: \$/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(costs).toBeHidden();
+  await page.keyboard.press("$");
+  await expect(costs).toBeVisible();
+});
+
 test("people on the sofa share one row of names, and no two name tags overlap", async ({ page }) => {
   // It waits for the whole demo to finish, so it needs more than the usual 60 seconds.
   test.setTimeout(150_000);
@@ -262,7 +283,8 @@ for (const [width, height] of [
     expect(apart, "the side panel overlaps the office").toBe(true);
 
     // Every top-bar control is on screen (none pushed off the right edge), and so is Start.
-    for (const button of await page.locator(".topbar button").all()) {
+    // Controls hidden on purpose at this width (the spend, below 1024px) take no space at all.
+    for (const button of await page.locator(".topbar button:visible").all()) {
       const box = (await button.boundingBox())!;
       expect(box.x + box.width, "a top-bar button runs off the screen").toBeLessThanOrEqual(width);
     }

@@ -325,6 +325,29 @@ describe("a demo team", () => {
     expect(store.tasks().find((t) => t.title === "Add tests for the cart total")?.assigneeId).toBe("grace");
   });
 
+  it("counts each builder's turns toward their task, and times each task from start to merge", async () => {
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+    const ws = app.workspace as MemoryWorkspace;
+    for (const url of ws.pullRequests.keys()) ws.merge(url);
+    await tools.syncPullRequests();
+
+    for (const task of store.tasks()) {
+      expect(task.turns, task.title).toBeGreaterThan(0);
+      expect(task.costUsd, task.title).toBeGreaterThan(0);
+      expect(task.startedAt, task.title).toBeLessThanOrEqual(task.doneAt!);
+    }
+    // Every builder's and checker's dollar lands on a task (QA and the audits are part of what a task costs);
+    // only the lead's planning is left over.
+    const team = store.agents().filter((a) => a.role !== "lead").reduce((sum, a) => sum + a.costUsd, 0);
+    const onTasks = store.tasks().reduce((sum, t) => sum + (t.costUsd ?? 0), 0);
+    expect(onTasks).toBeCloseTo(team, 4);
+    expect(onTasks).toBeGreaterThan(store.workers().reduce((sum, w) => sum + w.costUsd, 0)); // the checks' share is in there
+  });
   it("doesn't drop work handed to a busy agent, paced like the hosted demo (a reviewer comments, PRs merge on their own)", async () => {
     const paced = await createApp({
       config: configSchema.parse({ workers: 2, approvePlans: false }),

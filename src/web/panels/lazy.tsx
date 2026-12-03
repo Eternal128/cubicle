@@ -7,6 +7,7 @@ import { lazy } from "react";
 const load = {
   board: () => import("../board/TaskBoard.js"),
   activity: () => import("./ActivityFeed.js"),
+  costs: () => import("./CostsPanel.js"),
   extras: () => import("./Extras.js"),
   settings: () => import("./SettingsModal.js"),
   drawer: () => import("./AgentDrawer.js"),
@@ -14,6 +15,7 @@ const load = {
 
 export const TaskBoard = lazy(() => load.board().then((m) => ({ default: m.TaskBoard })));
 export const ActivityFeed = lazy(() => load.activity().then((m) => ({ default: m.ActivityFeed })));
+export const CostsPanel = lazy(() => load.costs().then((m) => ({ default: m.CostsPanel })));
 export const DebugPanel = lazy(() => load.extras().then((m) => ({ default: m.DebugPanel })));
 export const ShortcutHelp = lazy(() => load.extras().then((m) => ({ default: m.ShortcutHelp })));
 export const SettingsModal = lazy(() => load.settings().then((m) => ({ default: m.SettingsModal })));

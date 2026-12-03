@@ -128,6 +128,10 @@
 - Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
 - Sprites and colour palettes are built once per look and reused, so the existing sprite cache finally hits.
 
+### What the work cost (bet)
+- Click the spend in the top bar (or press <kbd>$</kbd>) for the costs: the total, the **average per merged PR**, planning and coordination, each task's cost, turns and time taken (hover a cost to see the builder's and each check's share), and each agent's spend against their budget. A cost with an unpriced (Codex) share says so.
+- Tasks now record when work started and when they were done, so the costs show how long each one took.
+
 ## 1.0.1
 
 Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
