@@ -1,6 +1,6 @@
 // The UI's actions. Each returns null on success or a readable error.
-import type { MessageMode, Settings } from "../../shared/schemas.js";
-import type { HistoryEvent, Issue, SetupCheck } from "../../shared/types.js";
+import type { CommentInput, MessageMode, Settings } from "../../shared/schemas.js";
+import type { HistoryEvent, Issue, SetupCheck, TaskDiff } from "../../shared/types.js";
 
 /** A desk-console command, as the server reports it. */
 export interface ConsoleRun {
@@ -71,6 +71,17 @@ const server = {
   dismiss: (id: string) => post(`/api/actions/${id}/dismiss`),
   markDone: (taskId: string) => post(`/api/tasks/${taskId}/done`),
   syncPullRequests: () => post("/api/tasks/sync"),
+  /** A task's diff, or an error sentence. */
+  diff: async (taskId: string): Promise<TaskDiff | string> => {
+    try {
+      const res = await fetch(`/api/tasks/${taskId}/diff`);
+      const data = (await res.json().catch(() => ({}))) as TaskDiff & { error?: string };
+      return res.ok ? data : (data.error ?? `Request failed (${res.status})`);
+    } catch {
+      return "Can't reach Cubicle. Is it still running?";
+    }
+  },
+  comment: (taskId: string, comment: CommentInput) => post(`/api/tasks/${taskId}/comments`, comment),
   /** Open GitHub issues (null: the repo isn't on GitHub), or null if Cubicle can't be reached. */
   issues: () => getJson<{ issues: Issue[] | null }>("/api/issues"),
   startIssue: (n: number) => post(`/api/issues/${n}/start`),
@@ -100,6 +111,8 @@ const browser: typeof server = {
   dismiss: async (id) => (await engine()).actions.dismiss(id),
   markDone: async (taskId) => (await engine()).actions.markDone(taskId),
   syncPullRequests: async () => (await engine()).actions.syncPullRequests(),
+  diff: async (taskId) => (await engine()).actions.diff(taskId),
+  comment: async (taskId, comment) => (await engine()).actions.comment(taskId, comment),
   issues: async () => (await engine()).actions.issues(),
   startIssue: async (n) => (await engine()).actions.startIssue(n),
   history: async () => (await engine()).actions.history(),

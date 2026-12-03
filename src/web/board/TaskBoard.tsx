@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { GATE_ORDER } from "../../shared/checkers.js";
 import type { Agent, CheckGate, CodeReview, Task } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
@@ -6,6 +6,8 @@ import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
 import { Icon } from "../ui/Icon.js";
+
+const DiffViewer = lazy(() => import("./DiffViewer.js").then((m) => ({ default: m.DiffViewer })));
 
 export function TaskBoard({
   tasks,
@@ -23,6 +25,9 @@ export function TaskBoard({
   /** Replay: the board as it was, with nothing that acts on the live team. */
   readOnly?: boolean;
 }) {
+  // Held here, not on the card: a comment moves the card to another column while the diff is open.
+  const [diffId, setDiffId] = useState<string | null>(null);
+  const diffTask = tasks.find((t) => t.id === diffId);
   return (
     <section className="board" aria-labelledby="board-title">
       <header className="section-head">
@@ -60,6 +65,7 @@ export function TaskBoard({
                     agent={agents.find((a) => a.id === task.assigneeId)}
                     onSelectAgent={onSelectAgent}
                     onWhyMerge={onWhyMerge}
+                    onDiff={setDiffId}
                     readOnly={readOnly}
                   />
                 ))}
@@ -69,6 +75,11 @@ export function TaskBoard({
           );
         })}
       </div>
+      {diffTask && (
+        <Suspense fallback={null}>
+          <DiffViewer task={diffTask} onClose={() => setDiffId(null)} />
+        </Suspense>
+      )}
     </section>
   );
 }
@@ -98,6 +109,7 @@ function TaskCard({
   agent,
   onSelectAgent,
   onWhyMerge,
+  onDiff,
   readOnly = false,
 }: {
   task: Task;
@@ -105,6 +117,7 @@ function TaskCard({
   agent: Agent | undefined;
   onSelectAgent: (id: string) => void;
   onWhyMerge: (taskId: string) => void;
+  onDiff: (taskId: string) => void;
   readOnly?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +171,12 @@ function TaskCard({
           <a className="link" href={task.prUrl} target="_blank" rel="noreferrer">
             {prNumber ? `PR #${prNumber}` : "Open PR"} <Icon name="arrow-up-right" />
           </a>
+        )}
+        {/* Not while replaying: the diff and its comments are the live branch's, not this moment's. */}
+        {!readOnly && task.branch && (task.status === "review" || task.status === "checks") && (
+          <button className="btn small" onClick={() => onDiff(task.id)} aria-label={`Diff of ${task.title}`}>
+            Diff
+          </button>
         )}
         {!readOnly && task.status === "review" && !prNumber && (
           <button

@@ -8,12 +8,12 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 import type { z } from "zod";
-import { answerBody, consoleBody, type OfficeIdentity, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
+import { answerBody, commentBody, consoleBody, type OfficeIdentity, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
 import type { ConsoleHost } from "../core/console-text.js";
 import type { HistoryEvent, ServerEvent, SetupCheck } from "../../shared/types.js";
 import type { Orchestrator } from "../core/orchestrator.js";
 import type { Store } from "../core/store.js";
-import { ToolError, type ToolHost } from "../core/tool-host.js";
+import { NotFoundError, ToolError, type ToolHost } from "../core/tool-host.js";
 import { TransitionError } from "../core/tasks.js";
 import { logError } from "../log.js";
 import { handleMcpRequest } from "../mcp/server.js";
@@ -286,6 +286,21 @@ export function createHttpServer(deps: HttpDeps): Server {
       },
     },
     {
+      method: "GET",
+      pattern: /^\/api\/tasks\/([\w-]+)\/diff$/,
+      handle: async (_req, res, [id]) => send(res, 200, await tools.taskDiff(id!)),
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/tasks\/([\w-]+)\/comments$/,
+      handle: async (req, res, [id]) => {
+        const body = parse(commentBody, await readJson(req));
+        await tools.commentOnTask(id!, body);
+        if (!store.running) orchestrator.start(); // like a message: the builder should get to it (a refused comment starts nothing)
+        send(res, 200, { ok: true });
+      },
+    },
+    {
       method: "POST",
       pattern: /^\/api\/tasks\/sync$/,
       handle: async (_req, res) => {
@@ -331,6 +346,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       } catch (error) {
         if (res.headersSent) return res.end();
         if (error instanceof HttpError) return send(res, error.status, { error: error.message });
+        if (error instanceof NotFoundError) return send(res, 404, { error: error.message });
         if (error instanceof ToolError || error instanceof TransitionError) return send(res, 409, { error: error.message });
         if (error instanceof Error && /^(Unknown|Already)/.test(error.message)) return send(res, 404, { error: error.message });
         logError(`${req.method} ${req.url}`, error);

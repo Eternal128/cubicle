@@ -459,9 +459,12 @@ export class ScriptedRuntime implements AgentRuntime {
     yield* this.say(signal, "Added the test. Everything passes.");
     this.options.workspace.commit(task.branch!, "Add a test for the empty case");
     yield* this.call(signal, "Bash", { description: 'git commit -m "Add a test for the empty case"' });
-    yield* this.call(signal, "mcp__cubicle__reply_to_review", {}, () =>
-      tools.replyToReview(agent.id, { text: "Thanks! Added a test for the empty case; all tests pass." }),
-    );
+    // A local branch has no pull request to reply on.
+    if (/\/pull\/\d+/.test(task.prUrl ?? "")) {
+      yield* this.call(signal, "mcp__cubicle__reply_to_review", {}, () =>
+        tools.replyToReview(agent.id, { text: "Thanks! Added a test for the empty case; all tests pass." }),
+      );
+    }
     yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
       tools.openPullRequest(agent.id, { title: script.commit, body: "Updated after review.", ...this.handoff(task, script) }),
     );

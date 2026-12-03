@@ -430,6 +430,29 @@ for (const [width, height] of [
   });
 }
 
+test("a comment on a line of a task's diff sends it back to its builder", async ({ page }) => {
+  await page.goto("/?speed=fast&merge=off");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await needsYou.getByRole("button", { name: /^Start/ }).click({ timeout: 30_000 });
+  await needsYou.getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
+  await page.getByRole("tab", { name: /Board/ }).click();
+  // All three wait for you (the first after answering the demo's reviewer), so every builder is free.
+  await expect(page.getByLabel("Ready for you: 3")).toBeVisible({ timeout: 40_000 });
+
+  const title = "Add a dark mode toggle";
+  await page.getByRole("button", { name: `Diff of ${title}` }).click();
+  const diff = page.getByRole("dialog", { name: `Diff: ${title}` });
+  await diff.getByRole("button", { name: /^Added, line 1:/ }).first().press("Enter");
+  await diff.getByRole("textbox", { name: /^Comment on .+ line 1$/ }).fill("Please add a test for this.");
+  await diff.getByRole("button", { name: "Send comment" }).click();
+  await expect(page.locator(".col-in_progress .card").filter({ hasText: title })).toBeVisible();
+  await expect(diff.getByRole("status").filter({ hasText: "Sent to the builder" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(diff).toBeHidden();
+  await expect(page.getByLabel("Ready for you: 3")).toBeVisible({ timeout: 30_000 });
+});
+
 test("the hosted demo keeps a link to the repo, and has the engineering blog", async ({ page }) => {
   await page.goto("/");
 

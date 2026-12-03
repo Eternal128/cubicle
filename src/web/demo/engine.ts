@@ -11,8 +11,8 @@ import { TransitionError } from "../../server/core/tasks.js";
 import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
 import { CHECKERS } from "../../shared/checkers.js";
-import { configSchema, type MessageMode, type Settings } from "../../shared/schemas.js";
-import type { HistoryEvent, Issue, ServerEvent, SetupCheck } from "../../shared/types.js";
+import { commentBody, type CommentInput, configSchema, type MessageMode, type Settings } from "../../shared/schemas.js";
+import type { HistoryEvent, Issue, ServerEvent, SetupCheck, TaskDiff } from "../../shared/types.js";
 import { recordHistory } from "../../server/core/history.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
 import { DEMO_CHECKS } from "../../server/core/setup.js";
@@ -20,9 +20,11 @@ import { DEMO_STACK } from "../../server/core/stack.js";
 import { type ConsoleRead, type ConsoleSummary, DemoConsoles } from "../../server/core/console-text.js";
 
 // `?speed=fast` speeds the demo up (the browser tests use it); visitors get the normal pace.
-const fast = typeof location !== "undefined" && new URLSearchParams(location.search).get("speed") === "fast";
+const query = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
+const fast = query.get("speed") === "fast";
 const STEP_MS = fast ? 120 : 900;
-const AUTO_MERGE_MS = fast ? 3_000 : 20_000;
+// `?merge=off` leaves pull requests open, so a browser test can read and comment on one without racing the merge.
+const AUTO_MERGE_MS = query.get("merge") === "off" ? undefined : fast ? 3_000 : 20_000;
 const REVIEW_MS = fast ? 800 : 6_000;
 const PR_SYNC_MS = 2_000;
 
@@ -76,7 +78,7 @@ const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 
 setInterval(() => {
   stalls.check();
-  if (store.tasksWithStatus("review", "checks").length > 0) void host.syncPullRequests();
+  if (store.tasksWithStatus("review", "checks").length > 0 || store.tasks().some((t) => t.pendingComments?.length)) void host.syncPullRequests();
 }, PR_SYNC_MS);
 
 /** Sends a snapshot, then every change. Returns an unsubscribe function. */
@@ -135,6 +137,18 @@ export const actions = {
   consoleRead: async (id: string, since: number): Promise<ConsoleRead | null> => consoles.read(id, since),
   consoleStop: (id: string) => attempt(() => consoles.stop()),
   syncPullRequests: () => attempt(() => host.syncPullRequests()),
+  diff: async (taskId: string): Promise<TaskDiff | string> => {
+    try {
+      return await host.taskDiff(taskId);
+    } catch (error) {
+      return (error as Error).message;
+    }
+  },
+  comment: (taskId: string, input: CommentInput) =>
+    attempt(async () => {
+      await host.commentOnTask(taskId, commentBody.parse(input));
+      ensureRunning();
+    }),
   issues: async (): Promise<{ issues: Issue[] | null }> => ({ issues: await host.listIssues() }),
   startIssue: async (n: number): Promise<string | null> => {
     try {

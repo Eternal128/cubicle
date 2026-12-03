@@ -1,7 +1,7 @@
 // The review-comment loop's rules: which feedback an agent should act on,
 // how it's worded for the agent, and the marker that keeps an agent's own
 // replies from coming back to it. Pure, so it's unit-tested.
-import type { Task } from "../../shared/types.js";
+import type { Task, TaskComment } from "../../shared/types.js";
 import type { ReviewItem } from "../workspace/types.js";
 
 /** Hidden in every comment an agent posts, so Cubicle never sends its own replies back. */
@@ -30,6 +30,22 @@ function clip(text: string): string {
   return t.length > MAX_BODY ? `${t.slice(0, MAX_BODY - 1)}…` : t;
 }
 
+/** Your comment on a line of the diff, as the loop reads GitHub's line comments. */
+export function commentItem(c: TaskComment): ReviewItem {
+  return { id: c.id, author: "human", bot: false, kind: "inline", body: c.body, path: c.path, line: c.line };
+}
+
+/**
+ * When waiting comments can reach the builder: "send_back" a task that's in
+ * review, "tell" a builder who already holds it, or "wait" (the checks have
+ * the branch, or the builder hasn't picked it up).
+ */
+export function commentRoute(task: Pick<Task, "id" | "status">, builder: { taskId: string | null }): "send_back" | "tell" | "wait" {
+  if (task.status === "review") return "send_back";
+  const holds = builder.taskId === task.id && (task.status === "assigned" || task.status === "in_progress");
+  return holds ? "tell" : "wait";
+}
+
 /** What the worker receives when feedback comes back. */
 export function feedbackNotice(task: Pick<Task, "id" | "title" | "branch" | "prUrl">, items: ReviewItem[]): string {
   const pr = /\/pull\/(\d+)/.exec(task.prUrl ?? "")?.[1];
@@ -49,7 +65,9 @@ export function feedbackNotice(task: Pick<Task, "id" | "title" | "branch" | "prU
     `Your branch ${task.branch} is checked out in your worktree and up to date.`,
     "1. Make the changes the feedback asks for. If you think a comment is wrong, don't change the code for it: explain why instead.",
     "2. Run the tests, then commit (no AI attribution lines).",
-    "3. reply_to_review with a short note: what you changed, and anything you disagreed with and why.",
+    pr
+      ? "3. reply_to_review with a short note: what you changed, and anything you disagreed with and why."
+      : "3. There's no pull request to reply on: say what you changed, and anything you disagreed with and why, in open_pull_request's body.",
     "4. open_pull_request again: it pushes your commits to the same PR and puts the task back in review.",
   ].join("\n");
 }
