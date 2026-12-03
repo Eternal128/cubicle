@@ -9,8 +9,8 @@
 //   exit.json   how it ended, and any messages that arrived too late
 //   runner.pid  this process, so Cubicle can stop the turn
 //
-// Self-contained (Node built-ins only), so it runs from the built JavaScript or
-// straight from this TypeScript file.
+// Node built-ins plus one local file (atomic-write), so it runs from the built
+// JavaScript or straight from this TypeScript file.
 import { spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
