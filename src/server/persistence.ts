@@ -1,12 +1,13 @@
 // The server's Persistence: the latest state in .cubicle/state.json
 // (rewritten atomically), and every event appended to .cubicle/events.jsonl.
 // The event log is rotated past a size (events-<time>.jsonl), keeping the
-// newest few, so a long-running repo doesn't fill the disk.
+// newest few, so a long-running repo doesn't fill the disk. Replay reads the
+// newest few megabytes back, across a rotation if the current log is short.
 import { planMarkdown } from "./core/plan.js";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Persistence } from "./core/store.js";
-import type { TeamState } from "../shared/types.js";
+import type { HistoryEvent, TeamState } from "../shared/types.js";
 
 /** Rotate events.jsonl once it's this big. */
 export const ROTATE_BYTES = 32 * 1024 * 1024;
@@ -16,6 +17,9 @@ export const KEEP_ROTATED = 3;
 const CHECK_EVERY = 40;
 /** events-000012-2026-12-01T10-45-00-123Z.jsonl */
 const ROTATED = /^events-(\d{6})-[\dTZ-]+\.jsonl$/;
+const EVENT_TYPES = new Set(["snapshot", "agent", "task", "message", "action", "log", "team"]);
+/** Replay reads at most the newest this much of the event log. */
+export const HISTORY_MAX_BYTES = 5 * 1024 * 1024;
 
 export class FilePersistence implements Persistence {
   private readonly statePath: string;
@@ -56,6 +60,41 @@ export class FilePersistence implements Persistence {
       .filter((f) => ROTATED.test(f))
       .sort()
       .map((f) => join(this.dir, f));
+  }
+
+  /** The newest recorded events, oldest first, from the current log and (if it's short) the rotated ones before it. Lines that aren't events (a torn write, an old format) are skipped. */
+  readEvents(maxBytes = HISTORY_MAX_BYTES): HistoryEvent[] {
+    const chunks: string[] = [];
+    let left = maxBytes;
+    for (const file of [this.eventsPath, ...this.rotated().reverse()]) {
+      if (left <= 0) break;
+      if (!existsSync(file)) continue;
+      const fd = openSync(file, "r");
+      try {
+        const size = fstatSync(fd).size;
+        const start = Math.max(0, size - left);
+        const buf = Buffer.alloc(size - start);
+        readSync(fd, buf, 0, buf.length, start);
+        let text = buf.toString("utf8");
+        // Started mid-file: the first line is cut, so drop it.
+        if (start > 0) text = text.slice(text.indexOf("\n") + 1);
+        chunks.unshift(text);
+        left -= buf.length;
+      } finally {
+        closeSync(fd);
+      }
+    }
+    const events: HistoryEvent[] = [];
+    for (const line of chunks.join("").split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const e = JSON.parse(line) as Partial<HistoryEvent>;
+        if (typeof e.at === "number" && typeof e.type === "string" && EVENT_TYPES.has(e.type)) events.push(e as HistoryEvent);
+      } catch {
+        // Not an event: skip it.
+      }
+    }
+    return events;
   }
 
   private rotateIfBig() {

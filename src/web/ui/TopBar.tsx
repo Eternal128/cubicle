@@ -44,6 +44,8 @@ export function TopBar({
   onOpenHelp,
   onCatchUp,
   onOpenCosts,
+  onReplay,
+  replaying = false,
   site,
 }: {
   state: TeamState;
@@ -59,6 +61,9 @@ export function TopBar({
   onCatchUp?: () => void;
   /** The spend opens what the work cost. */
   onOpenCosts?: () => void;
+  /** Replays the session in the office, or goes back to live. */
+  onReplay?: () => void;
+  replaying?: boolean;
   /** Only on the hosted demo: its pages (the office and the blog), and a way to Cubicle's repo that's always there. */
   site?: { route: Route };
 }) {
@@ -126,13 +131,29 @@ export function TopBar({
                 {spend(totalCost(state), costUnknown(state))}
               </span>
             )}
-            <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
+            <button
+              className={`btn run-btn ${state.running ? "" : "primary"}`}
+              onClick={toggleTeam}
+              disabled={busy}
+              aria-label={state.running ? "Stop team" : "Start team"}
+            >
               <Icon name={state.running ? "stop" : "play"} />
-              {state.running ? "Stop team" : "Start team"}
+              <span className="btn-label">{state.running ? "Stop team" : "Start team"}</span>
             </button>
             {onCatchUp && (
               <button className="icon-btn" onClick={onCatchUp} aria-haspopup="dialog" aria-label="Catch up: what happened since you last looked (w)" title="Catch up (w)">
                 <Icon name="catch-up" />
+              </button>
+            )}
+            {onReplay && (
+              <button
+                className="icon-btn"
+                onClick={onReplay}
+                aria-pressed={replaying}
+                aria-label={replaying ? "Back to live (r)" : "Replay the session (r)"}
+                title={replaying ? "Back to live (r)" : "Replay (r)"}
+              >
+                <Icon name="replay" />
               </button>
             )}
             {panelHidden && onShowPanel && (
@@ -151,7 +172,7 @@ export function TopBar({
               </button>
             )}
             {onOpenHelp && (
-              <button className="icon-btn" onClick={onOpenHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
+              <button className="icon-btn help-btn" onClick={onOpenHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
                 <Icon name="question" />
               </button>
             )}
