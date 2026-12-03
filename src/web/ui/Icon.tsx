@@ -16,6 +16,7 @@ import moon from "@phosphor-icons/core/regular/moon.svg?raw";
 import play from "@phosphor-icons/core/regular/play.svg?raw";
 import plus from "@phosphor-icons/core/regular/plus.svg?raw";
 import question from "@phosphor-icons/core/regular/question.svg?raw";
+import rewind from "@phosphor-icons/core/regular/rewind.svg?raw";
 import sidebarSimple from "@phosphor-icons/core/regular/sidebar-simple.svg?raw";
 import speakerHigh from "@phosphor-icons/core/regular/speaker-high.svg?raw";
 import speakerSlash from "@phosphor-icons/core/regular/speaker-slash.svg?raw";
@@ -36,6 +37,7 @@ const ICONS = {
   play,
   plus,
   question,
+  replay: rewind,
   sidebar: sidebarSimple,
   "speaker-high": speakerHigh,
   "speaker-slash": speakerSlash,
