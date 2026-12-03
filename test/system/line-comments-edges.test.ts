@@ -105,7 +105,7 @@ describe("comments on a task", () => {
     expect(feedback()).toHaveLength(2);
   });
 
-  it("waiting comments survive a restart and are then delivered", async () => {
+  it("keeps waiting comments in the saved state", async () => {
     const task = await inReview();
     await app.tools.createTask("lead", { title: "Busy work", description: "C.", goal: "G", acceptance: ["a"], risk: "low" });
     const other = app.store.tasks().find((t) => t.title === "Busy work")!;

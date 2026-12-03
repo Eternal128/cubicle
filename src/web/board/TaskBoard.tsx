@@ -154,7 +154,8 @@ function TaskCard({
             {prNumber ? `PR #${prNumber}` : "Open PR"} <Icon name="arrow-up-right" />
           </a>
         )}
-        {task.branch && (task.status === "review" || task.status === "checks") && (
+        {/* Not while replaying: the diff and its comments are the live branch's, not this moment's. */}
+        {!readOnly && task.branch && (task.status === "review" || task.status === "checks") && (
           <button className="btn small" onClick={() => onDiff(task.id)} aria-label={`Diff of ${task.title}`}>
             Diff
           </button>

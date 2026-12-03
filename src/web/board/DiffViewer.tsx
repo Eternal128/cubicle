@@ -13,6 +13,8 @@ export function DiffViewer({ task, onClose }: { task: Task; onClose: () => void 
   const ref = useRef<HTMLDialogElement>(null);
   const [diff, setDiff] = useState<TaskDiff | string | null>(null);
   const files = useMemo(() => (diff && typeof diff !== "string" ? parseDiff(diff.patch) : []), [diff]);
+  // One live region for every line's result: a region per line would be thousands on a long diff.
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   // A native modal dialog keeps focus inside, closes on Esc and gives focus back.
   useEffect(() => {
@@ -35,28 +37,40 @@ export function DiffViewer({ task, onClose }: { task: Task; onClose: () => void 
       {diff && typeof diff !== "string" && (
         <>
           {diff.cut && <p className="diff-cut">This diff is too long to show in full, so it was cut. Read the rest on the branch.</p>}
-          {files.length === 0 && <p>No changes yet.</p>}
+          {files.length === 0 && <p>{diff.cut ? "The summary alone fills the space, so no lines can be shown. Read the diff on the branch." : "No changes yet."}</p>}
           {files.map((file) => (
             <section key={file.path} className="diff-file" aria-label={file.path}>
               <h3>{file.path}</h3>
               <ol>
                 {file.lines.map((line, i) => (
-                  <Line key={i} taskId={task.id} path={file.path} line={line} />
+                  <Line key={i} taskId={task.id} path={file.path} line={line} onResult={setResult} />
                 ))}
               </ol>
             </section>
           ))}
         </>
       )}
+      <p role="status" className={`diff-result small${result && !result.ok ? " error" : ""}`}>
+        {result?.text}
+      </p>
     </dialog>
   );
 }
 
-function Line({ taskId, path, line }: { taskId: string; path: string; line: DiffLine }) {
+function Line({
+  taskId,
+  path,
+  line,
+  onResult,
+}: {
+  taskId: string;
+  path: string;
+  line: DiffLine;
+  onResult: (result: { ok: boolean; text: string }) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
 
   if (line.kind === "hunk" || line.kind === "note") return <li className="diff-line diff-hunk">{line.text}</li>;
@@ -80,7 +94,7 @@ function Line({ taskId, path, line }: { taskId: string; path: string; line: Diff
     setBusy(true);
     const error = await api.comment(taskId, { path, line: line.line!, body: commentText(line, text) });
     setBusy(false);
-    setResult(error ? { ok: false, text: error } : { ok: true, text: "Sent to the builder. If they're busy, they get it when they're free." });
+    onResult(error ? { ok: false, text: `${where}: ${error}` } : { ok: true, text: `Comment on ${where} sent to the builder. If they're busy, they get it when they're free.` });
     if (error) return;
     setText("");
     close();
@@ -101,6 +115,12 @@ function Line({ taskId, path, line }: { taskId: string; path: string; line: Diff
       {open && (
         <form
           className="diff-comment"
+          // Esc in the comment box closes the box, not the whole diff, and keeps what you typed.
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            close();
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
@@ -120,9 +140,6 @@ function Line({ taskId, path, line }: { taskId: string; path: string; line: Diff
           </span>
         </form>
       )}
-      <p role="status" className={`diff-result small${result && !result.ok ? " error" : ""}`}>
-        {result?.text}
-      </p>
     </li>
   );
 }
