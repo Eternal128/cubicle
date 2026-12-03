@@ -2,8 +2,8 @@
 // merged, what's waiting for you, what each agent did and what it cost.
 // Loaded on demand, with its own styles, so the office never pays for it up front.
 import { useEffect, useRef, type ReactNode } from "react";
-import type { Agent } from "../../shared/types.js";
-import { awayFor, firstLine, type Debrief } from "../data/debrief.js";
+import type { TeamState } from "../../shared/types.js";
+import { awayFor, debrief, firstLine, type Debrief, type Visit } from "../data/debrief.js";
 import { agentColor } from "../office/colors.js";
 import { Icon } from "../ui/Icon.js";
 import { clock, spend } from "../ui/time.js";
@@ -12,20 +12,22 @@ import "./debrief.css";
 const MAX_ROWS = 5;
 
 export function DebriefCard({
-  debrief: d,
-  agents,
+  state,
+  visit,
   automatic,
-  running,
   onClose,
   onOpenBoard,
 }: {
-  debrief: Debrief;
-  agents: Agent[];
+  state: TeamState;
+  /** Counted from here. */
+  visit: Visit;
   automatic: boolean;
-  running: boolean;
   onClose: () => void;
   onOpenBoard: () => void;
 }) {
+  // Worked out live: while it's open, what the team does next shows up in it.
+  const d = debrief(state, visit, Date.now());
+  const { agents, running } = state;
   const doneRef = useRef<HTMLButtonElement>(null);
   useEffect(() => doneRef.current?.focus(), []);
   const lead = agents.find((a) => a.role === "lead");

@@ -1,17 +1,11 @@
 // The debrief: what happened while you were away, worked out from the team's
 // state and a snapshot of your last visit. Pure, so it's unit-tested without a
-// browser; the clock is passed in.
+// browser; the clock is passed in. Loaded on demand: only after a real
+// absence, or when you ask, does the office need it.
 import type { ActionItem, Message, Task, TeamState } from "../../shared/types.js";
+import { AWAY_MS, type Visit } from "./visit.js";
 
-/** What Cubicle remembers about the last time you looked: when, and each agent's spend and turns then. */
-export interface Visit {
-  at: number;
-  cost: Record<string, number>;
-  turns: Record<string, number>;
-  /** Tasks ready for you, and done, at the time: "new" means not in these. */
-  ready?: string[];
-  done?: string[];
-}
+export { AWAY_MS, type Visit, visitOf } from "./visit.js";
 
 export interface AgentDebrief {
   id: string;
@@ -47,18 +41,6 @@ export interface Debrief {
   quiet: boolean;
 }
 
-/** Away at least this long before the debrief opens by itself. */
-export const AWAY_MS = 10 * 60_000;
-
-export function visitOf(state: TeamState, now: number): Visit {
-  return {
-    at: now,
-    cost: Object.fromEntries(state.agents.map((a) => [a.id, a.costUsd])),
-    turns: Object.fromEntries(state.agents.map((a) => [a.id, a.turns])),
-    ready: state.tasks.filter((t) => t.status === "review").map((t) => t.id),
-    done: state.tasks.filter((t) => t.status === "done").map((t) => t.id),
-  };
-}
 
 /** Spend never goes backwards in a debrief, even if an agent was replaced. */
 const since = (now: number, then: number | undefined) => Math.max(0, now - (then ?? 0));

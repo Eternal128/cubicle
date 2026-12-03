@@ -130,7 +130,7 @@
 
 ### The debrief (bet)
 - Come back to the office after 10 minutes or more and, if anything happened, one card says what: what merged, what's ready for you, questions waiting, what each agent did and what it cost, and the lead's latest note. Press <kbd>w</kbd> or the clock in the top bar to catch up any time.
-- Worked out in the browser from the team's state and your last visit (remembered per repo). No new server state.
+- Worked out in the browser from the team's state and your last visit (remembered per repo). No new server state. The card and its summary load only when they're needed, so the office loads as fast as before.
 
 ## 1.0.1
 

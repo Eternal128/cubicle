@@ -125,7 +125,7 @@ export function App() {
         setDebugOpen(false);
         setHelpOpen(false);
         setSettingsOpen(false);
-        if (catchUpRef.current.current) catchUpRef.current.close();
+        if (catchUpRef.current.open) catchUpRef.current.close();
         if (railRef.current.tab !== "chat") setRailTab("chat");
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -225,13 +225,12 @@ export function App() {
           <SettingsModal stack={state.stack} onClose={() => setSettingsOpen(false)} />
         </Suspense>
       )}
-      {catchUp.current && !welcomeOpen && !blogOpen && (
+      {catchUp.open && !welcomeOpen && !blogOpen && (
         <Suspense fallback={<ModalSkeleton className="debrief" />}>
           <DebriefCard
-            debrief={catchUp.current}
-            agents={state.agents}
-            automatic={catchUp.automatic}
-            running={state.running}
+            state={state}
+            visit={catchUp.open.visit}
+            automatic={catchUp.open.automatic}
             onClose={catchUp.close}
             onOpenBoard={() => {
               catchUp.close();

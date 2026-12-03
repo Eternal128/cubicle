@@ -1,10 +1,11 @@
 // When the debrief opens, and since when it counts. The browser remembers the
 // last time you looked at the office (per repo); coming back after a while
 // opens the debrief by itself if anything happened. "w" opens it any time,
-// counting from when you last closed it.
+// counting from when you last closed it. The summary itself (debrief.ts) is
+// only fetched after a real absence, so a normal visit never loads it.
 import { useEffect, useRef, useState } from "react";
 import type { TeamState } from "../../shared/types.js";
-import { debrief, visitOf, worthShowing, type Debrief, type Visit } from "./debrief.js";
+import { AWAY_MS, type Visit, visitOf } from "./visit.js";
 
 /** How often a visible office notes that you're still looking. */
 const SAVE_EVERY_MS = 30_000;
@@ -35,11 +36,17 @@ function save(repo: string, visit: Visit) {
   }
 }
 
+/** Is there news since `visit`, after an absence long enough to open the debrief by itself? */
+async function newsSince(state: TeamState, visit: Visit): Promise<boolean> {
+  const now = Date.now();
+  if (now - visit.at < AWAY_MS) return false; // checked first, so a short visit never fetches the summary
+  const { debrief, worthShowing } = await import("./debrief.js");
+  return worthShowing(debrief(state, visit, now));
+}
+
 export interface DebriefControl {
-  /** The debrief on screen, worked out live, or null. */
-  current: Debrief | null;
-  /** Opened because you came back (not because you asked). */
-  automatic: boolean;
+  /** The debrief on screen: since when it counts, and whether it opened because you came back (not because you asked). Null when closed. */
+  open: { visit: Visit; automatic: boolean } | null;
   show(): void;
   close(): void;
 }
@@ -53,14 +60,18 @@ export function useDebrief(state: TeamState | null): DebriefControl {
   const remember = state !== null && !state.demo;
 
   // First sight of the office: compare with the last time you looked.
+  const started = useRef(false);
   useEffect(() => {
-    if (!state || from) return;
-    const now = Date.now();
+    if (!state || started.current) return;
+    started.current = true;
     const last = remember ? load(state.repoName) : null;
-    if (last && worthShowing(debrief(state, last, now))) setFrom({ visit: last, open: true, automatic: true });
-    // Not worth opening now, but "w" still counts from when you last looked.
-    else setFrom({ visit: last ?? visitOf(state, now), open: false, automatic: false });
-  }, [state, from, remember]);
+    // Until we know, "w" counts from when you last looked.
+    setFrom({ visit: last ?? visitOf(state, Date.now()), open: false, automatic: false });
+    if (!last) return;
+    void newsSince(state, last).then((news) => {
+      if (news) setFrom((f) => (f?.open ? f : { visit: last, open: true, automatic: true }));
+    });
+  }, [state, remember]);
 
   // While you're looking, keep the "last looked" note fresh.
   const savedAt = useRef(0);
@@ -82,14 +93,15 @@ export function useDebrief(state: TeamState | null): DebriefControl {
     const onChange = () => {
       const s = stateRef.current;
       if (!s) return;
-      const now = Date.now();
       if (document.visibilityState === "hidden") {
-        hidden = visitOf(s, now);
+        hidden = visitOf(s, Date.now());
         if (!s.demo && !unread.current) save(s.repoName, hidden);
       } else if (hidden) {
         const away = hidden;
         hidden = null;
-        if (worthShowing(debrief(s, away, now))) setFrom((f) => (f?.open ? f : { visit: away, open: true, automatic: true }));
+        void newsSince(s, away).then((news) => {
+          if (news) setFrom((f) => (f?.open ? f : { visit: away, open: true, automatic: true }));
+        });
       }
     };
     document.addEventListener("visibilitychange", onChange);
@@ -101,8 +113,7 @@ export function useDebrief(state: TeamState | null): DebriefControl {
   }, []);
 
   return {
-    current: state && from?.open ? debrief(state, from.visit, Date.now()) : null,
-    automatic: from?.automatic ?? false,
+    open: from?.open ? { visit: from.visit, automatic: from.automatic } : null,
     show: () => setFrom((f) => (f ? { ...f, open: true, automatic: false } : f)),
     close: () => {
       const s = stateRef.current;
