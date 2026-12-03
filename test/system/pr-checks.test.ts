@@ -20,6 +20,8 @@ afterEach(async () => {
 });
 
 const ws = () => app.workspace as MemoryWorkspace;
+const check = (name: string, state: "pending" | "passing" | "failing", description: string | null = null) => ({ name, state, description, url: null, outside: null });
+const heading = "Checks on PR #7, as GitHub reports them:";
 const withPr = (prUrl: string) => app.store.updateTask(taskId, { prUrl });
 
 describe("getPrChecks", () => {
@@ -34,9 +36,9 @@ describe("getPrChecks", () => {
 
   it("reads only the caller's own task's PR", async () => {
     withPr(PR);
-    ws().setChecks(PR, [{ name: "own", state: "passing", description: null }]);
-    ws().setChecks("https://github.com/o/r/pull/99", [{ name: "other", state: "failing", description: "secret" }]);
-    expect(await app.tools.getPrChecks("ada")).toBe("own: passing");
+    ws().setChecks(PR, [check("own", "passing")]);
+    ws().setChecks("https://github.com/o/r/pull/99", [check("other", "failing", "secret")]);
+    expect(await app.tools.getPrChecks("ada")).toBe(`${heading}\n- own: passing`);
   });
 
   it("is for workers only", async () => {
@@ -51,23 +53,37 @@ describe("getPrChecks", () => {
 
   it("prints the scripted Vercel failure with its description", async () => {
     withPr(PR);
-    ws().setChecks(PR, [{ name: "Vercel", state: "failing", description: "Deployment rate limited — retry in 24 hours" }]);
-    expect(await app.tools.getPrChecks("ada")).toBe("Vercel: failing — Deployment rate limited — retry in 24 hours");
+    ws().setChecks(PR, [check("Vercel", "failing", "Deployment rate limited — retry in 24 hours")]);
+    expect(await app.tools.getPrChecks("ada")).toBe(`${heading}\n- Vercel: failing — Deployment rate limited — retry in 24 hours`);
   });
 
   it("shows state only when there is no description, and keeps pending", async () => {
     withPr(PR);
-    ws().setChecks(PR, [
-      { name: "lint", state: "pending", description: null },
-      { name: "Vercel", state: "pending", description: "Building" },
-    ]);
-    expect(await app.tools.getPrChecks("ada")).toBe("lint: pending\nVercel: pending — Building");
+    ws().setChecks(PR, [check("lint", "pending"), check("Vercel", "pending", "Building")]);
+    expect(await app.tools.getPrChecks("ada")).toBe(`${heading}\n- lint: pending\n- Vercel: pending — Building`);
   });
 
   it("lists every check", async () => {
     withPr(PR);
-    ws().setChecks(PR, Array.from({ length: 25 }, (_, i) => ({ name: `c${i}`, state: "passing" as const, description: null })));
-    expect((await app.tools.getPrChecks("ada")).split("\n")).toHaveLength(25);
+    ws().setChecks(PR, Array.from({ length: 25 }, (_, i) => check(`c${i}`, "passing")));
+    expect((await app.tools.getPrChecks("ada")).split("\n")).toHaveLength(26); // the heading, then one line each
+  });
+
+  it("says when a failure looks outside the code, and gives the check's link", async () => {
+    withPr(PR);
+    ws().setChecks(PR, [{ ...check("Vercel", "failing", "Deployment rate limited"), url: "https://vercel.com/o/r/abc", outside: "the service hit a rate limit" }]);
+    expect(await app.tools.getPrChecks("ada")).toBe(
+      `${heading}\n- Vercel: failing, likely outside the code (the service hit a rate limit) — Deployment rate limited (https://vercel.com/o/r/abc)`,
+    );
+  });
+
+  it("shows what the PR's health says failed, when GitHub's check list isn't set up (the demo)", async () => {
+    ws().commit(app.store.task(taskId)!.branch!, "Fix footer");
+    await app.tools.openPullRequest("ada", { title: "Fix footer", body: "Fixed.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "footer.test.ts" }] });
+    const url = app.store.task(taskId)!.prUrl!;
+    app.store.updateAgent("ada", { taskId }); // sent back to her for CI
+    ws().setHealth(url, { checks: "failing", failing: ["vercel"] });
+    expect(await app.tools.getPrChecks("ada")).toMatch(/:\n- vercel: failing$/);
   });
 
   it("says there are no GitHub checks for a local review branch, without asking GitHub", async () => {

@@ -45,13 +45,16 @@ describe("MCP tools", () => {
     const url = app.store.task(taskId)!.prUrl!;
     // The PR is open, so Ada is free again: send the task back to her and read its checks.
     app.store.updateAgent("ada", { taskId });
-    expect(text(await call(ada, "get_pr_checks"))).toBe("No checks on PR #1 yet.");
+    // Until GitHub's list is set, the demo's checks follow the PR's health: passing.
+    expect(text(await call(ada, "get_pr_checks"))).toBe("Checks on PR #1, as GitHub reports them:\n- CI: passing");
 
     ws.setChecks(url, [
-      { name: "Vercel", state: "failing", description: "Deployment rate limited — retry in 24 hours" },
-      { name: "test (22)", state: "passing", description: null },
+      { name: "Vercel", state: "failing", description: "Deployment rate limited — retry in 24 hours", url: null, outside: null },
+      { name: "test (22)", state: "passing", description: null, url: null, outside: null },
     ]);
-    expect(text(await call(ada, "get_pr_checks"))).toBe("Vercel: failing — Deployment rate limited — retry in 24 hours\ntest (22): passing");
+    expect(text(await call(ada, "get_pr_checks"))).toBe(
+      "Checks on PR #1, as GitHub reports them:\n- Vercel: failing — Deployment rate limited — retry in 24 hours\n- test (22): passing",
+    );
   });
 
   it("runs a task from creation to pull request", async () => {
@@ -96,6 +99,7 @@ describe("MCP tools", () => {
       (app.workspace as MemoryWorkspace).commit("feat/add-a-dark-mode-toggle", "Add dark mode toggle", ["src/theme.ts"]);
       await call(ada, "open_pull_request", { title: "Add toggle", body: "Adds it.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts" }] });
       await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+      await app.tools.whenTestsDone();
 
       // A UI change: the accessibility auditor reads it before the reviewer does.
       expect(text(await call(edsger, "get_my_task"))).toMatch(/don't have a task/);
@@ -300,5 +304,33 @@ describe("MCP tools", () => {
     const twoPicks = await call(ada, "ask_human", { question: "Ship it?", options: [{ label: "Yes", recommended: true }, { label: "No", recommended: true }] });
     expect(text(twoPicks)).toMatch(/Recommend at most one option/);
     expect(app.store.snapshot().actionItems).toHaveLength(1);
+  });
+
+  it("returns report_tests at once, and refuses a second report while Cubicle runs the tests", async () => {
+    const ws = app.workspace as MemoryWorkspace;
+    const margaret = await mcpClient(app, "margaret");
+    try {
+      const created = text(await call(lead, "create_task", { title: "Add a dark mode toggle", description: "Header switch.", goal: "Ship it", acceptance: ["It works"], risk: "low" }));
+      const taskId = /task_\w+/.exec(created)![0];
+      await call(lead, "assign_task", { taskId, workerName: "ada" });
+      ws.commit("feat/add-a-dark-mode-toggle", "Add dark mode toggle", ["src/theme.ts"]);
+      await call(ada, "open_pull_request", { title: "Add toggle", body: "Adds it.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts" }] });
+
+      let finish!: (run: { exitCode: number; output: string }) => void;
+      ws.nextRuns.set("Margaret", new Promise((resolve) => (finish = resolve))); // the run stays open until the test lets it end
+      const first = await call(margaret, "report_tests", { result: "pass", notes: "Fine." });
+      expect(first.isError).toBeFalsy();
+      expect(text(first)).toBe("Cubicle is running `npm run build && npm test` now. You'll hear the result when it ends.");
+
+      const second = await call(margaret, "report_tests", { result: "pass", notes: "Fine." });
+      expect(second.isError).toBe(true);
+      expect(text(second)).toBe(`Cubicle is already running the tests for ${taskId}. You'll be told when they finish.`);
+
+      finish({ exitCode: 0, output: "ok" });
+      await app.tools.whenTestsDone();
+      expect(app.store.task(taskId)!.qa).toMatchObject({ passed: true, verified: true });
+    } finally {
+      await margaret.close();
+    }
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { planMarkdown } from "../../src/server/core/plan.js";
-import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "../../src/server/core/pr-health.js";
+import { checkOutsideReason, checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "../../src/server/core/pr-health.js";
 import { initialState } from "../../src/server/core/team.js";
 import { parseChecks, parseHealth } from "../../src/server/workspace/git.js";
 import type { Task } from "../../src/shared/types.js";
@@ -62,6 +62,102 @@ describe("what Cubicle does with it", () => {
   });
 });
 
+// What gh pr view --json statusCheckRollup really returns for Vercel's limit: no description at all.
+const vercelAsGhSaysIt = {
+  __typename: "StatusContext",
+  context: "Vercel",
+  startedAt: "2026-12-03T12:20:36Z",
+  state: "FAILURE",
+  targetUrl: "https://vercel.com/eternal128s-projects?upgradeToPro=build-rate-limit",
+};
+// The same kind of status with its description, as the commit status API gives it.
+const vercel = {
+  __typename: "StatusContext",
+  context: "Vercel",
+  state: "FAILURE",
+  description: 'Resource is limited - try again in 24 hours (more than 100, code: "api-deployments-free-per-day").',
+  targetUrl: "https://vercel.com/docs/limits",
+};
+const testJob = { __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/o/r/actions/runs/1/job/2" };
+const status = (description: string) => ({ context: "ci", state: "FAILURE", description });
+
+describe("a check that failed for a reason outside the code", () => {
+  it("knows Vercel's deploy limit from what gh really returns", () => {
+    expect(checkOutsideReason(vercelAsGhSaysIt)).toBe("the service's deploy limit was reached");
+    expect(parseHealth({ statusCheckRollup: [vercelAsGhSaysIt] })).toMatchObject({ checks: "none", outside: [{ name: "Vercel" }] });
+    expect(checkOutsideReason({ ...vercelAsGhSaysIt, targetUrl: "https://vercel.com/eternal128s-projects/app/deployments/1" })).toBeNull();
+  });
+
+  it("counts a build that ran out of time as the code's", () => {
+    expect(checkOutsideReason(status("Build was canceled because it exceeded the maximum duration"))).toBeNull();
+    expect(checkOutsideReason(status("Deployment timed out"))).toBeNull();
+  });
+
+  it("counts a check gh returned in a shape it can't read as failed", () => {
+    expect(parseHealth({ statusCheckRollup: [null] }).checks).toBe("failing");
+  });
+
+  it("knows Vercel's daily deploy limit", () => {
+    expect(checkOutsideReason(vercel)).toBe("the service's deploy limit was reached");
+    expect(checkOutsideReason({ ...vercel, description: "Resource is limited - try again in 24 hours" })).toBe("the service's deploy limit was reached");
+    expect(checkOutsideReason({ ...vercel, description: "", targetUrl: "https://vercel.com/x?code=api-deployments-free-per-day" })).not.toBeNull();
+  });
+
+  it("treats a failed GitHub Actions test job as the code's", () => {
+    expect(checkOutsideReason(testJob)).toBeNull();
+  });
+
+  it.each([
+    ["API rate limit exceeded for this account", "the service's rate limit was hit"],
+    ["Deployment rate limited, retry in 24 hours", "the service's rate limit was hit"],
+    ["Monthly quota exceeded", "the service's quota or plan limit was reached"],
+    ["You have reached your usage limit", "the service's quota or plan limit was reached"],
+    ["Canceled by Ignored Build Step", "the service cancelled the check"],
+    ["Deployment was skipped", "the service skipped the check"],
+  ])("knows %j", (description, reason) => {
+    expect(checkOutsideReason(status(description))).toBe(reason);
+  });
+
+  it.each([
+    "",
+    "Deployment has failed",
+    "2 tests failed: rate limit exceeded",
+    "Bundle size quota exceeded",
+    "should reject when the rate limit is exceeded",
+    "3 skipped, 1 failed",
+    "Add a rate limit to the API",
+  ])("blames the code when unsure: %j", (description) => {
+    expect(checkOutsideReason(status(description))).toBeNull();
+  });
+
+  it("blames the code for a check run, even a cancelled one, and for a status with no text", () => {
+    expect(checkOutsideReason({ ...testJob, conclusion: "CANCELLED" })).toBeNull();
+    expect(checkOutsideReason({ context: "ci", state: "FAILURE" })).toBeNull();
+  });
+
+  it("counts it as not run, so the other checks decide", () => {
+    const health = parseHealth({ statusCheckRollup: [vercel, { ...testJob, conclusion: "SUCCESS" }] });
+    expect(health).toMatchObject({ checks: "passing", failing: [], outside: [{ name: "Vercel", reason: "the service's deploy limit was reached" }] });
+    expect(withReadiness(health).ready).toBe(true);
+    expect(parseHealth({ statusCheckRollup: [vercel] })).toMatchObject({ checks: "none", failing: [] });
+    expect(parseHealth({ statusCheckRollup: [vercel, { name: "test", status: "IN_PROGRESS" }] }).checks).toBe("pending");
+    expect(parseHealth({ statusCheckRollup: [vercel, testJob] })).toMatchObject({ checks: "failing", failing: ["test"] });
+  });
+
+  it("keeps a failure it can't read as a failure", () => {
+    expect(parseHealth({ statusCheckRollup: [{ context: "ci", state: "ERROR", description: 42 }] })).toMatchObject({ checks: "failing", failing: ["ci"] });
+  });
+
+  it("notices when it appears or clears, including on a task saved without the field", () => {
+    const saved = withReadiness(healthy);
+    const limited = withReadiness({ ...healthy, outside: [{ name: "Vercel", reason: "r" }] });
+    expect(saved.outside).toBeUndefined();
+    expect(samePr(saved, limited)).toBe(false);
+    expect(samePr(limited, saved)).toBe(false);
+    expect(samePr(saved, withReadiness(healthy))).toBe(true);
+  });
+});
+
 describe("the plan file", () => {
   it("lists tasks by status with who, branch, PR and what they wait for", () => {
     const state = initialState("acme", 2, false);
@@ -82,6 +178,7 @@ describe("the plan file", () => {
 
 describe("parseChecks", () => {
   it("maps check runs and status contexts, keeping a context's description", () => {
+    const checks4 = { context: "Vercel", state: "FAILURE", description: "Deployment rate limited — retry in 24 hours" };
     const checks = parseChecks({
       statusCheckRollup: [
         { name: "test (22)", status: "COMPLETED", conclusion: "SUCCESS" },
@@ -92,13 +189,15 @@ describe("parseChecks", () => {
         { name: "odd", status: "COMPLETED", conclusion: "SOMETHING_NEW" },
       ],
     });
+    const plain = { description: null, url: null, outside: null };
     expect(checks).toEqual([
-      { name: "test (22)", state: "passing", description: null },
-      { name: "lint", state: "pending", description: null },
-      { name: "build", state: "failing", description: null },
-      { name: "Vercel", state: "failing", description: "Deployment rate limited — retry in 24 hours" },
-      { name: "other", state: "pending", description: null },
-      { name: "odd", state: "pending", description: null },
+      { name: "test (22)", state: "passing", ...plain },
+      { name: "lint", state: "pending", ...plain },
+      { name: "build", state: "failing", ...plain },
+      // Read the same way as parseHealth: this one failed outside the code.
+      { name: "Vercel", state: "failing", description: "Deployment rate limited — retry in 24 hours", url: null, outside: parseHealth({ statusCheckRollup: [checks4] }).outside![0]!.reason },
+      { name: "other", state: "pending", ...plain },
+      { name: "odd", state: "pending", ...plain },
     ]);
   });
 
@@ -107,7 +206,13 @@ describe("parseChecks", () => {
     expect(parseChecks(null)).toEqual([]);
     expect(parseChecks({ statusCheckRollup: null })).toEqual([]);
     expect(parseChecks({ statusCheckRollup: "nope" })).toEqual([]);
-    expect(parseChecks({ statusCheckRollup: [7, null, { name: 5, state: "SUCCESS" }] })).toEqual([{ name: "a check", state: "passing", description: null }]);
+    // An entry that can't be read at all counts as failing, as in parseHealth: never as a pass.
+    expect(parseChecks({ statusCheckRollup: [7, null, { name: 5, state: "SUCCESS" }] })).toEqual([
+      { name: "a check", state: "failing", description: null, url: null, outside: null },
+      { name: "a check", state: "failing", description: null, url: null, outside: null },
+      { name: "a check", state: "passing", description: null, url: null, outside: null },
+    ]);
+    expect(parseHealth({ statusCheckRollup: [7] }).checks).toBe("failing");
   });
 
   it("agrees with parseHealth about what is failing", () => {

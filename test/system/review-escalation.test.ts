@@ -53,6 +53,7 @@ async function toReview() {
   ws.commit(task().branch!, "Work on search", ["src/search.ts"]);
   await app.tools.openPullRequest("ada", handoff);
   await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+  await app.tools.whenTestsDone();
   expect(app.store.agent("edsger")!.taskId).toBe(task().id);
 }
 

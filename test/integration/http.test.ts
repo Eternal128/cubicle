@@ -1,6 +1,7 @@
 import { request } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../../src/server/app.js";
+import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
 import { demoApp } from "../helpers.js";
 
 let app: App;
@@ -89,6 +90,49 @@ describe("HTTP API", () => {
     const task = app.store.addTask("T", "D");
     const res = await fetch(url(`/api/tasks/${task.id}/done`), { method: "POST" });
     expect(res.status).toBe(409);
+  });
+
+  it("serves a task's diff, and answers 404 with a sentence when there isn't one", async () => {
+    const ws = app.workspace as MemoryWorkspace;
+    const task = app.store.addTask("Add a footer", "D");
+    const none = await fetch(url(`/api/tasks/${task.id}/diff`));
+    expect(none.status).toBe(404);
+    expect((await none.json()).error).toBe('"Add a footer" has no branch yet, so there\'s no diff.');
+    const unknown = await fetch(url("/api/tasks/task_nope/diff"));
+    expect(unknown.status).toBe(404);
+    expect((await unknown.json()).error).toBe("No task task_nope.");
+
+    app.store.updateTask(task.id, { branch: "feat/footer" });
+    expect(await (await fetch(url(`/api/tasks/${task.id}/diff`))).json()).toEqual({ patch: "", cut: false });
+    ws.commit("feat/footer", "Add it", ["src/footer.ts"]);
+    const diff = await (await fetch(url(`/api/tasks/${task.id}/diff`))).json();
+    expect(diff.patch).toContain("diff --git a/src/footer.ts b/src/footer.ts");
+    ws.commit("feat/footer", "Huge", Array.from({ length: 4000 }, (_, i) => `src/generated/file-${i}.ts`));
+    const huge = await (await fetch(url(`/api/tasks/${task.id}/diff`))).json();
+    expect(huge.cut).toBe(true);
+    expect(huge.patch).toHaveLength(200_000);
+  });
+
+  it("takes a comment on a line, and refuses missing or empty fields", async () => {
+    const task = app.store.addTask("Add a footer", "D");
+    app.store.updateTask(task.id, { status: "assigned", assigneeId: "ada", branch: "feat/footer" });
+    const post = (body: object, id = task.id) => fetch(url(`/api/tasks/${id}/comments`), { method: "POST", body: JSON.stringify(body) });
+    const good = { path: "src/footer.ts", line: 2, body: "Name this." };
+    for (const field of ["path", "line", "body"] as const) {
+      const missing = await post({ ...good, [field]: undefined });
+      expect(missing.status).toBe(400);
+      expect((await missing.json()).error).toContain(field);
+    }
+    expect((await post({ ...good, path: " " })).status).toBe(400);
+    expect((await post({ ...good, body: "" })).status).toBe(400);
+    expect((await post({ ...good, line: 0 })).status).toBe(400);
+    expect(app.store.task(task.id)!.pendingComments).toBeUndefined();
+
+    expect((await post(good, "task_nope")).status).toBe(404);
+    const ok = await post(good);
+    expect(ok.status).toBe(200);
+    expect(app.store.task(task.id)!.pendingComments).toMatchObject([good]);
+    app.orchestrator.stop();
   });
 });
 
