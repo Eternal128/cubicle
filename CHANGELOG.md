@@ -63,6 +63,8 @@
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 - A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
 - The top bar's controls no longer slide over each other. On a phone they covered the Office and Blog tabs, and at 1024px the team status. On a phone the run button now shows only its icon, the shortcut list (no keyboard) makes way, and the site tabs offer only the other page. The layout test now checks that no two top-bar controls overlap.
+- A Codex team's briefs no longer tell agents to load skills with a Skill tool Codex doesn't have. Skills are for Claude Code teams.
+- On the blog page, the top bar's buttons stay at the right edge instead of sliding into the middle.
 - On a phone, the page no longer scrolls past the end of the app. The message box's hidden label sat outside the side panel's scroll area, so the page grew as the chat did.
 
 ### The website: a way to the repo, and the blog

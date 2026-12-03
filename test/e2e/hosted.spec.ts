@@ -424,6 +424,9 @@ test("the hosted demo keeps a link to the repo, and has the engineering blog", a
   await expect(page).toHaveURL(/#\/blog$/);
   await expect(page.getByRole("heading", { level: 1, name: "How Cubicle is built" })).toBeVisible();
   await expect(site.getByRole("link", { name: "Blog" })).toHaveAttribute("aria-current", "page");
+  // Without the team's status in the middle, the GitHub button still sits at the right edge.
+  const github = (await page.getByRole("link", { name: /^GitHub/ }).boundingBox())!;
+  expect(page.viewportSize()!.width - (github.x + github.width)).toBeLessThan(24);
   const posts = page.getByRole("list", { name: "Posts, newest first" }).getByRole("listitem");
   await expect(posts.first()).toBeVisible();
 

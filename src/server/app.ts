@@ -215,7 +215,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     afterTurn: (agentId) => tools?.afterTurn(agentId),
     resumePlan: () => tools?.resumePlan(),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
-    agentSkills: () => liveConfig.agentSkills,
+    // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
+    agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
   });
   tools = new ToolHost(
     store,
