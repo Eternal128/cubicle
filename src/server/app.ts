@@ -205,6 +205,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
     resumePlan: () => tools?.resumePlan(),
+    reground: (agentId) => tools!.reground(agentId),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
     agentSkills: () => liveConfig.agentSkills,
   });

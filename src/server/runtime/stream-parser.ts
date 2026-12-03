@@ -60,6 +60,7 @@ export class StreamParser {
 
     switch (msg.type) {
       case "system":
+        if (msg.subtype === "compact_boundary") return [{ type: "compaction" }];
         return msg.subtype === "init" && msg.session_id ? [{ type: "session", sessionId: msg.session_id }] : [];
 
       case "assistant": {

@@ -15,6 +15,11 @@ const transcript = [
 ].map((l) => JSON.stringify(l));
 
 describe("StreamParser", () => {
+  it("turns a compact_boundary system line into a compaction event", () => {
+    const line = { type: "system", subtype: "compact_boundary", session_id: "sess-123", compact_metadata: { trigger: "auto", pre_tokens: 150000 } };
+    expect(new StreamParser().feed(JSON.stringify(line))).toEqual([{ type: "compaction" }]);
+  });
+
   it("turns a transcript into agent events", () => {
     const parser = new StreamParser();
     const events = transcript.flatMap((line) => parser.feed(line));

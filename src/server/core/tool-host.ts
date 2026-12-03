@@ -927,6 +927,20 @@ export class ToolHost {
 
   // ---- worker ----
 
+  /** The task an agent holds, as it was first told, for after its context is compacted. */
+  async reground(agentId: string): Promise<string> {
+    const agent = this.agent(agentId);
+    let text: string;
+    if (agent.role === "worker") {
+      const task = this.currentTask(agent);
+      const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
+      text = assignmentNotice(task, task.branch!, ticket?.branch ?? undefined);
+    } else {
+      text = await this.getMyTask(agentId); // a checker's notice and get_my_task are the same text
+    }
+    return `Your context was compacted, so here is your task again. It isn't new work: carry on from where you are.\n\n${text}`;
+  }
+
   async getMyTask(agentId: string): Promise<string> {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker", ...CHECKER_ROLES);
