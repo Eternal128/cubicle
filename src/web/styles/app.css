@@ -613,15 +613,19 @@ code,
   .app {
     --rail-w: 360px;
   }
+  /* Too narrow to centre the status between two equal halves: the controls take what they need, the status the rest. */
+  .topbar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .topbar-run {
+    justify-content: center;
+  }
 }
 @media (max-width: 1023px) {
   .topbar .repo,
   .topbar .spend,
   .topbar .badge-demo {
     display: none;
-  }
-  .topbar {
-    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 }
 
@@ -2583,6 +2587,17 @@ kbd {
   }
   .site-nav a {
     padding: 5px 8px;
+  }
+}
+
+@media (max-width: 520px) {
+  /* Every control still fits on a phone: the run button keeps only its icon (and its name for screen
+     readers), the shortcut list makes way (no keyboard), and the site tabs offer only the other page. */
+  .topbar .run-btn .btn-label,
+  .topbar .help-btn,
+  .topbar .run-summary,
+  .topbar:has(.topbar-run) .site-nav a[aria-current="page"] {
+    display: none;
   }
 }
 

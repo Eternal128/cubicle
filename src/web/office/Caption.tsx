@@ -10,8 +10,10 @@ import { useEffect, useRef, useState } from "react";
 import type { TeamState } from "../../shared/types.js";
 import { latestLine, type Line } from "./dialog.js";
 
-export function Caption({ state, onSelect }: { state: TeamState; onSelect: (agentId: string) => void }) {
-  const now = useNow(500);
+export function Caption({ state, onSelect, clock }: { state: TeamState; onSelect: (agentId: string) => void; clock?: number }) {
+  // A replay passes its own clock, so lines show when they were said in the replay, not now.
+  const realNow = useNow(500);
+  const now = clock ?? realNow;
   const [focused, setFocused] = useState(false);
   const kept = useRef<{ agentId: string; line: Line } | null>(null);
   const latest = latestLine(state, now);

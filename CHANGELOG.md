@@ -62,6 +62,7 @@
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 - A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
+- The top bar's controls no longer slide over each other. On a phone they covered the Office and Blog tabs, and at 1024px the team status. On a phone the run button now shows only its icon, the shortcut list (no keyboard) makes way, and the site tabs offer only the other page. The layout test now checks that no two top-bar controls overlap.
 - On a phone, the page no longer scrolls past the end of the app. The message box's hidden label sat outside the side panel's scroll area, so the page grew as the chat did.
 
 ### The website: a way to the repo, and the blog
@@ -141,6 +142,11 @@
 - **From an issue** in the chat lists your repo's open issues. Hand one to the lead, and the task it becomes opens a PR with `Closes #N`, so merging it closes the issue.
 - Cubicle fetches the issue itself and quotes it to the lead as someone else's words. A task can only link an issue you handed over.
 - While a ticket is open, issues wait: a ticket's parts ship in its one PR, so none of them could close an issue. The picker loads only when you open it.
+
+### Session replay (bet)
+- Press <kbd>r</kbd> or the replay button in the top bar to watch the session again in the office: people walk, type and talk as they did, the board fills and the chat grows. Play, pause (<kbd>Space</kbd>), 1× to 64×, and a scrubber. Quiet stretches play as 5 seconds, so a night's work plays in minutes.
+- Built from `.cubicle/events.jsonl` (served at `/api/history`, reading back across a rotated log) or, in the demos, from memory. Read-only: questions, the composer and agents' desks stay with the live team, and back to live is one click.
+- The player is a strip under the top bar, never over the office, and loads only when you start a replay.
 
 ## 1.0.1
 

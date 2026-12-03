@@ -190,6 +190,41 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
 
+test("you can replay the session, scrub back to the start, and return to live", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+
+  await page.keyboard.press("r");
+  const bar = page.getByRole("region", { name: "Replay" });
+  await expect(bar.getByRole("button", { name: /^Pause/ })).toBeVisible();
+  // Nothing that acts on the live team shows in a replay: no questions, no composer, no agent's desk.
+  await expect(needsYou).toBeHidden();
+  await expect(page.locator("#chat-input")).toHaveCount(0);
+  await page.keyboard.press("2");
+  await expect(page.locator(".drawer")).toHaveCount(0);
+  // The live team's waiting work is still counted, so you know to come back.
+  await expect(bar).toContainText("1 waiting for you now");
+
+  // Space pauses; back to the very start, nothing has been said yet.
+  await page.keyboard.press(" ");
+  await expect(bar.getByRole("button", { name: /^Play/ })).toBeVisible();
+  const scrub = bar.getByRole("slider", { name: /Position/ });
+  await scrub.fill("0");
+  await expect(page.locator(".msg")).toHaveCount(0);
+  await expect(page.locator(".suggestion").first()).toBeHidden();
+
+  // Scrub to the end: the plan is back.
+  await scrub.fill((await scrub.getAttribute("max"))!);
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible();
+
+  await bar.getByRole("button", { name: "Back to live" }).click();
+  await expect(bar).toBeHidden();
+  await expect(page.locator("#chat-input")).toBeVisible();
+  await expect(needsYou).toContainText("Here's my plan");
+});
+
 test("you can hand the lead a GitHub issue, and its task closes it", async ({ page }) => {
   await page.goto("/?speed=fast");
   await page.getByRole("button", { name: "From an issue" }).click();
@@ -352,6 +387,16 @@ for (const [width, height] of [
       const box = (await button.boundingBox())!;
       expect(box.x + box.width, "a top-bar button runs off the screen").toBeLessThanOrEqual(width);
     }
+    // No two top-bar controls overlap (a crowded bar used to slide the buttons over the site tabs).
+    const overlaps = await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll(".topbar .logo, .topbar .site-nav a, .topbar-run, .topbar-right > *")]
+        .map((el) => ({ name: el.getAttribute("aria-label") ?? el.textContent?.trim() ?? el.className, box: el.getBoundingClientRect() }))
+        .filter(({ box }) => box.width > 0 && box.height > 0);
+      return boxes.flatMap((a, i) =>
+        boxes.slice(i + 1).filter((b) => a.box.left < b.box.right - 0.5 && b.box.left < a.box.right - 0.5).map((b) => `${a.name} / ${b.name}`),
+      );
+    });
+    expect(overlaps, "top-bar controls overlap").toEqual([]);
     const start = (await needsYou.getByRole("button", { name: /^Start/ }).boundingBox())!;
     expect(start.x + start.width).toBeLessThanOrEqual(width);
 
