@@ -52,6 +52,7 @@ const host = new ToolHost(
   (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
   {
     approvePlans: () => config.approvePlans,
+    leadBusy: () => orchestrator.isBusy(store.lead().id),
     sandbox: () => config.sandbox,
     allowWebsite: (domain) => {
       config = { ...config, sandbox: { ...config.sandbox, allowedDomains: [...new Set([...config.sandbox.allowedDomains, domain])] } };

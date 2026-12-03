@@ -84,7 +84,8 @@ export interface App {
   /** The current setting: should agents mid-turn keep working when Cubicle closes? */
   keepAgentsRunning(): boolean;
   /** Starts the team if it's stopped and gives the lead a request: the same as typing it in the chat. */
-  ask(request: string): void;
+  /** Sends the lead a request. With a branch, it's one ticket, built in parts and shipped on that branch. */
+  ask(request: string, branch?: string): Promise<void>;
   /** Secret-looking variables in your shell that agents don't get. */
   withheldEnv: string[];
 }
@@ -203,6 +204,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     {
       testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
       approvePlans: () => liveConfig.approvePlans,
+      leadBusy: () => orchestrator.isBusy(store.lead().id),
       sandbox: () => liveConfig.sandbox,
       allowWebsite: (domain) => {
         const sandbox = { ...liveConfig.sandbox, allowedDomains: [...new Set([...liveConfig.sandbox.allowedDomains, domain])] };
@@ -278,9 +280,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
     // A Codex turn is a child of this process and can't be picked up again, so it stops with Cubicle.
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime !== "codex",
-    ask(request) {
+    async ask(request, branch) {
       if (!store.running) orchestrator.start();
-      tools.humanMessage(request);
+      if (branch) await tools.startTicket(request, branch);
+      else tools.humanMessage(request);
     },
     async close(closeOptions = {}) {
       clearInterval(sync);

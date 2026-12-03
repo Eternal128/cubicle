@@ -181,6 +181,16 @@ export interface Task {
   spec?: TaskSpec;
   /** In a plan the human hasn't started yet: it can't be assigned until they do. */
   awaitingApproval?: boolean;
+  /**
+   * A ticket: one branch the human named. The team builds it in parts, at the
+   * same time; Cubicle folds each finished part into this task's branch, then
+   * checks the whole branch and opens one pull request for it.
+   */
+  ticket?: boolean;
+  /** The ticket this task is a part of (its id). A part is built on a private branch and never pushed on its own. */
+  partOf?: string;
+  /** A part: the order it was folded into its ticket (1 for the first). */
+  foldedNo?: number;
   /** The builder's handoff: how each acceptance criterion was met, and how it was tested. */
   build?: BuildReport;
   /** The checks after building, in order. */
