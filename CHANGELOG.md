@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Every agent has skills
+
+- Each agent now works with engineering skills from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), rewritten for Cubicle: 15 skills in `agent-skills/`. Every builder plans in small tested slices, writes the failing test first, debugs from the root cause and keeps the change simple. Then each specialty adds its own: frontend UI and accessibility; API design, security and logging for backend; test engineering; CI; docs. The lead plans with a planning skill, QA with test engineering, and each checker with the skill for what it checks.
+- An agent sees its skills' one-line descriptions and loads the full text only when the work calls for it, so a turn that doesn't need a skill costs about the same as before.
+- The skills follow Cubicle's rules: they never tell an agent to push, branch, write plan files, wait for you mid-turn, use a browser or run a command it isn't allowed. A test checks every skill for this.
+- The agent's drawer lists their skills, and the office shows when someone reads one ("Reading the test driven development skill").
+- The reviewer now reads the tests first, checks each finding against the code around it before reporting it, and treats a quietly lowered bar (a skipped test, a silenced check, a moved threshold) as something to fix. QA covers boundaries, errors and repeats, and reports a lowered bar as a failure.
+
 ### The same team for less
 
 - A new `costProfile` setting (Settings, Running tab) picks each role's model and effort:
@@ -54,6 +62,11 @@
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 - A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
+
+### The website: a way to the repo, and the blog
+
+- The hosted demo's top bar has a **GitHub** button that's always there. The demo note links to the repo too, but once you closed it there was no way back.
+- A **Blog** tab next to **Office** opens the engineering blog: why Cubicle is built the way it is, read from `docs/decisions/blog`. Each post has its contents on the side, links to the decisions on GitHub, and works with the back button and in a shared link (`#/blog/<post>`). The blog loads only when you open it, so the office opens no slower.
 
 ### One ticket, one branch, the whole team on it
 - `cubicle --branch feature/PROJ-123-add-retry "PROJ-123: …"` ships the request as one ticket, on the branch you name. The lead splits it into parts, and every builder works on one at the same time, each in their own copy.

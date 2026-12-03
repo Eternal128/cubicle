@@ -28,7 +28,7 @@ describe("MCP tools", () => {
   it("gives each role only its own tools", async () => {
     const leadTools = (await lead.listTools()).tools.map((t) => t.name).sort();
     const workerTools = (await ada.listTools()).tools.map((t) => t.name).sort();
-    expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "edit_task", "list_tasks", "send_message"]);
+    expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "drop_task", "edit_task", "list_tasks", "send_message"]);
     expect(workerTools).toEqual(["ask_human", "get_my_task", "list_tasks", "open_pull_request", "reply_to_review", "request_website", "send_message", "update_task"]);
   });
 
@@ -131,6 +131,30 @@ describe("MCP tools", () => {
     expect(text(await call(lead, "assign_task", { taskId: t2, workerName: "Zed" }))).toMatch(/No worker called "Zed".*Ada, Linus/);
     expect(text(await call(lead, "create_task", { title: "one", description: "dup", goal: "Ship it", acceptance: ["It works"], risk: "low" }))).toMatch(/already an open task/);
     expect(text(await call(ada, "send_message", { to: "Nobody", text: "hi" }))).toMatch(/No one called/);
+  });
+
+  it("lets the lead drop a task nobody has started, and only that", async () => {
+    const make = async (title: string, more: Record<string, unknown> = {}) =>
+      /task_\w+/.exec(text(await call(lead, "create_task", { title, description: "x", goal: "Ship it", acceptance: ["It works"], risk: "low", ...more })))![0];
+    const toggle = await make("Add a dark mode toggle");
+    const cart = await make("Add cart tests");
+    const after = await make("Polish the cart page", { dependsOn: [cart] });
+
+    // Something waits for it: say what, and how to fix that first.
+    const waited = await call(lead, "drop_task", { taskId: cart });
+    expect(waited.isError).toBe(true);
+    expect(text(waited)).toContain(`${after} "Polish the cart page" waits for ${cart}. Change what it waits for with edit_task, or drop it first.`);
+
+    // Started work isn't dropped from under its builder.
+    await call(lead, "assign_task", { taskId: toggle, workerName: "Ada" });
+    const started = await call(lead, "drop_task", { taskId: toggle });
+    expect(started.isError).toBe(true);
+    expect(text(started)).toMatch(/is assigned; only tasks nobody has started can be dropped/);
+
+    expect(text(await call(lead, "drop_task", { taskId: after }))).toBe(`Dropped ${after} "Polish the cart page".`);
+    expect(text(await call(lead, "drop_task", { taskId: cart }))).toBe(`Dropped ${cart} "Add cart tests".`);
+    expect(app.store.tasks().map((t) => t.title)).toEqual(["Add a dark mode toggle"]);
+    expect((await ada.listTools()).tools.map((t) => t.name)).not.toContain("drop_task");
   });
 
   it("holds a planned task until the human starts the plan", async () => {

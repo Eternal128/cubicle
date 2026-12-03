@@ -60,7 +60,7 @@ describe("the Claude Code command", () => {
   const ada = makeWorker({ name: "Ada", skill: "frontend", model: null });
   const turn = { agent: ada, brief: "", cwd: "/r", mcpUrl: "", budgetUsd: 1 };
   const flag = (args: string[], name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-  const all = { effort: true, excludeDynamic: true };
+  const all = { effort: true, excludeDynamic: true, pluginDir: true };
 
   it("passes the profile's model and effort", () => {
     const args = claudeArgs({ ...turn, spend: { model: "sonnet", effort: "medium" } }, "/tmp/m.json", { flags: all });
@@ -70,7 +70,7 @@ describe("the Claude Code command", () => {
   });
 
   it("leaves out flags the installed Claude Code doesn't have", () => {
-    const args = claudeArgs({ ...turn, spend: { model: "sonnet", effort: "medium" } }, "/tmp/m.json", { flags: { effort: false, excludeDynamic: false } });
+    const args = claudeArgs({ ...turn, spend: { model: "sonnet", effort: "medium" } }, "/tmp/m.json", { flags: { effort: false, excludeDynamic: false, pluginDir: false } });
     expect(flag(args, "--model")).toBe("sonnet");
     expect(args).not.toContain("--effort");
     expect(args).not.toContain("--exclude-dynamic-system-prompt-sections");
@@ -86,13 +86,13 @@ describe("the Claude Code command", () => {
   it("finds the newer flags in claude --help, and assumes none when it can't run it", () => {
     const dir = mkdtempSync(join(tmpdir(), "cubicle-flags-"));
     const fake = join(dir, "claude");
-    writeFileSync(fake, "#!/bin/sh\necho '  --effort <level>  Effort level'\necho '  --exclude-dynamic-system-prompt-sections'\n");
+    writeFileSync(fake, "#!/bin/sh\necho '  --effort <level>  Effort level'\necho '  --exclude-dynamic-system-prompt-sections'\necho '  --plugin-dir <path>'\n");
     chmodSync(fake, 0o755);
-    expect(detectFlags(fake)).toEqual({ effort: true, excludeDynamic: true });
+    expect(detectFlags(fake)).toEqual({ effort: true, excludeDynamic: true, pluginDir: true });
     const old = join(dir, "old-claude");
     writeFileSync(old, "#!/bin/sh\necho '  --model <model>'\n");
     chmodSync(old, 0o755);
-    expect(detectFlags(old)).toEqual({ effort: false, excludeDynamic: false });
-    expect(detectFlags(join(dir, "missing"))).toEqual({ effort: false, excludeDynamic: false });
+    expect(detectFlags(old)).toEqual({ effort: false, excludeDynamic: false, pluginDir: false });
+    expect(detectFlags(join(dir, "missing"))).toEqual({ effort: false, excludeDynamic: false, pluginDir: false });
   });
 });

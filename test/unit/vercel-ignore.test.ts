@@ -34,6 +34,11 @@ describe("decideBuild (Vercel's ignored build step)", () => {
     }
   });
 
+  it("builds a preview for a blog post, which the demo's Blog tab shows", () => {
+    expect(decide({ ref: "feat/x", message: "Add a post", changedFiles: ["docs/decisions/blog/2026-12-03-a-post.md"] }).build).toBe(true);
+    expect(decide({ ref: "feat/x", message: "Add an ADR", changedFiles: ["docs/decisions/022-x.md"] }).build).toBe(false);
+  });
+
   it("builds when git couldn't tell what changed", () => {
     expect(decide({ ref: "feat/x", message: "Change", changedFiles: null }).build).toBe(true);
   });

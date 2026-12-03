@@ -14,6 +14,7 @@ import {
   requestWebsiteInput,
   assignTaskInput,
   createTaskInput,
+  dropTaskInput,
   editTaskInput,
   openPullRequestInput,
   sendMessageInput,
@@ -40,7 +41,7 @@ async function respond(fn: () => string | Promise<string>): Promise<ToolResult> 
 const AUDITOR_TOOLS = ["list_tasks", "get_my_task", "submit_review", "send_message", "ask_human"];
 
 export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
-  lead: ["list_tasks", "create_task", "edit_task", "assign_task", "send_message", "ask_human"],
+  lead: ["list_tasks", "create_task", "edit_task", "drop_task", "assign_task", "send_message", "ask_human"],
   worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human", "request_website"],
   qa: ["list_tasks", "get_my_task", "report_tests", "send_message", "ask_human", "request_website"],
   // The auditors and the reviewer read and judge; they share one hand-back tool.
@@ -103,6 +104,14 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
       "edit_task",
       { description: "Change a backlog task's title, description or what it waits for, before anyone starts it.", inputSchema: editTaskInput },
       (input) => respond(() => tools.editTask(id, input)),
+    );
+  }
+
+  if (has("drop_task")) {
+    server.registerTool(
+      "drop_task",
+      { description: "Take a task nobody has started off the board, when the human no longer wants it or the plan changed.", inputSchema: dropTaskInput },
+      (input) => respond(() => tools.dropTask(id, input)),
     );
   }
 

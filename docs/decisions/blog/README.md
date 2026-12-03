@@ -13,6 +13,7 @@ Written by James William Hanzell ([@Eternal128](https://github.com/Eternal128)),
 | 2026-12-01 | [Sandboxing agents without Docker](2026-12-01-sandboxing-without-docker.md) | [020](../020-sandboxed-commands.md) |
 | 2026-12-01 | [One import cost the office 38 KB](2026-12-01-one-import-cost-38-kb.md) | none (a performance fix) |
 | 2026-12-02 | [One ticket, one branch, the whole team on it](2026-12-02-one-ticket-whole-team.md) | [023](../023-tickets.md), [007](../007-never-merge.md) |
+| 2026-12-02 | [Giving every agent a craft, without giving it contradictions](2026-12-02-skills-for-every-agent.md) | [024](../024-agent-skills.md) |
 
 ## When to write one
 
@@ -30,6 +31,7 @@ Small, obvious choices don't need a post. An ADR, or a good commit message, is e
 | Rule | Detail |
 | --- | --- |
 | File name | `YYYY-MM-DD-<slug>.md`, in this folder. Add a row to the table above, newest last. |
+| Where it shows | Here on GitHub, and on the hosted demo's Blog tab, which reads this folder. Start with `# Title`, then the italic line (`*date · author · ADRs*`), then the opening paragraph: the tab uses them for the list. |
 | Voice | First person, as James. "I tried X. It broke because Y." |
 | Start with the problem | What hurt, with a concrete example, before any solution. |
 | Show the options | What else was on the table, and why it lost. Be fair to it. |
