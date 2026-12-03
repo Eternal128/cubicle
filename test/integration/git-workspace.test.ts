@@ -70,6 +70,12 @@ describe("GitWorkspace", () => {
     expect(git(repo, "branch", "--list", "feat/keep-me")).toContain("feat/keep-me");
   });
 
+  it("has no issues to offer when the repo isn't on GitHub", async () => {
+    const ws = await GitWorkspace.open(repo);
+    expect(await ws.listIssues()).toBeNull();
+    expect(await ws.issue(1)).toBeNull();
+  });
+
   it("saves uncommitted work, new files included, before clearing a desk", async () => {
     const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/half-done");

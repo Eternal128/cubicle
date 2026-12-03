@@ -232,6 +232,17 @@ export interface Task {
   /** When work on it first started (in progress), and when it was done. */
   startedAt?: number;
   doneAt?: number;
+  /** The GitHub issue this task resolves: its pull request closes it. */
+  issue?: number;
+}
+
+/** An open GitHub issue you can hand to the team. */
+export interface Issue {
+  number: number;
+  title: string;
+  body: string;
+  labels: string[];
+  url: string;
 }
 
 /** How an open pull request is doing. */
@@ -318,6 +329,8 @@ export interface TeamState {
   stack?: ProjectStack | null;
   /** Agents that kept working while Cubicle was closed, picked back up at this start. */
   resumed?: { names: string[]; at: number } | null;
+  /** GitHub issues the human handed to the lead that no task has linked yet. */
+  handedIssues?: number[];
   running: boolean;
   demo: boolean;
   agents: Agent[];
@@ -363,6 +376,9 @@ export type ServerEvent =
   | { type: "action"; item: ActionItem }
   | { type: "log"; entry: LogEntry }
   | { type: "team"; running: boolean };
+
+/** A recorded event and when it happened: one line of .cubicle/events.jsonl, and what replay plays. */
+export type HistoryEvent = ServerEvent & { at: number };
 
 export const TASK_COLUMNS: { status: TaskStatus; label: string; short: string; hint: string }[] = [
   { status: "backlog", label: "Backlog", short: "WAITING", hint: "Waiting on another task to be merged" },

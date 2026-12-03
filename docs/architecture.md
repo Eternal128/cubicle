@@ -61,7 +61,7 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | Tool | Dr. Deadline (lead) | Workers | What it does |
 | --- | :-: | :-: | --- |
 | `list_tasks` | ✓ | ✓ | The board: every task, who has it, its PR |
-| `create_task` | ✓ | | Write up a task **with its spec**: goal, acceptance criteria, edge cases, risk tier. Cubicle checks it before it can be assigned. |
+| `create_task` | ✓ | | Write up a task **with its spec**: goal, acceptance criteria, edge cases, risk tier. Cubicle checks it before it can be assigned. With `issue`, its PR closes that GitHub issue (only one you handed over). |
 | `edit_task` | ✓ | | Fix a task nobody has started yet |
 | `drop_task` | ✓ | | Take a task nobody has started off the board, when you no longer want it |
 | `assign_task` | ✓ | | Give a task to a free worker. Cubicle makes their branch and wakes them. |
