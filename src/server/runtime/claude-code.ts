@@ -94,7 +94,12 @@ export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "
  * start, the agent doesn't run, and it can't retry a command outside it.
  */
 export function agentSettings(sandbox?: SandboxSettings): string {
-  return JSON.stringify({
+  return JSON.stringify(agentSettingsObject(sandbox));
+}
+
+/** agentSettings() as an object, for the Agent SDK, which takes settings in-process. */
+export function agentSettingsObject(sandbox?: SandboxSettings): Record<string, unknown> {
+  return {
     includeCoAuthoredBy: false,
     attribution: { commit: "", pr: "" },
     ...(sandbox?.enabled
@@ -108,7 +113,7 @@ export function agentSettings(sandbox?: SandboxSettings): string {
           },
         }
       : {}),
-  });
+  };
 }
 
 /** Newer Claude Code flags Cubicle uses when the installed version has them. */
@@ -185,13 +190,17 @@ export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { 
  * mcpConfig(): the secret goes in a private file, never on the command line
  * where other users on the machine could read it with `ps`.
  */
-export function claudeArgs(
-  request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">,
-  mcpConfigPath: string,
-  options: ClaudeCodeOptions = {},
-  /** This agent's skill pack, from skillPack(). */
-  pluginDir: string | null = null,
-): string[] {
+/** What one agent may do in a turn: its tools, its permission mode, whose settings apply and its model. */
+export interface TurnRules {
+  readOnly: boolean;
+  allowed: string[];
+  denied: string[];
+  userSettingsOnly: boolean;
+  model: string | undefined;
+}
+
+/** The rules for one turn, shared by the CLI (claudeArgs) and the Agent SDK runtime. */
+export function turnRules(request: Pick<TurnRequest, "agent" | "spend">, options: Pick<ClaudeCodeOptions, "mcpServers" | "workerAllowedTools" | "model"> = {}): TurnRules {
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
   // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
@@ -204,6 +213,17 @@ export function claudeArgs(
   const userSettingsOnly = role === "qa" || isAuditor(role);
   // The cost profile decides when it's given (an agent's or the team's model still wins inside it).
   const model = request.spend ? request.spend.model : request.agent.model || options.model;
+  return { readOnly, allowed, denied, userSettingsOnly, model: model || undefined };
+}
+
+export function claudeArgs(
+  request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">,
+  mcpConfigPath: string,
+  options: ClaudeCodeOptions = {},
+  /** This agent's skill pack, from skillPack(). */
+  pluginDir: string | null = null,
+): string[] {
+  const { readOnly, allowed, denied, userSettingsOnly, model } = turnRules(request, options);
 
   return [
     "-p",

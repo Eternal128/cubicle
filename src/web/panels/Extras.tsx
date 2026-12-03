@@ -11,6 +11,7 @@ export const SHORTCUTS: [string, string][] = [
   ["a", "Activity feed"],
   ["w", "What happened since you last caught up"],
   ["$", "What the work cost"],
+  ["r", "Replay the session (Space plays or pauses)"],
   ["1–9", "Open an agent (1 is the lead)"],
   ["+ / − / 0", "Zoom in, out, fit"],
   ["Arrows", "Move around when zoomed in"],

@@ -107,6 +107,25 @@ describe("cubicle doctor", () => {
     });
   });
 
+  describe("with the Agent SDK runtime", () => {
+    const SDK = { ...READY, "claude --version": null };
+    const opts = (env: Record<string, string> = {}) => ({ ...LINUX, runtime: "agent-sdk" as const, env });
+
+    it("needs an API key, not a Claude Code install", async () => {
+      const checks = await runChecks("/repo", machine(SDK), "v22.17.0", opts({ ANTHROPIC_API_KEY: "sk-ant-test" }));
+      expect(checks.some((c) => c.name === "Claude Code")).toBe(false);
+      expect(checks.find((c) => c.name === "Anthropic API key")).toMatchObject({ ok: true, detail: "ANTHROPIC_API_KEY is set" });
+      expect(checks.find((c) => c.name === "Sandbox")).toBeDefined();
+      expect(formatChecks(checks).ok).toBe(true);
+    });
+
+    it("fails without a key, and says where to get one", async () => {
+      const checks = await runChecks("/repo", machine(SDK), "v22.17.0", opts());
+      expect(checks.find((c) => c.name === "Anthropic API key")).toMatchObject({ ok: false, required: true, fix: expect.stringMatching(/platform\.claude\.com/) });
+      expect(formatChecks(checks).ok).toBe(false);
+    });
+  });
+
   it("fails outside a repo and skips the repo-only checks", async () => {
     const checks = await runChecks("/tmp", machine({ "git --version": "git version 2", "claude --version": "2" }), "v22.17.0", LINUX);
     expect(checks.find((c) => c.name === "Repository")).toMatchObject({ ok: false });

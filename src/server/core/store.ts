@@ -75,6 +75,8 @@ export class Store {
             taskId: old.taskId,
             branch: old.branch,
             paused: old.paused ?? false,
+            // The session is resumed, so its context figure still holds.
+            ...(old.context ? { context: old.context } : {}),
             ...(old.rateLimitedUntil ? { rateLimitedUntil: old.rateLimitedUntil } : {}),
             // Runtimes that report tokens (Codex): what they used, and that their cost is unknown.
             ...(old.costUnknown ? { costUnknown: true as const } : {}),
@@ -92,6 +94,7 @@ export class Store {
         messages: saved.messages ?? [],
         actionItems: saved.actionItems ?? [],
         log: saved.log ?? [],
+        handedIssues: saved.handedIssues ?? [],
       },
       persistence,
     );
@@ -292,6 +295,22 @@ export class Store {
   /** Says, once, who kept working while Cubicle was closed (the office shows a banner). */
   setResumed(names: string[]) {
     this.state.resumed = names.length > 0 ? { names, at: Date.now() } : null;
+    this.emit({ type: "snapshot", state: this.snapshot() });
+  }
+
+  /** Issues the human handed over that no task has linked yet (kept across restarts). */
+  handedIssues(): number[] {
+    return [...(this.state.handedIssues ?? [])];
+  }
+
+  handIssue(number: number) {
+    this.state.handedIssues = [...new Set([...(this.state.handedIssues ?? []), number])];
+    this.emit({ type: "snapshot", state: this.snapshot() });
+  }
+
+  /** A task linked it: it's no longer waiting. */
+  issueLinked(number: number) {
+    this.state.handedIssues = (this.state.handedIssues ?? []).filter((n) => n !== number);
     this.emit({ type: "snapshot", state: this.snapshot() });
   }
 

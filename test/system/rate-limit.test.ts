@@ -4,7 +4,7 @@ import { type Clock, Orchestrator } from "../../src/server/core/orchestrator.js"
 import { Store } from "../../src/server/core/store.js";
 import { initialState } from "../../src/server/core/team.js";
 import { ToolHost } from "../../src/server/core/tool-host.js";
-import type { AgentRuntime, RateLimit, TurnRequest } from "../../src/server/runtime/types.js";
+import type { AgentEvent, AgentRuntime, RateLimit, TurnRequest } from "../../src/server/runtime/types.js";
 import { ScriptedRuntime } from "../../src/server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../src/server/workspace/memory.js";
 import { configSchema } from "../../src/shared/schemas.js";
@@ -184,12 +184,50 @@ describe("rate limits", () => {
     expect(t.lead()).toMatchObject({ status: "waiting", rateLimitedUntil: START + HOUR });
   });
 
+  it("re-sends the task after a compaction again when the turn that carried it was limited", async () => {
+    const time = fakeClock();
+    const store = Store.load(initialState("repo", 1, true), null);
+    const task = store.addTask("Add search", "Details.");
+    store.updateAgent("lead", { taskId: task.id });
+    const prompts: string[] = [];
+    const turns: AgentEvent[][] = [[{ type: "compaction" }], [{ type: "error", message: "Nope", rateLimit: inAnHour }], []];
+    const runtime: AgentRuntime = {
+      name: "limited",
+      async *runTurn(request: TurnRequest) {
+        prompts.push(request.prompt);
+        yield* turns.shift() ?? [];
+        yield { type: "done", costUsd: 0, summary: null };
+      },
+    };
+    const orchestrator = new Orchestrator(store, runtime, new MemoryWorkspace(), {
+      turnBudgetUsd: 1,
+      agentBudgetUsd: 5,
+      mcpUrl: () => "",
+      mcpToken: () => "",
+      clock: time.clock,
+      reground: async () => "Your task again",
+    });
+    orchestrator.start();
+    for (const text of ["One", "Two"]) {
+      orchestrator.notify("lead", "human", text);
+      await orchestrator.whenIdle();
+    }
+    expect(prompts[1]).toContain("Your task again");
+    time.advance(HOUR);
+    await orchestrator.whenIdle();
+    expect(prompts).toHaveLength(3);
+    expect(prompts[2]).toContain("Your task again");
+    orchestrator.stop();
+  });
+
   it("can be reported by the scripted team", async () => {
     const runtime = new ScriptedRuntime({ store: Store.load(initialState("repo", 1, true), null), tools: () => null!, workspace: new MemoryWorkspace(), stepMs: 0, now: () => START });
-    const request = { agent: { id: "lead", role: "lead" }, prompt: "From human:\nsimulate a rate limit", signal: new AbortController().signal };
+    const request = { agent: { id: "lead", role: "lead", turns: 0 }, prompt: "From human:\nsimulate a rate limit", signal: new AbortController().signal };
     const events = [];
     for await (const event of runtime.runTurn(request as unknown as TurnRequest)) events.push(event);
-    expect(events).toMatchObject([{ type: "error", rateLimit: { resetsAt: START + 30_000 } }]);
+    // The turn ends on the limit; the context figures the scripted team reports after every turn may follow.
+    const ended = events.filter((e) => e.type !== "context" && e.type !== "context_window");
+    expect(ended).toMatchObject([{ type: "error", rateLimit: { resetsAt: START + 30_000 } }]);
   });
 
   it("defaults the cap to 6 hours", () => {
