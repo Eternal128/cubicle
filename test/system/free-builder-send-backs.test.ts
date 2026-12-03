@@ -27,6 +27,9 @@ const handoff = (title: string) => ({
   ],
 });
 
+/** Stands in for Ada's turn on the send-back: it takes the notice from her inbox. */
+const readsHerMail = () => app.orchestrator.forget("ada");
+
 async function newTask(title: string) {
   await app.tools.createTask("lead", { ...spec, title });
   return app.store.tasks().find((t) => t.title === title)!;
@@ -39,6 +42,7 @@ async function passedChecks(title: string) {
   ws.commit(app.store.task(task.id)!.branch!, title, ["src/a.ts"]);
   await app.tools.openPullRequest("ada", handoff(title));
   await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+  await app.tools.whenTestsDone();
   return app.store.task(task.id)!;
 }
 
@@ -75,6 +79,7 @@ describe("a send-back that comes from a person's review", () => {
     ws.setHealth(first.prUrl!, { checks: "failing", failing: ["vercel"] });
     await app.tools.syncPullRequests();
     await app.tools.updateTask("ada", { status: "in_progress", note: "Looking at it" });
+    readsHerMail();
 
     const second = await newTask("Add cart badge");
     await app.tools.assignTask("lead", { taskId: second.id, workerName: "Ada" });
@@ -107,17 +112,20 @@ describe("two send-backs queued for one builder", () => {
     ws.commit(app.store.task(older.id)!.branch!, "theme", ["src/a.ts"]);
     await app.tools.openPullRequest("ada", handoff("Add theme switch"));
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     ws.setHealth(app.store.task(older.id)!.prUrl!, { checks: "failing", failing: ["vercel"] });
     await app.tools.syncPullRequests();
     expect(app.store.task(older.id)!.status).toBe("in_progress");
 
     // The lead moves Ada on, so that send-back waits. The new task then fails CI too.
     minute();
+    readsHerMail();
     await app.tools.assignTask("lead", { taskId: newer.id, workerName: "Ada" });
     ws.commit(app.store.task(newer.id)!.branch!, "cart", ["src/b.ts"]);
     minute();
     await app.tools.openPullRequest("ada", handoff("Add cart badge"));
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     ws.setHealth(app.store.task(newer.id)!.prUrl!, { checks: "failing", failing: ["vercel"] });
 
     minute();

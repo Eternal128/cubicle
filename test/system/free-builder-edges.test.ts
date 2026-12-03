@@ -23,6 +23,9 @@ const handoff = (title: string) => ({
   ],
 });
 
+/** Stands in for Ada's turn on the send-back: it takes the notice from her inbox. */
+const readsHerMail = () => app.orchestrator.forget("ada");
+
 async function newTask(title: string) {
   await app.tools.createTask("lead", { ...spec, title });
   return app.store.tasks().find((t) => t.title === title)!;
@@ -35,9 +38,11 @@ async function sentBackAfterChecks(title: string) {
   ws.commit(app.store.task(first.id)!.branch!, title, ["src/a.ts"]);
   await app.tools.openPullRequest("ada", handoff(title));
   await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+  await app.tools.whenTestsDone();
   ws.setHealth(app.store.task(first.id)!.prUrl!, { checks: "failing", failing: ["vercel"] });
   await app.tools.syncPullRequests();
   expect(app.store.task(first.id)!.status).toBe("in_progress");
+  readsHerMail();
   return app.store.task(first.id)!;
 }
 

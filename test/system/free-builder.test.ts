@@ -24,6 +24,9 @@ const handoff = (title: string) => ({
   ],
 });
 
+/** Stands in for Ada's turn on the send-back: it takes the notice from her inbox. */
+const readsHerMail = () => app.orchestrator.forget("ada");
+
 async function newTask(title: string) {
   await app.tools.createTask("lead", { ...spec, title });
   return app.store.tasks().find((t) => t.title === title)!;
@@ -36,10 +39,12 @@ async function sentBackAfterChecks() {
   ws.commit(app.store.task(first.id)!.branch!, "Add theme switch", ["src/theme.ts"]);
   await app.tools.openPullRequest("ada", handoff(first.title));
   await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+  await app.tools.whenTestsDone();
   ws.setHealth(app.store.task(first.id)!.prUrl!, { checks: "failing", failing: ["vercel"] });
   await app.tools.syncPullRequests();
   expect(app.store.task(first.id)).toMatchObject({ status: "in_progress", note: "Fixing CI: vercel" });
   expect(app.store.agent("ada")!.taskId).toBe(first.id);
+  readsHerMail();
   return app.store.task(first.id)!;
 }
 
@@ -84,6 +89,7 @@ describe("a builder whose task passed every check", () => {
     await app.tools.openPullRequest("ada", handoff(first.title));
     ws.nextRuns.set("Margaret", { exitCode: 1, output: "x" });
     await app.tools.reportTests("margaret", { result: "fail", notes: "x", failures: [{ test: "t", reason: "r" }] });
+    await app.tools.whenTestsDone();
     const second = await newTask("Add cart badge");
     await expect(app.tools.assignTask("lead", { taskId: second.id, workerName: "Ada" })).rejects.toThrow(
       `Ada is busy with ${first.id} ("Add theme switch")`,

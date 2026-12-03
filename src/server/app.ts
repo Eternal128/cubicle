@@ -249,6 +249,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       approvePlans: () => liveConfig.approvePlans,
       leadBusy: () => orchestrator.isBusy(store.lead().id),
       agentBusy: (agentId) => orchestrator.isBusy(agentId),
+      pendingMail: (agentId) => orchestrator.pendingMail(agentId),
       sandbox: () => liveConfig.sandbox,
       allowWebsite: (domain) => {
         const sandbox = { ...liveConfig.sandbox, allowedDomains: [...new Set([...liveConfig.sandbox.allowedDomains, domain])] };

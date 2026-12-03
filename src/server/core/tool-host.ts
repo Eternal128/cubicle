@@ -93,18 +93,22 @@ function passedEveryCheck(task: Task): boolean {
  * A send-back that can wait in review for its builder without being lost: the
  * task is on its PR's send-back (not just assigned again), every check passed,
  * and the health check can send it again later. That needs a PR (a ticket's part
- * has none) and a problem that is read from GitHub again. Review comments are
- * not: they are marked as seen when handed over, so parking would drop them.
+ * has none) and a problem that is read from GitHub again with nothing of it kept
+ * in the desk: failing CI only. Review comments and the human's comments are
+ * marked as seen when handed over, so parking would drop them; a conflict
+ * send-back has already merged the base branch into the desk, mid-merge.
  */
 function canWaitForBuilder(task: Task): task is SentBackTask {
   // No `sentBack` means it wasn't sent back (or was before this field existed): busy, which is safe.
-  return task.status === "in_progress" && !!task.prUrl && passedEveryCheck(task) && !!task.sentBack && task.sentBack !== REVIEW_FEEDBACK;
+  return task.status === "in_progress" && !!task.prUrl && passedEveryCheck(task) && task.sentBack === FAILING_CI;
 }
 
 /** A task in progress on a send-back: its `sentBack` says which. */
 type SentBackTask = Task & { sentBack: string };
-/** The send-back kind for review comments: they can't be parked. */
+/** The send-back kind for review comments. */
 const REVIEW_FEEDBACK = "Review feedback";
+/** The send-back kind for failing CI: the only one that can wait for its builder. */
+const FAILING_CI = "Failing CI";
 
 /** "A", "A and B", "A, B and C". */
 function listed(items: string[]): string {
@@ -132,6 +136,8 @@ export interface ToolHostOptions {
    * is ever mid-turn (direct tool calls in tests).
    */
   agentBusy?: (agentId: string) => boolean;
+  /** How many messages wait for an agent's next turn. Left out: none ever do. */
+  pendingMail?: (agentId: string) => number;
   /** The time, in ms. Injected so tests control it. */
   now?: () => number;
   /**
@@ -1046,6 +1052,16 @@ export class ToolHost {
     return this.options.agentBusy?.(agentId) ?? false;
   }
 
+  /** What an idle agent still has coming to them, as "has …", or null: an open question, mail, a rate limit. */
+  private waitingOn(agent: Agent): string | null {
+    if (agent.status === "waiting" || this.store.snapshot().actionItems.some((i) => i.agentId === agent.id && i.answer === null && !i.dismissed)) {
+      return "has a question open with the human";
+    }
+    if ((this.options.pendingMail?.(agent.id) ?? 0) > 0) return "has messages waiting";
+    if (agent.rateLimitedUntil != null) return "is waiting out a rate limit, with work queued";
+    return null;
+  }
+
   /** Removes a checker's desk. If it can't go, it's logged and the human is told, not swallowed. */
   private async clearCheckerDesk(checker: Agent): Promise<void> {
     try {
@@ -1172,9 +1188,12 @@ export class ToolHost {
           throw new ToolError(`${worker.name} is busy with ${current.id} ("${current.title}"). Pick a free worker, or wait.`);
         }
         // Only a send-back from outside the code holds them: they're free, once this turn is over.
-        if (worker.status === "thinking" || worker.status === "working") {
+        if (worker.status === "thinking" || worker.status === "working" || this.busy(worker.id)) {
           throw new ToolError(`${worker.name} is in the middle of a turn on ${current.id}. Try again after it ends.`);
         }
+        // Anything still on its way to them is about that task: moving them now would mix the two up.
+        const waitingOn = this.waitingOn(worker);
+        if (waitingOn) throw new ToolError(`${worker.name} ${waitingOn} about ${current.id}. Try again once they've dealt with it.`);
         parked = current;
       }
     }
@@ -1204,7 +1223,18 @@ export class ToolHost {
       throw new ToolError(`Couldn't set up ${worker.name}'s desk: ${(error as Error).message}`);
     }
     // The send-back waits in review for them, like any other; the next health check hands it over once they're free.
-    if (parked) this.moveTask(parked, "review", { note: `${parked.sentBack} waiting for ${worker.name}`, pr: undefined, waitingSince: Date.now() });
+    if (parked) {
+      // Setting up the desk took a while: another send-back may have reached them on that task meanwhile.
+      const now = this.store.task(parked.id);
+      if (now && isActive(now.status) && this.store.agent(worker.id)?.taskId === now.id && !canWaitForBuilder(now)) {
+        await this.workspace.createDesk(worker.name, now.branch ?? parked.branch!).then(
+          ({ saved }) => this.tellSaved(saved),
+          (error) => this.store.log(worker.id, "error", `Couldn't put ${worker.name}'s desk back on ${now.branch}: ${(error as Error).message}`),
+        );
+        throw new ToolError(`${now.id} was sent back to ${worker.name} again (${now.sentBack ?? label(now.status)}) while their desk was being set up, so they stay on it. Try again later.`);
+      }
+      if (now && canWaitForBuilder(now)) this.moveTask(now, "review", { note: `${now.sentBack} waiting for ${worker.name}`, pr: undefined, waitingSince: Date.now() });
+    }
     this.moveTask(task, "assigned", { assigneeId: worker.id, branch, note: null });
     this.store.updateAgent(worker.id, { taskId: task.id, branch });
     this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined));
@@ -2101,7 +2131,7 @@ export class ToolHost {
       });
     } else if (problems.includes("checks")) {
       await this.sendBack(task, {
-        waiting: "Failing CI",
+        waiting: FAILING_CI,
         note: `Fixing CI: ${now.failing.join(", ") || "a check"}`,
         notice: () => checksNotice(task, now.failing),
         leadNote: (worker) => `CI failed on the PR for "${task.title}"; ${worker} is fixing it.`,
