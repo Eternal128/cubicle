@@ -61,7 +61,15 @@ describe("what Cubicle does with it", () => {
   });
 });
 
-// What Vercel posted on PR #93: a commit status, which gh returns as a StatusContext.
+// What gh pr view --json statusCheckRollup really returns for Vercel's limit: no description at all.
+const vercelAsGhSaysIt = {
+  __typename: "StatusContext",
+  context: "Vercel",
+  startedAt: "2026-12-03T12:20:36Z",
+  state: "FAILURE",
+  targetUrl: "https://vercel.com/eternal128s-projects?upgradeToPro=build-rate-limit",
+};
+// The same kind of status with its description, as the commit status API gives it.
 const vercel = {
   __typename: "StatusContext",
   context: "Vercel",
@@ -73,6 +81,21 @@ const testJob = { __typename: "CheckRun", name: "test", status: "COMPLETED", con
 const status = (description: string) => ({ context: "ci", state: "FAILURE", description });
 
 describe("a check that failed for a reason outside the code", () => {
+  it("knows Vercel's deploy limit from what gh really returns", () => {
+    expect(checkOutsideReason(vercelAsGhSaysIt)).toBe("the service's deploy limit was reached");
+    expect(parseHealth({ statusCheckRollup: [vercelAsGhSaysIt] })).toMatchObject({ checks: "none", outside: [{ name: "Vercel" }] });
+    expect(checkOutsideReason({ ...vercelAsGhSaysIt, targetUrl: "https://vercel.com/eternal128s-projects/app/deployments/1" })).toBeNull();
+  });
+
+  it("counts a build that ran out of time as the code's", () => {
+    expect(checkOutsideReason(status("Build was canceled because it exceeded the maximum duration"))).toBeNull();
+    expect(checkOutsideReason(status("Deployment timed out"))).toBeNull();
+  });
+
+  it("counts a check gh returned in a shape it can't read as failed", () => {
+    expect(parseHealth({ statusCheckRollup: [null] }).checks).toBe("failing");
+  });
+
   it("knows Vercel's daily deploy limit", () => {
     expect(checkOutsideReason(vercel)).toBe("the service's deploy limit was reached");
     expect(checkOutsideReason({ ...vercel, description: "Resource is limited - try again in 24 hours" })).toBe("the service's deploy limit was reached");

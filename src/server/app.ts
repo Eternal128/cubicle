@@ -21,6 +21,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import type { CubicleConfig } from "../shared/schemas.js";
 import { Orchestrator } from "./core/orchestrator.js";
+import { StallWatch } from "./core/stalls.js";
 import { type Persistence, Store } from "./core/store.js";
 import { initialState } from "./core/team.js";
 import { ToolHost } from "./core/tool-host.js";
@@ -221,15 +222,23 @@ export async function createApp(options: AppOptions): Promise<App> {
   const orchestrator = new Orchestrator(store, runtime, workspace, {
     turnBudgetUsd: config.turnBudgetUsd,
     agentBudgetUsd: config.agentBudgetUsd,
+    rateLimitMaxWaitHours: config.rateLimitMaxWaitHours,
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
+    deskSettled: (agentId) => tools?.deskSettled(agentId) ?? Promise.resolve(),
     resumePlan: () => tools?.resumePlan(),
     resumeTestRuns: () => tools?.resumeTestRuns(),
     reground: (agentId) => tools!.reground(agentId),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
     // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
     agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
+    onToolCall: (agentId) => stalls.toolCall(agentId),
+  });
+  const stalls = new StallWatch(store, {
+    minutes: () => liveConfig.nudgeAfterMinutes,
+    now: Date.now,
+    nudge: (agentId) => tools?.nudge(agentId, "Cubicle"),
   });
   tools = new ToolHost(
     store,
@@ -239,6 +248,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
       approvePlans: () => liveConfig.approvePlans,
       leadBusy: () => orchestrator.isBusy(store.lead().id),
+      agentBusy: (agentId) => orchestrator.isBusy(agentId),
       sandbox: () => liveConfig.sandbox,
       allowWebsite: (domain) => {
         const sandbox = { ...liveConfig.sandbox, allowedDomains: [...new Set([...liveConfig.sandbox.allowedDomains, domain])] };
@@ -300,8 +310,10 @@ export async function createApp(options: AppOptions): Promise<App> {
   const resumed = orchestrator.reattach();
 
   const sync = setInterval(() => {
+    stalls.check();
     // Checks also settle without a PR link (no GitHub remote), so they count too.
-    if (store.tasksWithStatus("checks").length > 0 || store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
+    const comments = store.tasks().some((t) => t.pendingComments?.length); // waiting for a builder who was busy
+    if (comments || store.tasksWithStatus("checks").length > 0 || store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
   }, syncMs);
   sync.unref();
 
