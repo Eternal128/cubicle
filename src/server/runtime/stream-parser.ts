@@ -3,6 +3,7 @@
 // recorded transcripts. Unknown line types are ignored, never fatal: the CLI
 // adds new event types over time.
 import { z } from "zod";
+import { TURN_CAP_MESSAGE } from "../../shared/cost-profiles.js";
 import { firstLine, summarizeTool } from "./tool-summary.js";
 import type { AgentEvent } from "./types.js";
 
@@ -93,7 +94,7 @@ export class StreamParser {
         if (msg.is_error || (msg.subtype && msg.subtype !== "success")) {
           const reason =
             msg.subtype === "error_max_budget_usd"
-              ? "Hit this turn's spending cap"
+              ? TURN_CAP_MESSAGE
               : msg.subtype === "error_max_turns"
                 ? "Hit the turn limit"
                 : firstLine(msg.result ?? msg.subtype ?? "The turn failed");

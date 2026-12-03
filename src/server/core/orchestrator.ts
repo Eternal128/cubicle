@@ -4,7 +4,7 @@
 // (status, speech bubble), the log and the agent's spend.
 //
 // One turn at a time per agent; agents run in parallel with each other.
-import { type CostProfile, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
+import { type CostProfile, TURN_CAP_MESSAGE, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
 import type { Agent, Task, TokenUsage } from "../../shared/types.js";
 import type { AgentEvent, AgentRuntime } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
@@ -37,9 +37,19 @@ export interface OrchestratorOptions {
   costPolicy?: () => { profile: CostProfile; teamModel: string | null };
   /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
   agentSkills?: () => boolean;
+  /** The task board as list_tasks shows it. A lead on a fresh session is given it first. */
+  boardText?: () => string;
 }
 
 const BUBBLE_MAX = 80;
+
+/**
+ * The lead keeps one session, so every turn re-reads all the earlier ones and
+ * costs more than the last. Once a turn costs more than this share of the
+ * per-turn cap, the next one is too close to it: a fresh session starts before
+ * the turn that would hit the cap and stop the lead in error.
+ */
+export const LEAD_FRESH_SESSION_SHARE = 0.5;
 
 export class Orchestrator {
   private inboxes = new Map<string, InboxItem[]>();
@@ -55,6 +65,14 @@ export class Orchestrator {
   private turnTask = new Map<string, string>();
   /** Cubicle is closing and leaving the agents to finish: start nothing new. */
   private detached = false;
+  /** Leads whose next turn starts a fresh session and is given the board. */
+  private needsBoard = new Set<string>();
+  /** Leads running the first turn of a fresh session: if it hits the cap too, they go to error, with no second reset. */
+  private freshTurn = new Set<string>();
+  /** Leads whose running turn hit the spending cap, to be reset when it ends. */
+  private capped = new Set<string>();
+  /** The inbox each running turn was started with. */
+  private turnInbox = new Map<string, InboxItem[]>();
 
   constructor(
     private readonly store: Store,
@@ -349,6 +367,36 @@ export class Orchestrator {
     return { ...agent, sessionId: null, sessionTaskId: null };
   }
 
+  /**
+   * Clears the lead's session so its next turn starts fresh, with the board
+   * re-sent first. One function for the board so a post-compaction re-send can use it.
+   */
+  private freshLeadSession(agentId: string, why: string) {
+    this.store.updateAgent(agentId, { sessionId: null, sessionTaskId: null });
+    this.needsBoard.add(agentId);
+    this.store.log(agentId, "system", why);
+  }
+
+  /**
+   * A lead turn hit the cap: start a fresh session, and keep the mail the turn
+   * was given for the next turn (quietly, so no turn starts straight away).
+   * `turn` is what it cost, when known.
+   */
+  private resetAfterCap(agentId: string, turn: number | null) {
+    this.capped.delete(agentId);
+    const cap = this.options.turnBudgetUsd;
+    this.freshLeadSession(agentId, `Fresh session: last turn cost $${(turn ?? cap).toFixed(2)} of the $${cap.toFixed(2)} turn cap`);
+    const inbox = this.inboxes.get(agentId) ?? [];
+    inbox.unshift(...(this.turnInbox.get(agentId) ?? []).map((item) => ({ ...item, quiet: true })));
+    this.inboxes.set(agentId, inbox);
+  }
+
+  /** The board, as the start of a prompt. Empty if no board source is wired. */
+  private boardText(): string | undefined {
+    const board = this.options.boardText?.();
+    return board ? `Your session was reset to keep it small. The task board right now:\n${board}` : undefined;
+  }
+
   /** This turn's model and effort, from the cost profile. */
   private spendFor(agent: Agent): TurnSpend {
     const policy = this.options.costPolicy?.();
@@ -371,6 +419,11 @@ export class Orchestrator {
     store.updateAgent(agent.id, { status: "thinking", activity: "Reading the inbox" });
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
     agent = this.freshSessionForNewTask(agent);
+    this.turnInbox.set(agent.id, inbox);
+    const fresh = agent.role === "lead" && this.needsBoard.delete(agent.id);
+    const board = fresh ? this.boardText() : undefined;
+    if (fresh) this.freshTurn.add(agent.id);
+    else this.freshTurn.delete(agent.id);
     const spend = this.spendFor(agent);
     const on = [spend.model, spend.effort && `${spend.effort} effort`].filter(Boolean).join(", ");
     store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}${on ? ` · on ${on}` : ""}`);
@@ -394,7 +447,7 @@ export class Orchestrator {
       else this.turnTask.delete(agent.id);
       return await this.consume(agent, this.runtime.runTurn({
         agent: { ...agent },
-        prompt: turnPrompt(agent, inbox),
+        prompt: turnPrompt(agent, inbox, board),
         brief,
         cwd,
         mcpUrl: this.options.mcpUrl(agent.id),
@@ -430,6 +483,11 @@ export class Orchestrator {
   private finishTurn(agent: Agent, failed: boolean, controller: AbortController) {
     const { store } = this;
     if (this.detached) return;
+    // A capped turn whose cost never arrived: its `done` would have reset the session already.
+    if (this.capped.has(agent.id) && !controller.signal.aborted && store.running) this.resetAfterCap(agent.id, null);
+    this.capped.delete(agent.id);
+    this.turnInbox.delete(agent.id);
+    this.freshTurn.delete(agent.id);
 
     if (!store.running) return; // stop() already reset the desk
     const current = store.agent(agent.id);
@@ -444,6 +502,20 @@ export class Orchestrator {
       activity: failed ? "Something went wrong (see log)" : null,
       turns: current.turns + 1,
     });
+  }
+
+  /**
+   * After a lead turn's cost is counted: a fresh session if it hit the cap, or
+   * cost more than LEAD_FRESH_SESSION_SHARE of it. An unknown cost, a paused or
+   * restarted turn, and a turn on a fresh session that hit the cap don't reset.
+   */
+  private checkLeadSession(agentId: string, turn: number | null) {
+    const stopped = this.turns.get(agentId)?.signal.aborted || this.store.agent(agentId)?.paused;
+    if (stopped) return;
+    if (this.capped.has(agentId)) return this.resetAfterCap(agentId, turn);
+    const cap = this.options.turnBudgetUsd;
+    if (turn === null || turn <= LEAD_FRESH_SESSION_SHARE * cap) return;
+    this.freshLeadSession(agentId, `Fresh session: last turn cost $${turn.toFixed(2)} of the $${cap.toFixed(2)} turn cap`);
   }
 
   /** Applies one runtime event. Returns true if it was an error. */
@@ -499,6 +571,7 @@ export class Orchestrator {
           const taskId = this.turnTask.get(agentId) ?? agent.taskId;
           store.updateAgent(agentId, { ...spent, ...turnTokens(agent, event) });
           if (taskId && agent.role !== "lead") store.addTaskCost(taskId, agent.role, event.costUsd === null ? null : turn);
+          if (agent.role === "lead") this.checkLeadSession(agentId, event.costUsd === null ? null : turn);
         }
         this.turnTask.delete(agentId);
         if (event.summary) store.log(agentId, "result", event.summary);
@@ -506,6 +579,11 @@ export class Orchestrator {
       }
       case "error":
         store.log(agentId, "error", event.message);
+        // The lead's first cap hit gets a fresh session instead of an error. On a fresh one it's an error, so there's no loop of resets.
+        if (event.message === TURN_CAP_MESSAGE && store.agent(agentId)?.role === "lead" && !this.freshTurn.has(agentId)) {
+          this.capped.add(agentId);
+          return false;
+        }
         return true;
     }
   }

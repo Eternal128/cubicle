@@ -207,6 +207,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     resumePlan: () => tools?.resumePlan(),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
     agentSkills: () => liveConfig.agentSkills,
+    boardText: () => tools?.listTasks() ?? "",
   });
   tools = new ToolHost(
     store,
