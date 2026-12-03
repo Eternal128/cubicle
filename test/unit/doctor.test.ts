@@ -72,10 +72,46 @@ describe("cubicle doctor", () => {
     expect(formatChecks(off).ok).toBe(true);
   });
 
+  describe("with the Codex runtime", () => {
+    const CODEX = { ...READY, "claude --version": null, "codex --version": "codex-cli 0.173.0", "codex login status": "Logged in using ChatGPT" };
+    const opts = (extra = {}) => ({ ...LINUX, runtime: "codex" as const, env: {}, ...extra });
+
+    it("checks for codex on PATH and signed in, not Claude Code", async () => {
+      const checks = await runChecks("/repo", machine(CODEX), "v22.17.0", opts());
+      expect(checks.some((c) => c.name === "Claude Code")).toBe(false);
+      expect(checks.find((c) => c.name === "Codex CLI")).toMatchObject({ ok: true, detail: expect.stringMatching(/0\.173\.0/) });
+      expect(checks.find((c) => c.name === "Codex sign-in")).toMatchObject({ ok: true, detail: "signed in" });
+      expect(formatChecks(checks).ok).toBe(true);
+    });
+
+    it("fails without codex, and says how to install it", async () => {
+      const checks = await runChecks("/repo", machine({ ...CODEX, "codex --version": null }), "v22.17.0", opts());
+      const { text, ok } = formatChecks(checks);
+      expect(ok).toBe(false);
+      expect(text).toMatch(/✗ Codex CLI\s+not found\n\s+→ Install the Codex CLI/);
+      expect(checks.some((c) => c.name === "Codex sign-in")).toBe(false);
+    });
+
+    it("fails when not signed in, unless CODEX_API_KEY is set", async () => {
+      const out = await runChecks("/repo", machine({ ...CODEX, "codex login status": null }), "v22.17.0", opts());
+      expect(out.find((c) => c.name === "Codex sign-in")).toMatchObject({ ok: false, required: true, command: "codex login" });
+      expect(formatChecks(out).ok).toBe(false);
+      const key = await runChecks("/repo", machine({ ...CODEX, "codex login status": null }), "v22.17.0", opts({ env: { CODEX_API_KEY: "sk-test" } }));
+      expect(key.find((c) => c.name === "Codex sign-in")).toMatchObject({ ok: true, detail: "CODEX_API_KEY is set" });
+    });
+
+    it("warns that dollar budgets can't stop a Codex agent, without blocking the start", async () => {
+      const checks = await runChecks("/repo", machine(CODEX), "v22.17.0", opts());
+      expect(checks.find((c) => c.name === "Budgets")).toMatchObject({ ok: false, required: false, detail: expect.stringMatching(/tokens, not dollars/) });
+      expect(checks.find((c) => c.name === "Sandbox")).toMatchObject({ ok: true, detail: expect.stringMatching(/no network/) });
+    });
+  });
+
   it("fails outside a repo and skips the repo-only checks", async () => {
     const checks = await runChecks("/tmp", machine({ "git --version": "git version 2", "claude --version": "2" }), "v22.17.0", LINUX);
     expect(checks.find((c) => c.name === "Repository")).toMatchObject({ ok: false });
     expect(checks.some((c) => c.name === "Base branch")).toBe(false);
+    expect(checks.some((c) => c.name === "GitHub remote")).toBe(false); // there's no repo to have a remote
     expect(formatChecks(checks).ok).toBe(false);
   });
 });

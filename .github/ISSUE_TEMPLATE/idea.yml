@@ -1,0 +1,21 @@
+name: Idea
+description: Something Cubicle could do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you were trying to do, and what got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: Your idea, roughly. It's fine if you're not sure how it would work.
+  - type: textarea
+    id: else
+    attributes:
+      label: Anything else
+      description: Other tools that do this well, screenshots, sketches.

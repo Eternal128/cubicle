@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor } from "../office/colors.js";
 import { clock } from "../ui/time.js";
+import { Icon } from "../ui/Icon.js";
 
 interface Item {
   id: string;
@@ -28,7 +29,7 @@ export function activityItems(state: TeamState, agentId: string | null): Item[] 
   return items.sort((a, b) => b.at - a.at).slice(0, LIMIT);
 }
 
-export function ActivityFeed({ state, onClose }: { state: TeamState; onClose: () => void }) {
+export function ActivityFeed({ state, onClose }: { state: TeamState; onClose?: () => void }) {
   const [agentId, setAgentId] = useState<string | null>(null);
   const items = activityItems(state, agentId);
   return (
@@ -47,9 +48,11 @@ export function ActivityFeed({ state, onClose }: { state: TeamState; onClose: ()
               </option>
             ))}
           </select>
-          <button className="icon-btn" onClick={onClose} aria-label="Close activity (Esc)">
-            ×
-          </button>
+          {onClose && (
+            <button className="icon-btn" onClick={onClose} aria-label="Close activity (Esc)">
+              <Icon name="x" />
+            </button>
+          )}
         </span>
       </header>
       <ol className="feed-list">

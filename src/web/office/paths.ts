@@ -36,8 +36,12 @@ export interface Places {
   visit: Spot[];
   tray: Spot;
   whiteboard: Spot;
+  /** The sofa's SOFA_SEATS seats. */
   sofa: Spot[];
 }
+
+/** Seats on the sofa. A bigger crowd shares them (their names share one row). */
+export const SOFA_SEATS = 3;
 
 export function places(layout: OfficeLayout): Places {
   const { c1x, c2x, h1y } = layout.corridors;

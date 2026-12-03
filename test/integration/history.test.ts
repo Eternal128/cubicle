@@ -25,6 +25,18 @@ describe("reading events.jsonl back", () => {
     expect(persistence.readEvents(40).map((e) => e.at)).toEqual([3]);
   });
 
+  it("reads back across a rotation when the current log is short, newest first up to the limit", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cubicle-history-"));
+    const persistence = new FilePersistence(dir);
+    writeFileSync(join(dir, "events-000001-2026-12-01T10-00-00-000Z.jsonl"), [line(1, true), line(2, false), ""].join("\n"));
+    writeFileSync(join(dir, "events-000002-2026-12-01T11-00-00-000Z.jsonl"), [line(3, true), line(4, false), ""].join("\n"));
+    writeFileSync(join(dir, "events.jsonl"), [line(5, true), ""].join("\n"));
+    expect(persistence.readEvents().map((e) => e.at)).toEqual([1, 2, 3, 4, 5]);
+    // Room for the current log and the newest rotated one's last line only.
+    const bytes = line(5, true).length + 1 + line(4, false).length + 1;
+    expect(persistence.readEvents(bytes + 3).map((e) => e.at)).toEqual([4, 5]);
+  });
+
   it("is what the store wrote", () => {
     const dir = mkdtempSync(join(tmpdir(), "cubicle-history-"));
     const persistence = new FilePersistence(dir);

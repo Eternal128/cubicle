@@ -1,8 +1,9 @@
 // The hosted demo, as Vercel serves it: static files only. The whole team
 // runs inside the page; this proves there's no server behind it.
 import { expect, test } from "@playwright/test";
+import { HOSTED_URL } from "./ports.js";
 
-test.use({ baseURL: "http://localhost:4791" });
+test.use({ baseURL: HOSTED_URL });
 
 test("the hosted demo runs the whole team in the browser", async ({ page }) => {
   const apiCalls: string[] = [];
@@ -56,6 +57,16 @@ test("the hosted demo plans what you actually ask for, with a caption of who is 
   await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
+});
+
+test("Keep planning on the plan card sends the change you typed", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+  await needsYou.getByLabel(/Your answer to/).fill("Do the cart tests first");
+  await needsYou.getByRole("button", { name: /^Keep planning/ }).click();
+  await expect(page.locator(".msg").filter({ hasText: 'Noted: "Do the cart tests first"' })).toBeVisible({ timeout: 30_000 });
 });
 
 test("the team can be changed in Settings, and the office follows", async ({ page }) => {
@@ -171,8 +182,8 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   // Only your own messages carry a delivery label.
   await expect(page.locator(".msg:not(.mine) .delivery")).toHaveCount(0);
 
-  // The chat stays inside the window, whatever the hint says.
-  const box = await page.locator(".chat-pop").boundingBox();
+  // The side panel stays inside the window, whatever the hint says.
+  const box = await page.locator(".rail").boundingBox();
   const width = page.viewportSize()!.width;
   expect(box!.x + box!.width).toBeLessThanOrEqual(width);
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
@@ -182,49 +193,139 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
 test("you can replay the session, scrub back to the start, and return to live", async ({ page }) => {
   await page.goto("/?speed=fast");
   await page.locator(".suggestion").first().click();
-  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
 
   await page.keyboard.press("r");
   const bar = page.getByRole("region", { name: "Replay" });
-  await expect(bar).toBeVisible();
-  // Nothing that acts on the live team opens from a replay.
+  await expect(bar.getByRole("button", { name: /^Pause/ })).toBeVisible();
+  // Nothing that acts on the live team shows in a replay: no questions, no composer, no agent's desk.
+  await expect(needsYou).toBeHidden();
+  await expect(page.locator("#chat-input")).toHaveCount(0);
   await page.keyboard.press("2");
   await expect(page.locator(".drawer")).toHaveCount(0);
-  await expect(page.locator("#chat-input")).toHaveCount(0); // read-only while replaying
-  await expect(page.getByRole("button", { name: /Task board/ })).toBeHidden();
-  // What was said shows in the caption as it plays back, on the replay's clock.
-  await expect(page.locator(".caption")).toBeVisible({ timeout: 15_000 });
+  // The live team's waiting work is still counted, so you know to come back.
+  await expect(bar).toContainText("1 waiting for you now");
 
-  // Back to the very start: the team is just starting, nothing said yet.
-  await bar.getByRole("button", { name: "Pause" }).click();
-  await bar.getByRole("slider", { name: /Position/ }).fill("0");
+  // Space pauses; back to the very start, nothing has been said yet.
+  await page.keyboard.press(" ");
+  await expect(bar.getByRole("button", { name: /^Play/ })).toBeVisible();
+  const scrub = bar.getByRole("slider", { name: /Position/ });
+  await scrub.fill("0");
   await expect(page.locator(".msg")).toHaveCount(0);
   await expect(page.locator(".suggestion").first()).toBeHidden();
 
   // Scrub to the end: the plan is back.
-  const max = await bar.getByRole("slider", { name: /Position/ }).getAttribute("max");
-  await bar.getByRole("slider", { name: /Position/ }).fill(max!);
+  await scrub.fill((await scrub.getAttribute("max"))!);
   await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible();
 
   await bar.getByRole("button", { name: "Back to live" }).click();
   await expect(bar).toBeHidden();
   await expect(page.locator("#chat-input")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Task board/ })).toBeVisible();
+  await expect(needsYou).toContainText("Here's my plan");
 });
 
-test("on a phone, every top bar button stays on screen, even with a question waiting", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 700 });
+test("you can catch up on what the team did, and it starts over once you have", async ({ page }) => {
   await page.goto("/?speed=fast");
-  await page.getByRole("button", { name: /Team chat/ }).click();
+  const catchUp = page.getByRole("button", { name: /Catch up/ });
+  await catchUp.click();
+  const card = page.getByRole("dialog", { name: "Since you last caught up" });
+  await expect(card).toContainText("Nothing new since");
+  await card.getByRole("button", { name: "Got it" }).click();
+  await expect(card).toBeHidden();
+
   await page.locator(".suggestion").first().click();
-  await expect(page.getByRole("region", { name: /Needs you/ })).toBeVisible({ timeout: 30_000 });
-  const offscreen = await page.evaluate(() =>
-    [...document.querySelectorAll(".topbar button")]
-      .filter((b) => b.getBoundingClientRect().width > 0 && b.getBoundingClientRect().right > innerWidth + 0.5)
-      .map((b) => b.getAttribute("aria-label") ?? b.textContent),
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("w");
+  await expect(card).toContainText("Dr. Deadline");
+  await expect(card.locator(".debrief-lead")).toContainText("Plan: 3 tasks");
+  await expect(card.locator(".debrief-stats")).toContainText("Spent");
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+
+  // Caught up: what you've seen doesn't come back (the team may have moved on since).
+  await catchUp.click();
+  await expect(card).toBeVisible();
+  await expect(card).not.toContainText("Plan: 3 tasks");
+});
+
+test("coming back after a while, the debrief opens by itself", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  const setVisibility = (state: "hidden" | "visible", skipMs = 0) =>
+    page.evaluate(
+      ([state, skipMs]) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+        if (skipMs) {
+          const real = Date.now.bind(Date);
+          Date.now = () => real() + Number(skipMs);
+        }
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+      [state, skipMs] as const,
+    );
+  await page.locator(".suggestion").first().click();
+  await setVisibility("hidden"); // you switch tabs; the team works on
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeAttached({ timeout: 30_000 });
+  await setVisibility("visible", 11 * 60_000); // …and come back 11 minutes later
+  const card = page.getByRole("dialog", { name: "While you were away" });
+  await expect(card).toContainText("11 min");
+  await expect(card.locator(".debrief-lead")).toContainText("Plan: 3 tasks");
+  await card.getByRole("button", { name: "Got it" }).click();
+  await expect(card).toBeHidden();
+});
+
+test("the spend in the top bar opens what the work cost, per task and per agent", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await needsYou.getByRole("button", { name: /^Start/ }).click({ timeout: 30_000 });
+  await needsYou.getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
+  await expect(page.locator(".msg").filter({ hasText: /Opened PR #2/ })).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole("button", { name: /Costs:/ }).click();
+  const costs = page.getByRole("region", { name: "Costs" }).or(page.locator(".costs"));
+  await expect(costs.getByRole("rowheader", { name: /Show a shipping estimate/ })).toBeVisible();
+  const shipping = costs.getByRole("row", { name: /Show a shipping estimate/ });
+  await expect(shipping).toContainText("Linus");
+  await expect(shipping).not.toContainText("$0.00");
+  await expect(costs.getByRole("meter", { name: /Ada: \$/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(costs).toBeHidden();
+  await page.keyboard.press("$");
+  await expect(costs).toBeVisible();
+});
+
+test("people on the sofa share one row of names, and no two name tags overlap", async ({ page }) => {
+  // It waits for the whole demo to finish, so it needs more than the usual 60 seconds.
+  test.setTimeout(150_000);
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Add a worker" }).click();
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Saved \(for this visit\)/)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await needsYou.getByRole("button", { name: /^Start/ }).click({ timeout: 30_000 }); // the plan waits for a go-ahead
+  await needsYou.getByRole("list", { name: /business days/ }).getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
+  // Everyone done: the three workers end up on the sofa.
+  const lounge = page.locator(".tag-lounge");
+  await expect(lounge).toContainText(/Ada.*Grace.*Linus|Ada.*Linus.*Grace|Grace.*Ada.*Linus|Grace.*Linus.*Ada|Linus.*Ada.*Grace|Linus.*Grace.*Ada/, { timeout: 90_000 });
+
+  const tags = await page.locator("svg.office .tag").evaluateAll((els) =>
+    els.map((el) => {
+      const b = el.getBoundingClientRect();
+      return { name: el.textContent ?? "", l: b.left, t: b.top, r: b.right, b: b.bottom };
+    }),
   );
-  expect(offscreen).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const overlaps = tags.flatMap((a, i) => tags.slice(i + 1).filter((b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b).map((b) => `${a.name} × ${b.name}`));
+  expect(overlaps).toEqual([]);
+  // A name in the shared row still opens that person's desk, by mouse or keyboard.
+  await expect(lounge.getByRole("button", { name: "Open Grace's desk" })).toBeVisible();
+  await lounge.getByText("Grace").click();
+  await expect(page.getByRole("dialog", { name: /Grace/ })).toBeVisible();
 });
 
 test("a number key picks a choice without also opening an agent", async ({ page }) => {
@@ -240,37 +341,74 @@ test("a number key picks a choice without also opening an agent", async ({ page 
   await expect(page.getByRole("dialog")).toHaveCount(0); // and agent 1's panel stayed closed
 });
 
-// Everything floating on the left (the demo note, Needs you, the caption and
-// the dock) shares one column. When the dock wrapped to two rows, a caption at
-// a fixed height used to land on top of it, and a tall Needs you card on top
-// of both.
+// The office keeps its own space at every width: the side panel sits beside
+// it (below it on a phone), the top bar fits, and the only things over the
+// office (the caption and the zoom buttons) never cover each other. Widths
+// include the in-between sizes where the old floating panels used to collide.
 for (const [width, height] of [
   [1440, 900],
   [1024, 768],
   [905, 834],
   [800, 760],
+  [390, 844],
   [375, 812],
 ] as const) {
-  test(`at ${width}px the caption, the dock, Needs you and the zoom buttons never cover each other`, async ({ page }) => {
+  test(`at ${width}px the side panel sits beside the office and nothing covers anything else`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/?speed=fast");
-    if (width < 761) await page.getByRole("button", { name: /Team chat/ }).click(); // phones start with the office
     await page.locator(".suggestion").first().click();
-    if (width < 761) await page.getByRole("button", { name: /Hide the chat/ }).click(); // the chat covers the bottom on a phone
-    await expect(page.getByRole("region", { name: /Needs you/ })).toContainText("Here's my plan", { timeout: 30_000 });
+    const needsYou = page.getByRole("region", { name: /Needs you/ });
+    await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
     await expect(page.locator(".caption")).toBeVisible({ timeout: 30_000 });
-    const overlaps = await page.evaluate(() => {
-      const boxes = [...document.querySelectorAll(".overlay-top, .zoom-controls, .caption, .overlay-dock > *")]
-        .filter((el) => el.getClientRects().length > 0)
-        .map((el) => ({ name: el.className, box: el.getBoundingClientRect() }));
-      const hits: string[] = [];
-      boxes.forEach((a, i) =>
-        boxes.slice(i + 1).forEach((b) => {
-          if (a.box.left < b.box.right && b.box.left < a.box.right && a.box.top < b.box.bottom && b.box.top < a.box.bottom) hits.push(`${a.name} × ${b.name}`);
-        }),
-      );
-      return hits;
-    });
-    expect(overlaps).toEqual([]);
+
+    const stage = (await page.locator(".stage").boundingBox())!;
+    const rail = (await page.locator(".rail").boundingBox())!;
+    const apart = rail.x >= stage.x + stage.width - 1 || rail.y >= stage.y + stage.height - 1;
+    expect(apart, "the side panel overlaps the office").toBe(true);
+
+    // Every top-bar control is on screen (none pushed off the right edge), and so is Start.
+    // Controls hidden on purpose at this width (the spend, below 1024px) take no space at all.
+    for (const button of await page.locator(".topbar button:visible").all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.x + box.width, "a top-bar button runs off the screen").toBeLessThanOrEqual(width);
+    }
+    const start = (await needsYou.getByRole("button", { name: /^Start/ }).boundingBox())!;
+    expect(start.x + start.width).toBeLessThanOrEqual(width);
+
+    const caption = (await page.locator(".caption").boundingBox())!;
+    const zoom = (await page.locator(".zoom-controls").boundingBox())!;
+    const touching = caption.x < zoom.x + zoom.width && zoom.x < caption.x + caption.width && caption.y < zoom.y + zoom.height && zoom.y < caption.y + caption.height;
+    expect(touching, "the caption covers the zoom buttons").toBe(false);
   });
 }
+
+test("the hosted demo keeps a link to the repo, and has the engineering blog", async ({ page }) => {
+  await page.goto("/");
+
+  // The demo note links to the repo, but it can be closed. The top bar's GitHub button stays.
+  await page.getByRole("button", { name: "Hide this note" }).click();
+  await expect(page.getByRole("link", { name: /^GitHub/ })).toHaveAttribute("href", "https://github.com/Eternal128/cubicle");
+
+  // The Blog tab lists the posts, newest first.
+  const site = page.getByRole("navigation", { name: "Site" });
+  await site.getByRole("link", { name: "Blog" }).click();
+  await expect(page).toHaveURL(/#\/blog$/);
+  await expect(page.getByRole("heading", { level: 1, name: "How Cubicle is built" })).toBeVisible();
+  await expect(site.getByRole("link", { name: "Blog" })).toHaveAttribute("aria-current", "page");
+  const posts = page.getByRole("list", { name: "Posts, newest first" }).getByRole("listitem");
+  await expect(posts.first()).toBeVisible();
+
+  // A post opens in the page, with its contents and links to the decisions on GitHub.
+  const title = (await posts.first().locator(".post-title").textContent()) ?? "";
+  await posts.first().getByRole("link").click();
+  await expect(page).toHaveURL(/#\/blog\/\d{4}-\d{2}-\d{2}-/);
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "On this page" })).toBeVisible();
+  await expect(page.locator(".prose a[href^='https://github.com/Eternal128/cubicle/']").first()).toBeAttached();
+
+  // Back goes back, and the office is still there with its team.
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "How Cubicle is built" })).toBeVisible();
+  await site.getByRole("link", { name: "Office" }).click();
+  await expect(page.locator(".pixel-person")).toHaveCount(8);
+});

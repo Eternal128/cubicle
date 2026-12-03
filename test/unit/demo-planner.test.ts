@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choicesFor, demoQuestions, isSmallTalk, planFor, POLISH_STORE_TASKS, subjectOf } from "../../src/server/runtime/demo-planner.js";
+import { choicesFor, demoQuestions, isSmallTalk, planFor, POLISH_STORE_TASKS, subjectOf, taskToDrop } from "../../src/server/runtime/demo-planner.js";
 import { humanRequests } from "../../src/server/runtime/scripted.js";
 import { turnPrompt } from "../../src/server/core/prompts.js";
 import { initialState } from "../../src/server/core/team.js";
@@ -83,5 +83,22 @@ describe("the demo's questions", () => {
       expect(choices![0]!.recommended, q).toBe(true);
       expect(choices!.filter((c) => c.recommended)).toHaveLength(1);
     }
+  });
+});
+
+describe("the demo lead dropping a task from its plan", () => {
+  const plan = POLISH_STORE_TASKS.map((t) => ({ title: t.title }));
+
+  it("finds the task the visitor named, when they asked to drop it", () => {
+    expect(taskToDrop("Drop the dark mode toggle", plan)?.title).toBe("Add a dark mode toggle");
+    expect(taskToDrop("skip the shipping estimate please", plan)?.title).toBe("Show a shipping estimate at checkout");
+    expect(taskToDrop("We don't need cart tests", plan)?.title).toBe("Add tests for the cart total");
+  });
+
+  it("drops nothing when they didn't ask to, or it's unclear which task", () => {
+    expect(taskToDrop("Do the cart tests first", plan)).toBeNull();
+    expect(taskToDrop("Remove one of them", plan)).toBeNull();
+    expect(taskToDrop("drop it", plan)).toBeNull();
+    expect(taskToDrop("drop the dark mode", [{ title: "Add a dark mode toggle" }, { title: "Test dark mode colours" }])).toBeNull();
   });
 });

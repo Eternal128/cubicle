@@ -1,6 +1,7 @@
 // The AgentRuntime port: how the core runs one turn of an agent without
 // knowing whether it's Claude Code, a scripted demo, or something else.
-import type { Agent } from "../../shared/types.js";
+import type { TurnSpend } from "../../shared/cost-profiles.js";
+import type { Agent, TokenUsage } from "../../shared/types.js";
 
 /** What happened during a turn, in order. The orchestrator turns these into desk status and log lines. */
 export type AgentEvent =
@@ -14,14 +15,16 @@ export type AgentEvent =
   | { type: "tool"; name: string; summary: string }
   /** A tool call failed or was refused. */
   | { type: "tool_error"; name: string; message: string }
-  /** The turn finished. */
   /**
    * The turn ended. `costUsd` is this turn's cost, unless `sessionTotal` is
    * set: then it's the whole session's running total so far (Claude Code
    * reports it that way when a session is resumed), and the core works out
    * this turn's share from the last total it saw for that session.
+   * `costUsd` is null when the runtime doesn't report a price (Codex reports
+   * tokens only): the cost is unknown, not zero. `tokens`, when given, is
+   * counted the same way as the cost (a session total if `sessionTotal`).
    */
-  | { type: "done"; costUsd: number; sessionTotal?: true; summary: string | null }
+  | { type: "done"; costUsd: number | null; sessionTotal?: true; tokens?: TokenUsage; summary: string | null }
   /** The turn failed. */
   | { type: "error"; message: string }
   /** The agent picked up a message delivered during this turn (see AgentRuntime.deliver). */
@@ -45,6 +48,10 @@ export interface TurnRequest {
   mcpToken: string;
   /** Spend cap for this turn, in USD. */
   budgetUsd: number;
+  /** The model and effort for this turn, from the cost profile. Left out: the agent's or team's model, Claude Code's default effort. */
+  spend?: TurnSpend;
+  /** Whether the agent gets its skills this turn (ADR 024). Left out: it does. */
+  skills?: boolean;
   signal: AbortSignal;
 }
 

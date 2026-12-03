@@ -21,7 +21,7 @@ export function Caption({ state, onSelect, clock }: { state: TeamState; onSelect
   const said = latest ?? (focused ? kept.current : null);
   const who = said ? state.agents.find((a) => a.id === said.agentId) : undefined;
   return (
-    <div className="overlay-caption">
+    <div className="overlay overlay-caption">
       <span className="sr-only" role="status" aria-live="polite">
         {latest && who ? `${who.name}: ${latest.line.text}` : ""}
       </span>

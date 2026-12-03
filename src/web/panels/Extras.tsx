@@ -2,12 +2,15 @@
 // state for anyone curious how Cubicle works inside.
 import { useEffect, useRef } from "react";
 import type { TeamState } from "../../shared/types.js";
+import { Icon } from "../ui/Icon.js";
 
 export const SHORTCUTS: [string, string][] = [
   ["/", "Type to the lead"],
   ["c", "Show or hide the chat"],
   ["b", "Task board"],
   ["a", "Activity feed"],
+  ["w", "What happened since you last caught up"],
+  ["$", "What the work cost"],
   ["r", "Replay the session (Space plays or pauses)"],
   ["1–9", "Open an agent (1 is the lead)"],
   ["+ / − / 0", "Zoom in, out, fit"],
@@ -28,7 +31,7 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
         <header className="section-head">
           <h2 id="help-title">Keyboard shortcuts</h2>
           <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">
-            ×
+            <Icon name="x" />
           </button>
         </header>
         <dl className="shortcuts">
@@ -58,7 +61,7 @@ export function DebugPanel({ state, onClose }: { state: TeamState; onClose: () =
             Copy JSON
           </button>
           <button className="icon-btn" onClick={onClose} aria-label="Close debug (Esc)">
-            ×
+            <Icon name="x" />
           </button>
         </span>
       </header>

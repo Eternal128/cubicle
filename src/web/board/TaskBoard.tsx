@@ -5,6 +5,7 @@ import { TASK_COLUMNS } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
+import { Icon } from "../ui/Icon.js";
 
 export function TaskBoard({
   tasks,
@@ -29,7 +30,7 @@ export function TaskBoard({
           {!readOnly && tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton />}
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="Close the task board (Esc)">
-              ×
+              <Icon name="x" />
             </button>
           )}
         </span>
@@ -104,10 +105,18 @@ function TaskCard({
   const [error, setError] = useState<string | null>(null);
   const prNumber = task.prUrl ? /\/pull\/(\d+)/.exec(task.prUrl)?.[1] : null;
   const waitsFor = (task.dependsOn ?? []).map((id) => tasks.find((t) => t.id === id)).filter((t) => t && t.status !== "done");
+  const ticket = task.partOf ? tasks.find((t) => t.id === task.partOf) : undefined;
+  const parts = task.ticket ? tasks.filter((t) => t.partOf === task.id) : [];
 
   return (
     <li className={`card${task.pr?.ready ? " card-ready" : ""}`}>
       <p className="card-title">{task.title}</p>
+      {task.ticket && (
+        <p className="card-ticket">
+          Ticket: {parts.length === 0 ? "parts not planned yet" : `${parts.filter((p) => p.status === "done").length} of ${parts.length} parts in`}, one PR
+        </p>
+      )}
+      {ticket && <p className="card-ticket">Part of "{ticket.title}"</p>}
       {task.note && <p className="card-note">{task.note}</p>}
       {waitsFor.length > 0 && <p className="card-waits">Waits for {waitsFor.map((t) => `"${t!.title}"`).join(", ")}</p>}
       {task.spec && <SpecSummary task={task} />}
@@ -128,7 +137,7 @@ function TaskCard({
         <span className="muted small">{timeAgo(task.updatedAt)}</span>
         {task.prUrl && (
           <a className="link" href={task.prUrl} target="_blank" rel="noreferrer">
-            {prNumber ? `PR #${prNumber} ↗` : "Open PR ↗"}
+            {prNumber ? `PR #${prNumber}` : "Open PR"} <Icon name="arrow-up-right" />
           </a>
         )}
         {!readOnly && task.status === "review" && !prNumber && (

@@ -1,19 +1,10 @@
-import {
-  type FormEvent,
-  type KeyboardEvent,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import type { Agent, Message, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { clock } from "../ui/time.js";
 
-const DEMO_PROMPTS = [
-  "Polish the store before launch: dark mode, a shipping estimate at checkout, and tests for the cart total.",
-];
+const DEMO_PROMPTS = ["Polish the store before launch: dark mode, a shipping estimate at checkout, and tests for the cart total."];
 const REAL_PROMPTS = [
   "Add a CONTRIBUTING.md with setup, test and PR steps.",
   "Find and fix any broken links in the README.",
@@ -50,10 +41,7 @@ export function ChatPanel({
     const trimmed = text.trim();
     if (!trimmed || sending) return;
     setSending(true);
-    const problem = await api.send(
-      trimmed,
-      to && to.role !== "lead" ? to.id : undefined,
-    );
+    const problem = await api.send(trimmed, to && to.role !== "lead" ? to.id : undefined);
     setSending(false);
     setError(problem);
     if (!problem) setDraft("");
@@ -76,11 +64,7 @@ export function ChatPanel({
         <h2 id="chat-title">Team chat</h2>
         <span className="muted">Talk to anyone on the team</span>
         {onClose && (
-          <button
-            className="icon-btn"
-            onClick={onClose}
-            aria-label="Hide the chat (c)"
-          >
+          <button className="icon-btn" onClick={onClose} aria-label="Hide the chat (c)">
             –
           </button>
         )}
@@ -89,27 +73,17 @@ export function ChatPanel({
       <ol className="messages" ref={listRef} aria-live="polite">
         {state.messages.length === 0 ? (
           <li className="chat-empty">
-            <p>
-              Tell {lead?.name ?? "the lead"} what you want built. They'll split
-              it into tasks, hand them out, and report back.
-            </p>
+            <p>Tell {lead?.name ?? "the lead"} what you want built. They'll split it into tasks, hand them out, and report back.</p>
             <div className="suggestions" hidden={readOnly}>
               {(state.demo ? DEMO_PROMPTS : REAL_PROMPTS).map((p) => (
-                <button
-                  key={p}
-                  className="suggestion"
-                  onClick={() => void send(p)}
-                  disabled={sending}
-                >
+                <button key={p} className="suggestion" onClick={() => void send(p)} disabled={sending}>
                   {p}
                 </button>
               ))}
             </div>
           </li>
         ) : (
-          state.messages.map((m) => (
-            <ChatMessage key={m.id} message={m} byId={byId} />
-          ))
+          state.messages.map((m) => <ChatMessage key={m.id} message={m} byId={byId} />)
         )}
       </ol>
 
@@ -117,11 +91,7 @@ export function ChatPanel({
         <>
           <div className="composer-to">
             <label htmlFor="chat-to">To</label>
-            <select
-              id="chat-to"
-              value={to?.id ?? ""}
-              onChange={(e) => setToId(e.target.value)}
-            >
+            <select id="chat-to" value={to?.id ?? ""} onChange={(e) => setToId(e.target.value)}>
               {state.agents.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
@@ -129,11 +99,7 @@ export function ChatPanel({
                 </option>
               ))}
             </select>
-            {to && (
-              <span className="composer-hint">
-                {deliveryHint(to, state.running)}
-              </span>
-            )}
+            {to && <span className="composer-hint">{deliveryHint(to, state.running)}</span>}
           </div>
           <form className="composer" onSubmit={onSubmit}>
             <label className="sr-only" htmlFor="chat-input">
@@ -149,11 +115,7 @@ export function ChatPanel({
               onKeyDown={onKey}
               maxLength={4000}
             />
-            <button
-              className="btn primary"
-              type="submit"
-              disabled={!draft.trim() || sending}
-            >
+            <button className="btn primary" type="submit" disabled={!draft.trim() || sending}>
               Send
             </button>
           </form>
@@ -164,13 +126,7 @@ export function ChatPanel({
   );
 }
 
-function ChatMessage({
-  message,
-  byId,
-}: {
-  message: Message;
-  byId: Map<string, Agent>;
-}) {
+function ChatMessage({ message, byId }: { message: Message; byId: Map<string, Agent> }) {
   const from = message.from === "human" ? null : byId.get(message.from);
   const to = message.to === "human" ? null : byId.get(message.to);
   const mine = message.from === "human";
@@ -178,18 +134,13 @@ function ChatMessage({
   const isBackchannel = !mine && message.to !== "human";
 
   return (
-    <li
-      className={`msg ${mine ? "mine" : ""} ${isBackchannel ? "backchannel" : ""} ${side}`}
-    >
+    <li className={`msg ${mine ? "mine" : ""} ${isBackchannel ? "backchannel" : ""} ${side}`}>
       <div className="msg-head">
         {mine ? (
           <span className="who">You{to ? ` → ${to.name}` : ""}</span>
         ) : (
           <span className="who">
-            <span
-              className="chip-dot"
-              style={{ background: agentColor(from?.name ?? "") }}
-            />
+            <span className="chip-dot" style={{ background: agentColor(from?.name ?? "") }} />
             {from?.name ?? message.from}
             {isBackchannel && to ? ` → ${to.name}` : ""}
           </span>
@@ -197,51 +148,33 @@ function ChatMessage({
         <time className="muted small">{clock(message.at)}</time>
       </div>
       <p className="msg-text">{message.text}</p>
-      {mine && message.delivery && to && (
-        <Delivery message={message} name={to.name} />
-      )}
+      {mine && message.delivery && to && <Delivery message={message} name={to.name} />}
     </li>
   );
 }
 
 /** What happens to a message sent to this agent right now: shown under the "To" menu. */
 export function deliveryHint(agent: Agent, running: boolean): string {
-  if (agent.paused)
-    return `${agent.name} is paused: it waits until you resume them.`;
+  if (agent.paused) return `${agent.name} is paused: it waits until you resume them.`;
   if (!running) return `Sending starts the team.`;
-  if (agent.status === "working" || agent.status === "thinking")
-    return `${agent.name} is busy: they'll see it after their current step.`;
-  if (agent.status === "waiting")
-    return `${agent.name} is waiting on you: this goes with your answer.`;
+  if (agent.status === "working" || agent.status === "thinking") return `${agent.name} is busy: they'll see it after their current step.`;
+  if (agent.status === "waiting") return `${agent.name} is waiting on you: this goes with your answer.`;
   return `${agent.name} is free: this starts their next turn.`;
 }
 
-const DELIVERY: Record<
-  NonNullable<Message["delivery"]>,
-  (name: string) => string
-> = {
+const DELIVERY: Record<NonNullable<Message["delivery"]>, (name: string) => string> = {
   live: (name) => `Sent · ${name} sees it after their current step`,
   waiting: (name) => `Waiting · ${name} reads it next turn`,
   seen: (name) => `Seen by ${name}`,
 };
 
 /** Sent, Waiting or Seen, under a message to an agent. */
-export function Delivery({
-  message,
-  name,
-}: {
-  message: Message;
-  name: string;
-}) {
+export function Delivery({ message, name }: { message: Message; name: string }) {
   if (!message.delivery) return null;
   return (
     <p className={`delivery d-${message.delivery}`} aria-live="polite">
       <span className="delivery-mark" aria-hidden="true">
-        {message.delivery === "seen"
-          ? "✓✓"
-          : message.delivery === "live"
-            ? "✓"
-            : "…"}
+        {message.delivery === "seen" ? "✓✓" : message.delivery === "live" ? "✓" : "…"}
       </span>
       {DELIVERY[message.delivery](name)}
     </p>

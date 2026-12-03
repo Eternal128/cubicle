@@ -1,6 +1,6 @@
 // Drives Cubicle's tools through the real MCP protocol, the way Claude Code does.
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/server/app.js";
 import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
 import { demoApp, mcpClient, text, type ToolCall } from "../helpers.js";
@@ -28,7 +28,7 @@ describe("MCP tools", () => {
   it("gives each role only its own tools", async () => {
     const leadTools = (await lead.listTools()).tools.map((t) => t.name).sort();
     const workerTools = (await ada.listTools()).tools.map((t) => t.name).sort();
-    expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "edit_task", "list_tasks", "send_message"]);
+    expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "drop_task", "edit_task", "list_tasks", "send_message"]);
     expect(workerTools).toEqual(["ask_human", "get_my_task", "list_tasks", "open_pull_request", "reply_to_review", "request_website", "send_message", "update_task"]);
   });
 
@@ -133,6 +133,30 @@ describe("MCP tools", () => {
     expect(text(await call(ada, "send_message", { to: "Nobody", text: "hi" }))).toMatch(/No one called/);
   });
 
+  it("lets the lead drop a task nobody has started, and only that", async () => {
+    const make = async (title: string, more: Record<string, unknown> = {}) =>
+      /task_\w+/.exec(text(await call(lead, "create_task", { title, description: "x", goal: "Ship it", acceptance: ["It works"], risk: "low", ...more })))![0];
+    const toggle = await make("Add a dark mode toggle");
+    const cart = await make("Add cart tests");
+    const after = await make("Polish the cart page", { dependsOn: [cart] });
+
+    // Something waits for it: say what, and how to fix that first.
+    const waited = await call(lead, "drop_task", { taskId: cart });
+    expect(waited.isError).toBe(true);
+    expect(text(waited)).toContain(`${after} "Polish the cart page" waits for ${cart}. Change what it waits for with edit_task, or drop it first.`);
+
+    // Started work isn't dropped from under its builder.
+    await call(lead, "assign_task", { taskId: toggle, workerName: "Ada" });
+    const started = await call(lead, "drop_task", { taskId: toggle });
+    expect(started.isError).toBe(true);
+    expect(text(started)).toMatch(/is assigned; only tasks nobody has started can be dropped/);
+
+    expect(text(await call(lead, "drop_task", { taskId: after }))).toBe(`Dropped ${after} "Polish the cart page".`);
+    expect(text(await call(lead, "drop_task", { taskId: cart }))).toBe(`Dropped ${cart} "Add cart tests".`);
+    expect(app.store.tasks().map((t) => t.title)).toEqual(["Add a dark mode toggle"]);
+    expect((await ada.listTools()).tools.map((t) => t.name)).not.toContain("drop_task");
+  });
+
   it("holds a planned task until the human starts the plan", async () => {
     const approving = await demoApp({ approvePlans: true });
     const boss = await mcpClient(approving, "lead");
@@ -178,6 +202,39 @@ describe("MCP tools", () => {
     expect(await sandboxSites()).not.toEqual(expect.arrayContaining(["tracker.example.com"]));
     expect(await sandboxSites()).not.toContain("cdn.example.com");
     expect((await lead.listTools()).tools.map((t) => t.name)).not.toContain("request_website"); // no shell, no sandbox to ask past
+  });
+
+  it("tells every agent that asked for the same website what the human decided", async () => {
+    const linus = await mcpClient(app, "linus");
+    try {
+      const notify = vi.spyOn(app.orchestrator, "notify");
+      const heard = (domain: string) => notify.mock.calls.filter(([, from, said]) => from === "human" && said.includes(domain)).map(([id, , said]) => [id, said]);
+
+      await call(ada, "request_website", { domain: "api.stripe.com", why: "The tests call Stripe." });
+      expect(text(await call(linus, "request_website", { domain: "api.stripe.com", why: "Checkout needs it." }))).toBe(
+        "Ada already asked the human about api.stripe.com. You'll hear the answer too, in a later turn. End your turn, or carry on with work that doesn't need it.",
+      );
+      expect(text(await call(linus, "request_website", { domain: "api.stripe.com", why: "Still." }))).toMatch(/^Ada already asked/);
+      const open = app.store.snapshot().actionItems.filter((i) => i.answer === null);
+      expect(open).toHaveLength(1); // one question for the human, not two
+      expect(open[0]!.website).toEqual({ domain: "api.stripe.com", alsoAsked: ["linus"] });
+
+      app.tools.answer(open[0]!.id, "Allow");
+      const allowed = "The human allowed api.stripe.com. Run the command again; it can reach the site now.";
+      expect(heard("api.stripe.com")).toEqual([
+        ["ada", allowed],
+        ["linus", allowed],
+      ]);
+
+      // Keeping one blocked reaches everyone too, with what the human said.
+      await call(linus, "request_website", { domain: "tracker.example.com", why: "Analytics." });
+      await call(ada, "request_website", { domain: "tracker.example.com", why: "Same." });
+      app.tools.answer(app.store.snapshot().actionItems.find((i) => i.answer === null)!.id, "No, we don't send data there.");
+      expect(heard("tracker.example.com").map(([id]) => id)).toEqual(["linus", "ada"]);
+      expect(heard("tracker.example.com")[1]![1]).toMatch(/^The human kept tracker\.example\.com blocked\. They said: No, we don't send data there\./);
+    } finally {
+      await linus.close();
+    }
   });
 
   it("won't push a branch whose history adds a secret", async () => {

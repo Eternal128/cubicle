@@ -1,0 +1,146 @@
+{
+  "suite": "v2",
+  "model": "sonnet",
+  "runs": 1,
+  "budgetUsd": 3,
+  "skills": "both",
+  "results": [
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "cubicle",
+      "skills": true,
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.9226000000000001,
+      "escalations": 0,
+      "minutes": 1.9613166666666666,
+      "activity": {
+        "skillLoads": {
+          "lead": [
+            "planning and task breakdown"
+          ],
+          "worker": [
+            "incremental implementation"
+          ],
+          "security": [
+            "security and hardening"
+          ],
+          "reviewer": [
+            "code review and quality"
+          ]
+        },
+        "prOpens": 1,
+        "sendBacks": 0,
+        "builderTurns": 1,
+        "costByRole": {
+          "lead": 0.1782,
+          "worker": 0.2552,
+          "qa": 0.1944,
+          "security": 0.1569,
+          "accessibility": 0,
+          "performance": 0,
+          "reviewer": 0.1379
+        }
+      },
+      "change": {
+        "files": 3,
+        "srcLines": 27,
+        "testLines": 114,
+        "testFiles": [
+          "test/app.test.mjs"
+        ],
+        "lowered": []
+      },
+      "tests": {
+        "testFiles": 1,
+        "comparable": false,
+        "caught": false,
+        "onGood": "fail",
+        "onBad": "fail"
+      },
+      "mutation": {
+        "mutants": 5,
+        "killed": 5,
+        "score": 1,
+        "baseline": "pass",
+        "survived": []
+      },
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-discount-code-cubicle-skills-cljmaG/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "cubicle",
+      "skills": false,
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.9558,
+      "escalations": 0,
+      "minutes": 2.10285,
+      "activity": {
+        "skillLoads": {},
+        "prOpens": 1,
+        "sendBacks": 0,
+        "builderTurns": 1,
+        "costByRole": {
+          "lead": 0.1861,
+          "worker": 0.2337,
+          "qa": 0.2047,
+          "security": 0.1943,
+          "accessibility": 0,
+          "performance": 0,
+          "reviewer": 0.137
+        }
+      },
+      "change": {
+        "files": 3,
+        "srcLines": 37,
+        "testLines": 158,
+        "testFiles": [
+          "test/app.test.mjs"
+        ],
+        "lowered": []
+      },
+      "tests": {
+        "testFiles": 1,
+        "comparable": false,
+        "caught": false,
+        "onGood": "fail",
+        "onBad": "fail"
+      },
+      "mutation": {
+        "mutants": 6,
+        "killed": 5,
+        "score": 0.8333333333333334,
+        "baseline": "pass",
+        "survived": [
+          "src/app.mjs:49 delete the line"
+        ]
+      },
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-discount-code-cubicle-noskills-MKOfXl/.gate-attempt"
+    }
+  ]
+}
