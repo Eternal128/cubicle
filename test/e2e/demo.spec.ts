@@ -41,6 +41,21 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   // (the first only after its author answers the reviewer's comment).
   // The task board is a tab in the side panel; merged PRs were "ready to merge" first.
   await page.getByRole("tab", { name: /Board/ }).click();
+
+  // While a pull request waits for you, "Why merge?" puts the whole case on one screen.
+  const why = page.getByRole("button", { name: /^Why merge\?/ }).first();
+  await why.click({ timeout: 30_000 });
+  const merge = page.getByRole("dialog", { name: "Why should I merge this?" });
+  await expect(merge.getByRole("button", { name: "Close (Esc)" })).toBeFocused();
+  await expect(merge.getByRole("list", { name: "Acceptance criteria" }).getByRole("listitem").first()).toContainText("Met.");
+  await expect(merge).toContainText("What QA ran");
+  await expect(merge).toContainText("What each auditor said");
+  await expect(merge).toContainText("Cost");
+  await page.keyboard.press("Escape");
+  await expect(merge).toBeHidden();
+  // Escape closed only the panel: the board is still there.
+  await expect(page.getByRole("tab", { name: /Board/ })).toHaveAttribute("aria-selected", "true");
+
   const done = page.getByLabel(/^Done: \d+$/);
   await expect(done).toHaveAttribute("aria-label", "Done: 3", { timeout: 30_000 });
   await expect(page.locator(".card .branch").first()).toContainText("feat/");
@@ -89,6 +104,7 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   // Ada is the frontend specialist: her own skills come first.
   await expect(drawer.getByRole("heading", { name: "Skills" })).toBeVisible();
   await expect(drawer.locator(".skill-list li").first()).toContainText("Frontend UI engineering");
+  await expect(drawer.locator(".stat-context dd")).toHaveText(/^\d+% left: .+ tokens left$/);
   await expect(drawer.locator(".log-entry").filter({ hasText: "Opening a pull request" }).first()).toBeVisible();
   // A reviewer commented on her first PR; she fixed it and replied before it merged.
   await expect(drawer.locator(".log-entry").filter({ hasText: "Replying to the review" }).first()).toBeVisible();

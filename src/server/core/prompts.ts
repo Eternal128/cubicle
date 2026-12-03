@@ -7,6 +7,7 @@ import { BLOCKING, findingLine, GATE_LABEL, specText } from "./spec.js";
 import { MAX_SEND_BACKS } from "./escalation.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor, noun } from "../../shared/checkers.js";
 import { type ProjectStack, stackSummary } from "./stack.js";
+import type { MessageMode } from "../../shared/schemas.js";
 import type { Agent, Task } from "../../shared/types.js";
 
 export interface InboxItem {
@@ -17,6 +18,8 @@ export interface InboxItem {
   text: string;
   /** The chat message this came from, if any (for Sent / Seen in the UI). */
   messageId?: string;
+  /** The human's choice for this message. Left out: "build". */
+  mode?: MessageMode;
 }
 
 export interface BriefContext {
@@ -348,9 +351,18 @@ export function qaFailureNotice(task: Task, qaName: string): string {
   ].join("\n");
 }
 
+/** How an Ask message is marked for the agent reading it. The lead's planning tools also refuse (tool-host.ts). */
+export function askNote(role: Agent["role"], mode: MessageMode | undefined): string | null {
+  if (mode !== "ask") return null;
+  return role === "lead" ? "Ask mode: a question. Answer it with send_message; don't plan or change tasks" : "Ask mode: a question. Answer it with send_message";
+}
+
 /** This turn's prompt: everything that arrived since the last turn. */
 export function turnPrompt(agent: Agent, inbox: InboxItem[]): string {
-  const lines = inbox.map((item) => `From ${item.from}:\n${item.text.trim()}`);
+  const lines = inbox.map((item) => {
+    const note = askNote(agent.role, item.mode);
+    return `From ${item.from}${note ? ` (${note})` : ""}:\n${item.text.trim()}`;
+  });
   const footer =
     agent.role === "lead"
       ? "Act on this with your tools. When you're done, end your turn with a one-line summary."
