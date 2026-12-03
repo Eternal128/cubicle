@@ -72,6 +72,21 @@ function isNext(task: Task, gate: CheckGate): boolean {
   return at >= 0 && steps.slice(0, at).every((c) => c.status === "passed" || c.status === "skipped");
 }
 
+/** Every check passed or was skipped: nothing of Cubicle's is left for the builder to fix. A task with no checks list (made before specs) doesn't count. */
+function passedEveryCheck(task: Task): boolean {
+  const steps = task.checks ?? [];
+  return steps.length > 0 && steps.every((c) => c.status === "passed" || c.status === "skipped");
+}
+
+/** What sent a task back, read from the note it was sent back with. */
+function sentBackKind(task: Task): string {
+  const note = task.note ?? "";
+  if (note.startsWith("Fixing CI")) return "Failing CI";
+  if (note.startsWith("Fixing merge conflicts")) return "Merge conflicts";
+  if (note.startsWith("Addressing review feedback")) return "Review feedback";
+  return "Send-back";
+}
+
 /** "A", "A and B", "A, B and C". */
 function listed(items: string[]): string {
   return items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
@@ -888,10 +903,18 @@ export class ToolHost {
     if (!worker || worker.role !== "worker") {
       throw new ToolError(`No worker called "${input.workerName}". Workers: ${this.store.workers().map((w) => w.name).join(", ")}.`);
     }
+    let parked: Task | undefined;
     if (worker.taskId && worker.taskId !== task.id) {
       const current = this.store.task(worker.taskId);
       if (current && isActive(current.status)) {
-        throw new ToolError(`${worker.name} is busy with ${current.id} ("${current.title}"). Pick a free worker, or wait.`);
+        if (!passedEveryCheck(current)) {
+          throw new ToolError(`${worker.name} is busy with ${current.id} ("${current.title}"). Pick a free worker, or wait.`);
+        }
+        // Only a send-back from outside the code holds them: they're free, once this turn is over.
+        if (worker.status === "thinking" || worker.status === "working") {
+          throw new ToolError(`${worker.name} is in the middle of a turn on ${current.id}. Try again after it ends.`);
+        }
+        parked = current;
       }
     }
     if (task.assigneeId && task.assigneeId !== worker.id && isActive(task.status)) {
@@ -919,6 +942,8 @@ export class ToolHost {
     } catch (error) {
       throw new ToolError(`Couldn't set up ${worker.name}'s desk: ${(error as Error).message}`);
     }
+    // The send-back waits in review for them, like any other; the next health check hands it over once they're free.
+    if (parked) this.moveTask(parked, "review", { note: `${sentBackKind(parked)} waiting for ${worker.name}`, pr: undefined });
     this.moveTask(task, "assigned", { assigneeId: worker.id, branch, note: null });
     this.store.updateAgent(worker.id, { taskId: task.id, branch });
     this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined));
