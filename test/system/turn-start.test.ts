@@ -158,6 +158,27 @@ describe("where a turn starts", () => {
     expect(turnsOf("margaret")).toHaveLength(1);
     expect(app.store.agent("margaret")).toMatchObject({ status: "off", paused: true });
   });
+
+  it("doesn't put mail back for a checker removed while her turn waited for the removal", async () => {
+    const task = await inQa();
+    const firstTurnEnds = holdMargaretsFirstTurn();
+    app.orchestrator.notify("margaret", "Cubicle", "One more thing.");
+    const removal = ws.holdRemoveDesk();
+    ws.merge(task.prUrl!);
+    const sync = app.tools.syncPullRequests();
+    await removal.started;
+    firstTurnEnds();
+    await settle();
+    // Settings takes QA off the team: what applySettings does.
+    app.orchestrator.forget("margaret");
+    app.store.replaceWorkers(app.store.workers(), []);
+    removal.release();
+    await sync;
+    await settle();
+    await settle();
+    expect(app.orchestrator.pendingMail("margaret")).toBe(0);
+    await app.orchestrator.whenIdle(); // the team can still go quiet
+  });
 });
 
 describe("a turn that fails to start", () => {
@@ -194,6 +215,39 @@ describe("a turn that fails to start", () => {
     await app.orchestrator.whenIdle();
     expect(turnsOf("margaret")).toHaveLength(2);
     expect(app.store.task(task.id)!.checks!.find((c) => c.gate === "qa")!.status).toBe("pending");
+  });
+
+  it("still hands the next check to a checker whose turn failed after she'd reported (she holds nothing)", async () => {
+    const first = await inQa();
+    const firstTurnEnds = holdMargaretsFirstTurn();
+    await settle();
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." }); // frees her
+    failing.add("margaret"); // then her turn ends in error
+    firstTurnEnds();
+    await app.orchestrator.whenIdle();
+    expect(app.store.agent("margaret")).toMatchObject({ status: "error", taskId: null });
+    failing.delete("margaret");
+
+    const bob = app.store.workers().find((w) => w.name !== "Ada")!;
+    await app.tools.createTask("lead", { ...spec, title: "Add font picker" });
+    const second = app.store.tasks().find((t) => t.title === "Add font picker")!;
+    await app.tools.assignTask("lead", { taskId: second.id, workerName: bob.name });
+    ws.commit(app.store.task(second.id)!.branch!, "Add font picker", ["src/font.ts"]);
+    await app.tools.openPullRequest(bob.id, { ...handoff, title: "Add font picker" });
+    await app.orchestrator.whenIdle();
+
+    expect(app.store.task(first.id)!.status).not.toBe("checks");
+    expect(app.store.agent("margaret")!.taskId).toBe(second.id);
+    expect(app.store.task(second.id)!.checks!.find((c) => c.gate === "qa")!.status).toBe("running");
+  });
+
+  it("tells you where uncommitted work went when a failed check's desk is cleared", async () => {
+    failing.add("margaret");
+    await inQa();
+    ws.dirty.set("Margaret", ["src/theme.edge.test.ts"]);
+    await app.orchestrator.whenIdle();
+    const told = app.store.snapshot().messages.filter((m) => m.to === "human").map((m) => m.text);
+    expect(told.some((t) => /Margaret left 1 uncommitted files .* Cubicle saved them/.test(t))).toBe(true);
   });
 
   it("stays bounded when her desk can never be made", async () => {

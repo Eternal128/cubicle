@@ -459,7 +459,8 @@ export class Orchestrator {
     // doesn't start, and its mail goes back to wait.
     await this.options.deskSettled?.(agent.id);
     if (controller.signal.aborted || !store.running) {
-      this.inboxes.set(agent.id, [...inbox, ...(this.inboxes.get(agent.id) ?? [])]);
+      // Not for an agent removed meanwhile: mail nobody can read would keep the team from going quiet.
+      if (store.agent(agent.id)) this.inboxes.set(agent.id, [...inbox, ...(this.inboxes.get(agent.id) ?? [])]);
       return this.finishTurn(agent, false, controller);
     }
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });

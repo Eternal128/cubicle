@@ -470,7 +470,7 @@ export class ToolHost {
   private async dispatchQa(task: Task): Promise<void> {
     const qa = this.store.qa();
     if (!qa || !task.branch) return;
-    if (qa.taskId || qa.paused || qa.status === "error") {
+    if (qa.taskId || qa.paused || this.heldBack(qa)) {
       const note = `Waiting for ${qa.name} (QA)`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
@@ -563,7 +563,7 @@ export class ToolHost {
   private async dispatchAudit(task: Task, gate: AuditGate): Promise<void> {
     const auditor = this.checkerFor(gate);
     if (!auditor || !task.branch) return;
-    if (auditor.taskId || auditor.paused || auditor.status === "error") {
+    if (auditor.taskId || auditor.paused || this.heldBack(auditor)) {
       const note = `Waiting for ${auditor.name} (${GATE_LABEL[gate]})`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
@@ -1590,6 +1590,7 @@ export class ToolHost {
       return;
     }
     this.retriedAfterFailure.delete(agentId);
+    this.keepsFailing.delete(agentId);
     if (agent?.role === "lead") {
       this.offerPlan(agent);
       const ticket = this.openTicket();
@@ -1603,6 +1604,18 @@ export class ToolHost {
 
   /** Checker id → the task whose check was handed out again after their turn failed. A clean turn clears it. */
   private readonly retriedAfterFailure = new Map<string, string>();
+  /** Checkers whose turns failed twice on the same check. A clean turn clears it. */
+  private readonly keepsFailing = new Set<string>();
+
+  /**
+   * No check goes to a checker whose turns keep failing, until the human
+   * restarts them (which takes them out of error). A checker in error for any
+   * other reason (a turn that failed after they'd reported, holding nothing)
+   * still gets the next one: nothing about it would loop.
+   */
+  private heldBack(checker: Agent): boolean {
+    return checker.status === "error" && this.keepsFailing.has(checker.id);
+  }
 
   /**
    * A checker's turn failed (it couldn't even start, say): it must not sit in
@@ -1618,8 +1631,10 @@ export class ToolHost {
     if (!task || stuck.length === 0) return;
     // Not read from the check's note: handing the check out again rewrites it.
     const repeated = this.retriedAfterFailure.get(checker.id) === task.id;
-    if (repeated) this.retriedAfterFailure.delete(checker.id);
-    else this.retriedAfterFailure.set(checker.id, task.id);
+    if (repeated) {
+      this.retriedAfterFailure.delete(checker.id);
+      this.keepsFailing.add(checker.id);
+    } else this.retriedAfterFailure.set(checker.id, task.id);
     const note = repeated ? `Waiting: ${checker.name}'s turns keep failing` : "Picked up again";
     this.store.updateTask(task.id, {
       checks: task.checks!.map((c) => (stuck.includes(c) ? { ...c, status: "pending" as const, note } : c)),
@@ -1630,7 +1645,12 @@ export class ToolHost {
       repeated ? "error" : "system",
       repeated ? `${checker.name}'s turns keep failing, so ${task.id} waits until they're restarted` : `${checker.name}'s turn failed, so ${task.id} goes back in the queue`,
     );
-    await this.removeDesk(checker.name).catch(() => undefined);
+    try {
+      this.tellSaved(await this.removeDesk(checker.name)); // a check they'd started may have left uncommitted work
+    } catch (error) {
+      this.store.log(checker.id, "error", (error as Error).message);
+      this.store.addMessage("Cubicle", "human", `Couldn't clear ${checker.name}'s desk: ${(error as Error).message} It's in .cubicle/desks/${checker.name.toLowerCase()}.`);
+    }
     if (!repeated) await this.dispatchWaitingChecks();
   }
 
