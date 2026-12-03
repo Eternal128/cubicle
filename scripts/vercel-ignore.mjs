@@ -12,9 +12,10 @@ import { pathToFileURL } from "node:url";
 
 // Files that are never part of the demo bundle. Everything else (all of
 // src/, the Vite and TypeScript configs, package files, vercel.json, this
-// script) may change the demo, so it builds.
+// script) may change the demo, so it builds. The blog's posts are docs, but
+// the demo's Blog tab shows them, so a new post builds too.
 const NOT_IN_DEMO = [
-  /^docs\//,
+  /^docs\/(?!decisions\/blog\/)/,
   /^test\//,
   /^\.github\//,
   /^\.githooks\//,

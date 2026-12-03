@@ -12,7 +12,7 @@ import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
 import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor, taskToDrop } from "./demo-planner.js";
-import { summarizeTool } from "./stream-parser.js";
+import { summarizeTool } from "./tool-summary.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
 export type { DemoTask } from "./demo-planner.js";
@@ -194,6 +194,8 @@ export class ScriptedRuntime implements AgentRuntime {
       for (const file of plan.reads) yield* this.call(signal, "Read", { file_path: file });
       yield* this.say(signal, `Excellent. ${plan.intro}`);
 
+      const ticket = tools.openTicket();
+      const shape = ticket ? `parts, built at the same time and shipped as one PR on ${ticket.branch}` : "tasks, one PR each";
       for (const task of fresh) {
         this.scripts.set(task.title, task);
         yield* this.call(signal, "mcp__cubicle__create_task", { title: task.title }, () =>
@@ -205,7 +207,7 @@ export class ScriptedRuntime implements AgentRuntime {
         yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
           tools.sendMessage(agent.id, {
             to: "human",
-            text: `Plan: ${fresh.length} tasks, one PR each, for ${plan.topic}. It's in Needs you: click Start and I'll hand them out.`,
+            text: `Plan: ${fresh.length} ${shape}, for ${plan.topic}. It's in Needs you: click Start and I'll hand them out.`,
           }),
         );
         yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}; waiting for the go-ahead.` };
@@ -217,7 +219,7 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `Plan: ${fresh.length} tasks, one PR each, for ${plan.topic}. ${who}${backlog ? ` ${backlog} more ${backlog === 1 ? "waits" : "wait"} in the backlog for whoever frees up first.` : ""}`,
+          text: `Plan: ${fresh.length} ${shape}, for ${plan.topic}. ${who}${backlog ? ` ${backlog} more ${backlog === 1 ? "waits" : "wait"} in the backlog for whoever frees up first.` : ""}`,
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}.` };
