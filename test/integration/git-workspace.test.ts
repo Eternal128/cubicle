@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findSecrets } from "../../src/server/core/secret-scan.js";
 import { agentEnv } from "../../src/server/runtime/agent-env.js";
+import { gitWriteDirs } from "../../src/server/runtime/codex.js";
 import { GitWorkspace, githubRepoPath } from "../../src/server/workspace/git.js";
 
 let repo: string;
@@ -25,6 +26,65 @@ beforeEach(() => {
 });
 
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+// The owner can run Cubicle on a worktree of their repo, where .git is a file.
+describe("GitWorkspace on a git worktree", () => {
+  let parent: string;
+  let tree: string;
+  const excludeFile = () => join(repo, ".git", "info", "exclude"); // the common git dir's
+  const hidden = () => readFileSync(excludeFile(), "utf8").split("\n").filter((line) => line === ".cubicle/");
+
+  beforeEach(() => {
+    parent = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-tree-")));
+    tree = join(parent, "tree");
+    git(repo, "worktree", "add", "-q", "-b", "feat/side", tree);
+  });
+
+  afterEach(() => rmSync(parent, { recursive: true, force: true }));
+
+  it("opens, and hides .cubicle/ in the common git dir without touching either checkout", async () => {
+    const ws = await open(tree);
+    expect(ws.root).toBe(tree);
+    expect(hidden()).toHaveLength(1);
+    mkdirSync(join(tree, ".cubicle"));
+    writeFileSync(join(tree, ".cubicle", "state.json"), "{}");
+    expect(git(tree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    expect(git(repo, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    expect(existsSync(join(repo, ".cubicle"))).toBe(false);
+    expect(existsSync(join(tree, ".gitignore"))).toBe(false);
+  });
+
+  it("makes a desk on its branch, with the common objects folder writable for Codex", async () => {
+    const ws = await open(tree);
+    const desk = await ws.createDesk("Ada", "feat/add-toggle");
+    expect(desk.path).toBe(join(tree, ".cubicle", "desks", "ada"));
+    expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/add-toggle");
+    expect(git(tree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    expect(gitWriteDirs(desk.path)).toEqual(
+      expect.arrayContaining([join(repo, ".git", "worktrees", "ada"), join(repo, ".git", "objects"), join(repo, ".git", "refs", "heads", "feat")]),
+    );
+  });
+
+  it("makes info/exclude when it's missing", async () => {
+    rmSync(join(repo, ".git", "info"), { recursive: true, force: true });
+    await open(tree);
+    expect(readFileSync(excludeFile(), "utf8")).toBe(".cubicle/\n");
+  });
+
+  it("keeps the last line whole when the file has no trailing newline", async () => {
+    mkdirSync(join(repo, ".git", "info"), { recursive: true });
+    writeFileSync(excludeFile(), "*.log");
+    await open(tree);
+    expect(readFileSync(excludeFile(), "utf8")).toBe("*.log\n.cubicle/\n");
+  });
+
+  it("adds .cubicle/ only once, however often the repo and the worktree are opened", async () => {
+    await open(repo); // git prints a relative path here
+    await open(tree);
+    await open(tree);
+    expect(hidden()).toHaveLength(1);
+  });
+});
 
 describe("GitWorkspace", () => {
   it("refuses a folder that isn't a repo", async () => {
