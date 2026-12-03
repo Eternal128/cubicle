@@ -56,10 +56,16 @@ export class GitWorkspace implements Workspace {
     private readonly hasRemote: boolean,
     private readonly originUrl: string | null,
     private readonly hasGh: boolean,
+    private readonly commandEnv: () => Record<string, string>,
   ) {}
 
-  /** Opens the repo containing `dir`. Throws a readable error if it isn't one. */
-  static async open(dir: string, baseBranch?: string): Promise<GitWorkspace> {
+  /**
+   * Opens the repo containing `dir`. Throws a readable error if it isn't one.
+   * @param commandEnv What QA's test command gets: the same as agents (your
+   * shell minus its secrets, plus what you configured), since a desk holds
+   * agent-written code. The caller builds it; this adapter can't import the runtime's.
+   */
+  static async open(dir: string, baseBranch: string | undefined, commandEnv: () => Record<string, string>): Promise<GitWorkspace> {
     let root: string;
     try {
       root = await exec("git", ["rev-parse", "--show-toplevel"], dir);
@@ -77,7 +83,7 @@ export class GitWorkspace implements Workspace {
       () => true,
       () => false,
     );
-    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh);
+    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv);
     workspace.hideCubicleDir();
     return workspace;
   }
@@ -456,7 +462,7 @@ export class GitWorkspace implements Workspace {
       let settled = false;
       const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-6000));
       // Its own process group, so a timeout ends everything the tests started (servers, workers).
-      const child = spawn(shell.cmd, shell.args, { cwd, detached: group, env: { ...process.env, CI: "1", FORCE_COLOR: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(shell.cmd, shell.args, { cwd, detached: group, env: { ...this.commandEnv(), CI: "1", FORCE_COLOR: "0" }, stdio: ["ignore", "pipe", "pipe"] });
       const kill = (signal: NodeJS.Signals) => {
         try {
           if (group && child.pid) process.kill(-child.pid, signal);

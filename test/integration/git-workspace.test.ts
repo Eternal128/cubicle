@@ -5,9 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findSecrets } from "../../src/server/core/secret-scan.js";
+import { agentEnv } from "../../src/server/runtime/agent-env.js";
 import { GitWorkspace, githubRepoPath } from "../../src/server/workspace/git.js";
 
 let repo: string;
+/** Opens the workspace the way the app does: commands in a desk get agents' environment. */
+const open = (dir: string) => GitWorkspace.open(dir, undefined, () => agentEnv(process.env).env);
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 beforeEach(() => {
@@ -26,17 +29,17 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 describe("GitWorkspace", () => {
   it("refuses a folder that isn't a repo", async () => {
     const plain = mkdtempSync(join(tmpdir(), "cubicle-plain-"));
-    await expect(GitWorkspace.open(plain)).rejects.toThrow(/not inside a git repository/);
+    await expect(open(plain)).rejects.toThrow(/not inside a git repository/);
     rmSync(plain, { recursive: true, force: true });
   });
 
   it("hides .cubicle from git status", async () => {
-    await GitWorkspace.open(repo);
+    await open(repo);
     expect(readFileSync(join(repo, ".git", "info", "exclude"), "utf8")).toContain(".cubicle/");
   });
 
   it("gives a worker its own worktree and branch, and never touches the main checkout", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/add-toggle");
     expect(desk.path).toBe(join(repo, ".cubicle", "desks", "ada"));
     expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/add-toggle");
@@ -51,7 +54,7 @@ describe("GitWorkspace", () => {
   });
 
   it("reuses a desk on the same branch and switches it for a new one", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     await ws.createDesk("Ada", "feat/one");
     await ws.createDesk("Ada", "feat/one");
     const desk = await ws.createDesk("Ada", "feat/two");
@@ -60,7 +63,7 @@ describe("GitWorkspace", () => {
   });
 
   it("removes a desk but keeps the branch", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/keep-me");
     await ws.removeDesk("Ada");
     expect(existsSync(desk.path)).toBe(false);
@@ -68,7 +71,7 @@ describe("GitWorkspace", () => {
   });
 
   it("saves uncommitted work, new files included, before clearing a desk", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/half-done");
     writeFileSync(join(desk.path, "README.md"), "# test\nhalf an edit\n");
     writeFileSync(join(desk.path, "new-file.ts"), "export const wip = 1;\n");
@@ -89,7 +92,7 @@ describe("GitWorkspace", () => {
     writeFileSync(join(repo, ".gitignore"), ".env\nnode_modules/\n");
     git(repo, "add", ".");
     git(repo, "commit", "-q", "-m", "ignore");
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/detached");
     git(desk.path, "checkout", "-q", "--detach");
     writeFileSync(join(desk.path, "lost.ts"), "export {};\n");
@@ -108,7 +111,7 @@ describe("GitWorkspace", () => {
   });
 
   it("leaves a desk that's in the middle of a rebase, and won't move it to another branch", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/rebasing");
     writeFileSync(join(desk.path, "README.md"), "# from the branch\n");
     git(desk.path, "-c", "user.email=t@e", "-c", "user.name=T", "commit", "-q", "-am", "Branch change");
@@ -121,7 +124,7 @@ describe("GitWorkspace", () => {
   });
 
   it("still says the work was saved when switching the desk then fails", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/first");
     writeFileSync(join(desk.path, "README.md"), "# half done\n");
     // main is checked out in the repo itself, so a desk can't take it.
@@ -130,7 +133,7 @@ describe("GitWorkspace", () => {
   });
 
   it("says nothing when a desk being cleared has no uncommitted work", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     await ws.createDesk("Ada", "feat/clean");
     expect(await ws.removeDesk("Ada")).toBeNull();
     expect((await ws.createDesk("Ada", "feat/other")).saved).toBeUndefined();
@@ -138,7 +141,7 @@ describe("GitWorkspace", () => {
   });
 
   it("keeps the desk, and the work, when it can't be saved", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/stuck");
     writeFileSync(join(desk.path, "README.md"), "# test\nunsaved\n");
     writeFileSync(join(repo, ".git", "refs", "stash.lock"), ""); // another git command holds the stash: saving fails
@@ -154,12 +157,12 @@ describe("GitWorkspace", () => {
     git(repo, "add", ".");
     git(repo, "commit", "-q", "-m", "hooks");
     git(repo, "config", "core.hooksPath", "hooks");
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     await ws.createDesk("Ada", "feat/hooked");
     expect(existsSync(join(repo, "hook-ran"))).toBe(false);
   });
   it("lists a desk's uncommitted files, new ones included", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Margaret", "feat/qa");
     expect(await ws.uncommitted("Margaret")).toEqual([]);
     writeFileSync(join(desk.path, "README.md"), "# changed\n");
@@ -168,7 +171,7 @@ describe("GitWorkspace", () => {
   });
 
   it.skipIf(process.platform === "win32")("ends a test run that leaves a process behind, and one that runs too long", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     await ws.createDesk("Margaret", "feat/qa-run");
     // The shell exits at once, but sleep keeps its output open: this used to wait the full 30 s.
     const t0 = Date.now();
@@ -181,8 +184,20 @@ describe("GitWorkspace", () => {
     expect(Date.now() - t0).toBeLessThan(20_000);
   }, 30_000);
 
+  it.skipIf(process.platform === "win32")("doesn't hand your shell's secrets to QA's test command (it runs agent-written code)", async () => {
+    process.env.CUBICLE_TEST_API_TOKEN = "hunter2";
+    try {
+      const ws = await open(repo);
+      await ws.createDesk("Margaret", "feat/qa-env");
+      const run = await ws.runInDesk("Margaret", 'echo "[$CUBICLE_TEST_API_TOKEN] CI=$CI"; command -v git > /dev/null && echo "git on PATH"', 30_000);
+      expect(run).toEqual({ exitCode: 0, output: "[] CI=1\ngit on PATH" }); // no secret, but PATH is there
+    } finally {
+      delete process.env.CUBICLE_TEST_API_TOKEN;
+    }
+  });
+
   it("leaves the branch for local review when there's no remote", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();
   });
 });
@@ -195,7 +210,7 @@ describe("GitWorkspace: what a branch changes", () => {
     writeFileSync(join(repo, "AGENTS.md"), "Never commit to main directly.\n");
     git(repo, "add", ".");
     git(repo, "commit", "-q", "-m", "tests");
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/move-tests");
     mkdirSync(join(desk.path, "src"), { recursive: true });
     git(desk.path, "mv", "tests/cart.test.ts", "src/cart-check.ts");
@@ -219,7 +234,7 @@ describe("GitWorkspace: what a branch changes", () => {
 
 describe("GitWorkspace: what QA needs", () => {
   it("follows QA's commits, identifies files, diffs them and runs a command in a desk", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Margaret", "feat/qa-check");
     const start = await ws.branchHead("feat/qa-check");
     mkdirSync(join(desk.path, "tests"), { recursive: true });
@@ -245,7 +260,7 @@ describe("GitWorkspace: what QA needs", () => {
 
 describe("GitWorkspace: what the reviewer reads", () => {
   it("gives the branch's whole change against the base branch, and says when it was cut", async () => {
-    const ws = await GitWorkspace.open(repo);
+    const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/review-me");
     writeFileSync(join(desk.path, "theme.js"), "export const theme = 'dark';\n");
     git(desk.path, "add", ".");

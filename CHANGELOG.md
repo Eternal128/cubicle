@@ -65,6 +65,9 @@
 ### The event log stays a sensible size
 - `.cubicle/events.jsonl` is rotated once it passes 32 MB (to `events-<time>.jsonl`), and only the 3 newest rotated logs are kept, so a long-running repo can't fill the disk. At most about 128 MB in all.
 
+### QA's tests don't get your shell's secrets either
+- The QA tester's test command runs the builder's code, so it now starts from the same environment as agents and the desk console: your shell minus tokens, keys and passwords, plus what you name in `passEnv` or set in Settings → Environment. Before, it got your whole shell.
+
 ## 1.0.1
 
 Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
