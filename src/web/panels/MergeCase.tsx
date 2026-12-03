@@ -13,6 +13,8 @@ export function MergeCase({ task, actionItems, onClose }: { task: Task; actionIt
   const c = mergeCase(task, actionItems);
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  // Where the press began: a drag that selects text and ends on the backdrop isn't a backdrop click.
+  const pressedOn = useRef<EventTarget | null>(null);
   const closeLatest = useRef(onClose);
   closeLatest.current = onClose;
 
@@ -49,7 +51,8 @@ export function MergeCase({ task, actionItems, onClose }: { task: Task; actionIt
         onClose();
       }}
       // A click on the dialog element itself is a click on the backdrop: the content covers the rest.
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(e) => (pressedOn.current = e.target)}
+      onClick={(e) => e.target === e.currentTarget && pressedOn.current === e.currentTarget && onClose()}
     >
       <div className="merge-case-body">
         <header className="section-head">
@@ -62,7 +65,8 @@ export function MergeCase({ task, actionItems, onClose }: { task: Task; actionIt
           </button>
         </header>
         <p className="merge-case-meta">
-          {task.status !== "review" && <span role="status">This task is no longer waiting for your review. </span>}
+          {/* Always there, so screen readers announce the text when it appears. */}
+          <span role="status">{task.status !== "review" ? "This task is no longer waiting for your review. " : ""}</span>
           {task.prUrl && (
             <a className="link" href={task.prUrl} target="_blank" rel="noreferrer">
               Read the diff and merge on GitHub <Icon name="arrow-up-right" />

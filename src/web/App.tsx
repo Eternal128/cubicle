@@ -177,6 +177,13 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleTheme, toggleSound]);
 
+  // Once the "Why merge?" panel is gone (its task left the board, or the blog opened), it stays
+  // gone: it never reopens by itself.
+  const mergeTaskGone = mergeTaskId !== null && (blogOpen || (state !== null && !state.tasks.some((t) => t.id === mergeTaskId)));
+  useEffect(() => {
+    if (mergeTaskGone) setMergeTaskId(null);
+  }, [mergeTaskGone]);
+
   if (!state || !live) {
     return (
       <div className="loading">
