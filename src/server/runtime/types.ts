@@ -15,6 +15,10 @@ export type AgentEvent =
   | { type: "text"; text: string }
   /** The agent called a tool. `summary` is human: "Editing src/app.ts". */
   | { type: "tool"; name: string; summary: string }
+  /** Tokens in the context window as of the main agent's latest request. `used` is null when the usage reported is incomplete. */
+  | { type: "context"; used: number | null; model: string | null }
+  /** The size of that model's context window, as the runtime reports it. */
+  | { type: "context_window"; model: string; window: number }
   /** A tool call failed or was refused. */
   | { type: "tool_error"; name: string; message: string }
   /**

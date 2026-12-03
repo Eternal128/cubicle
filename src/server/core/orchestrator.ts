@@ -171,7 +171,7 @@ export class Orchestrator {
     const agent = this.requireAgent(agentId);
     this.turns.get(agent.id)?.abort();
     this.compacted.delete(agent.id); // a fresh session has nothing compacted: the restart notice says where to start
-    this.store.updateAgent(agent.id, { sessionId: null, paused: false, status: this.store.running ? "idle" : "off", activity: null });
+    this.store.updateAgent(agent.id, { sessionId: null, context: undefined, paused: false, status: this.store.running ? "idle" : "off", activity: null });
     this.store.log(agent.id, "system", "Restarted with a fresh session");
     const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
     if (task && (task.status === "assigned" || task.status === "in_progress")) {
@@ -353,9 +353,9 @@ export class Orchestrator {
   private freshSessionForNewTask(agent: Agent): Agent {
     if (agent.role === "lead" || !agent.sessionId || !agent.taskId || agent.sessionTaskId === agent.taskId) return agent;
     if (agent.sessionTaskId === undefined) return agent; // a session from before Cubicle tracked this: it's labelled on this turn
-    this.store.updateAgent(agent.id, { sessionId: null, sessionTaskId: null });
+    this.store.updateAgent(agent.id, { sessionId: null, sessionTaskId: null, context: undefined });
     this.store.log(agent.id, "system", `Fresh session for ${agent.taskId}`);
-    return { ...agent, sessionId: null, sessionTaskId: null };
+    return { ...agent, sessionId: null, sessionTaskId: null, context: undefined };
   }
 
   /** This turn's model and effort, from the cost profile. */
@@ -494,7 +494,20 @@ export class Orchestrator {
         // The task this session works on: a builder's or checker's next task starts a new one.
         const agent = store.agent(agentId);
         const sessionTaskId = agent && agent.role !== "lead" ? (this.turnTask.get(agentId) ?? agent.taskId) : null;
-        store.updateAgent(agentId, { sessionId: event.sessionId, sessionTaskId });
+        const stale = agent?.sessionId !== event.sessionId ? { context: undefined } : {};
+        store.updateAgent(agentId, { sessionId: event.sessionId, sessionTaskId, ...stale });
+        return false;
+      }
+      case "context": {
+        const last = store.agent(agentId)?.context;
+        // The window size arrives when a turn ends: keep it while the model is the same.
+        const window = last && last.model === event.model ? last.window : null;
+        store.updateAgent(agentId, { context: { used: event.used, model: event.model, window } });
+        return false;
+      }
+      case "context_window": {
+        const last = store.agent(agentId)?.context;
+        if (last?.model === event.model) store.updateAgent(agentId, { context: { ...last, window: event.window } });
         return false;
       }
       case "compaction": {
