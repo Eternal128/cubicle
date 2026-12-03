@@ -149,8 +149,7 @@ export function App() {
       } else if (e.key === "d") {
         setCostsOpen(false);
         setDebugOpen((open) => !open);
-      }
-      else if (e.key === "?") setHelpOpen((open) => !open);
+      } else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
       else if (/^[1-9]$/.test(e.key)) {
         const id = agentsRef.current[Number(e.key) - 1];
