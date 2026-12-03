@@ -1,6 +1,6 @@
 // QA: more cases for a half-removed desk folder, against a throwaway repo.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -28,6 +28,23 @@ beforeEach(() => {
 });
 
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+describe("when the folder can't be moved aside (QA)", () => {
+  it("throws a plain error naming the folder, and leaves it untouched", async () => {
+    const ws = await open();
+    const desk = await ws.createDesk("Ada", "feat/locked");
+    writeFileSync(join(desk.path, "work.txt"), "unsaved");
+    prune();
+    chmodSync(desks(), 0o555); // entries inside can't be renamed
+    try {
+      await expect(ws.createDesk("Ada", "feat/locked")).rejects.toThrow(desk.path);
+    } finally {
+      chmodSync(desks(), 0o755);
+    }
+    expect(readFileSync(join(desk.path, "work.txt"), "utf8")).toBe("unsaved");
+    expect(staleFolders()).toEqual([]);
+  });
+});
 
 describe("a half-removed desk folder (QA)", () => {
   it("moves aside a folder left with only build cache and a dangling .git file", async () => {
