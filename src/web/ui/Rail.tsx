@@ -24,6 +24,7 @@ export function Rail({
   unread,
   chatInput,
   onSelectAgent,
+  onWhyMerge,
   readOnly = false,
 }: {
   state: TeamState;
@@ -33,6 +34,7 @@ export function Rail({
   unread: number;
   chatInput: RefObject<HTMLTextAreaElement | null>;
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
   /** Replay: the team as it was. Nothing here may act on the live team, so questions and the composer are left out. */
   readOnly?: boolean;
 }) {
@@ -86,7 +88,13 @@ export function Rail({
         {tab === "chat" && <ChatPanel state={state} inputRef={chatInput} readOnly={readOnly} />}
         {tab === "board" && (
           <Suspense fallback={<PanelSkeleton rows={5} />}>
-            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={onSelectAgent} readOnly={readOnly} />
+            <TaskBoard
+              tasks={state.tasks}
+              agents={state.agents}
+              onSelectAgent={onSelectAgent}
+              onWhyMerge={onWhyMerge}
+              readOnly={readOnly}
+            />
           </Suspense>
         )}
         {tab === "activity" && (

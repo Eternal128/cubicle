@@ -1,9 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { CUBICLE_MARKER, feedbackNotice, isActionable, newFeedback } from "../../src/server/core/review.js";
+import { CUBICLE_MARKER, commentItem, commentRoute, feedbackNotice, isActionable, newFeedback } from "../../src/server/core/review.js";
 import { parseFeedback, parsePrUrl } from "../../src/server/workspace/git.js";
 import type { ReviewItem } from "../../src/server/workspace/types.js";
 
 const item = (over: Partial<ReviewItem>): ReviewItem => ({ id: "x", author: "sam", bot: false, kind: "comment", body: "Please rename this.", ...over });
+
+describe("your comments on the diff", () => {
+  it("read like a person's line comment", () => {
+    const made = commentItem({ id: "comment_1", path: "a.ts", line: 4, body: "Rename.", at: 1 });
+    expect(made).toEqual({ id: "comment_1", author: "human", bot: false, kind: "inline", body: "Rename.", path: "a.ts", line: 4 });
+    expect(isActionable(made)).toBe(true);
+  });
+
+  it("go back from review, straight to a builder holding the task, and otherwise wait", () => {
+    const free = { taskId: null };
+    const holding = { taskId: "t" };
+    expect(commentRoute({ id: "t", status: "review" }, free)).toBe("send_back");
+    expect(commentRoute({ id: "t", status: "in_progress" }, holding)).toBe("tell");
+    expect(commentRoute({ id: "t", status: "assigned" }, free)).toBe("wait");
+    expect(commentRoute({ id: "t", status: "checks" }, holding)).toBe("wait");
+  });
+});
 
 describe("which review feedback counts", () => {
   it("acts on line comments from people and bots", () => {

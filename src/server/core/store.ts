@@ -77,6 +77,8 @@ export class Store {
             paused: old.paused ?? false,
             // The session is resumed, so its context figure still holds.
             ...(old.context ? { context: old.context } : {}),
+            ...(old.rateLimitedUntil ? { rateLimitedUntil: old.rateLimitedUntil } : {}),
+            ...(old.askOnly ? { askOnly: true } : {}),
             // Runtimes that report tokens (Codex): what they used, and that their cost is unknown.
             ...(old.costUnknown ? { costUnknown: true as const } : {}),
             ...(old.tokens ? { tokens: old.tokens } : {}),

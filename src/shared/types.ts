@@ -43,6 +43,11 @@ export interface Agent {
    * re-read, and paid for, on every step of the next one.
    */
   sessionTaskId?: string | null;
+  /**
+   * The lead's current turn was started only by Ask messages, so the planning
+   * tools refuse. Saved, so it still holds for a turn kept running over a restart.
+   */
+  askOnly?: boolean;
   /** The last running cost total Claude Code reported for this agent's session, to count only what each turn adds. */
   sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
@@ -52,11 +57,15 @@ export interface Agent {
    * tokens but no price. The UI shows the cost as unknown, never as $0.
    */
   costUnknown?: true;
+  /** Cubicle stopped this agent at its budget. Stays true after its card is closed, until it can take turns again. */
+  outOfBudget?: boolean;
   /** Tokens used so far, for runtimes that report them (Codex). */
   tokens?: TokenUsage;
   /** The last running token total the runtime reported for this agent's session, to count only what each turn adds. */
   sessionTokens?: { sessionId: string; tokens: TokenUsage };
   turns: number;
+  /** Waiting out a rate limit until this time (epoch ms). */
+  rateLimitedUntil?: number | null;
 }
 
 /** How full the agent's context window was at its latest request. A null is something the runtime didn't report. */
@@ -168,6 +177,22 @@ export interface CheckStep {
   note?: string;
 }
 
+/** A comment you left on a line of a task's diff. Kept in Cubicle only. */
+export interface TaskComment {
+  id: string;
+  path: string;
+  line: number;
+  body: string;
+  at: number;
+}
+
+/** A task branch's change against the base branch, as a patch. */
+export interface TaskDiff {
+  patch: string;
+  /** True when the patch was too long and its end was left out. */
+  cut: boolean;
+}
+
 export interface Task {
   id: string;
   /** Short and human: "Add a dark mode toggle". */
@@ -182,6 +207,8 @@ export interface Task {
   note: string | null;
   /** Review feedback already handled (ids), so each comment goes back to the worker once. */
   reviewSeen?: string[];
+  /** Your comments on the diff that haven't reached the builder yet. */
+  pendingComments?: TaskComment[];
   /** Tasks that must be done (merged) before this one can be assigned. */
   dependsOn?: string[];
   /** The open PR's health, from GitHub: review, checks, conflicts. */

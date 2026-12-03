@@ -13,5 +13,8 @@ Cubicle reads each open PR's reviews, line comments and general comments when it
 - **Busy authors:** if the author is working on something else, the feedback waits on the task until they're free. It doesn't go to another worker, who wouldn't know the code.
 - **Disagreement is allowed:** the agent may decline a comment, but must say why in its reply.
 
+## Comments left in Cubicle
+You can also comment on a line of a task's diff on its card. Each comment waits on the task (`pendingComments`, so it survives a restart) and goes through the same loop as a GitHub line comment. A builder who already holds the task hears at once; during checks it waits until the task is ready for you. These comments aren't posted to GitHub.
+
 ## Consequences
 Reviews from people and bots (CodeRabbit, Copilot) close the loop on their own, and the human still merges ([ADR 007](007-never-merge.md)). The cost is three extra GitHub API calls per open PR per check, and agents may spend budget on comments that didn't need code changes.

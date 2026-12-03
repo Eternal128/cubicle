@@ -190,6 +190,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `costProfile` | `economy` | Which model and effort each role gets. `economy`: Sonnet for every role but the security audit (Opus); builders start at low effort and step up when work is sent back. `balanced`: Opus also plans and does the last review, and builders start at medium effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort. Measured in [bench/gates/RESULTS.md](bench/gates/RESULTS.md) |
 | `model` | set by `costProfile` | One model for every agent, over the profile's choice (the profile still sets effort). A model set for a seat, `leadModel` or a checker wins over both |
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
+| `rateLimitMaxWaitHours` | 6 | An agent stopped by a Claude plan rate limit waits for the reset and carries on. If the reset is further off than this, or unknown, Cubicle asks you |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. Click the spend in the top bar to see each agent against it, and what each task cost |
 | `qa`, `reviewer`, `security`, `accessibility`, `performance` | not hired | The checkers. `{ "enabled": true }` hires one; `name` and `model` are optional |
 | `testCommand` | the detected test command | The command Cubicle runs to check QA's work |
@@ -200,6 +201,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `env` | none | Environment variables for every agent, like test API keys. Shown masked in the app |
 | `passEnv` | none | Variables from your shell that agents get even though they look secret, like `["NPM_TOKEN"]` |
 | `keepAgentsRunning` | true | When you close Cubicle, agents in the middle of a turn finish it, and Cubicle picks them back up next time |
+| `nudgeAfterMinutes` | 10 | An agent that makes no tool call on its task for this long gets one nudge. After as long again, it lands in Needs you. A tool call that runs longer than this counts as quiet |
 | `approvePlans` | true | Show you each plan and wait for Start before handing out tasks |
 | `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
 | `runtime` | `"claude"` | Which agent runs the team: `"claude"` (Claude Code), `"agent-sdk"` (Claude Code through the Agent SDK, [paid from an API key](#running-on-an-api-key)) or `"codex"` (OpenAI's Codex CLI, [experimental](#using-codex-instead-of-claude-code-experimental)) |

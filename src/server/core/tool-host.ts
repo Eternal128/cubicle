@@ -7,8 +7,9 @@ import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
 import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
-import type { SandboxSettings } from "../../shared/schemas.js";
-import type { Workspace } from "../workspace/types.js";
+import type { CommentInput, MessageMode, SandboxSettings } from "../../shared/schemas.js";
+import type { TaskDiff } from "../../shared/types.js";
+import type { ReviewItem, Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
@@ -33,11 +34,17 @@ import {
 } from "./spec.js";
 import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "./pr-health.js";
 import { type EscalationReason, escalationOptions, escalationQuestion, escalationReason, outsideFindings, readEscalationAnswer, toFix } from "./escalation.js";
-import { CUBICLE_MARKER, feedbackNotice, newFeedback } from "./review.js";
-import type { Store } from "./store.js";
+import { restingActivity } from "./rate-limit.js";
+import { CUBICLE_MARKER, commentItem, commentRoute, feedbackNotice, newFeedback } from "./review.js";
+import { newId, type Store } from "./store.js";
 import { isActive, label, transition } from "./tasks.js";
 
 export class ToolError extends Error {}
+/** The thing asked for isn't there: HTTP answers 404. */
+export class NotFoundError extends ToolError {}
+
+/** The most of a diff the task card shows. */
+const SHOWN_DIFF_CHARS = 200_000;
 
 /** The spec fields of create_task and edit_task. */
 export interface SpecInput {
@@ -63,7 +70,7 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
  * from the next turn, like a website the sandbox now allows (Claude Code reads
  * the sandbox's settings when a turn starts).
  */
-export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean; nextTurn?: boolean }) => void;
+export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean; nextTurn?: boolean; mode?: MessageMode }) => void;
 
 /** How much of an issue's text reaches the lead. */
 const ISSUE_BODY_MAX = 3000;
@@ -98,6 +105,10 @@ export interface ToolHostOptions {
 }
 
 export { PLAN_KEEP, PLAN_START };
+
+/** What the planning tools say in a turn started only by Ask messages. */
+export const ASK_REFUSAL = "This was a question (Ask mode): answer it with send_message. Ask the human to resend it in Build mode if they want it built.";
+
 const planOptions = (lead: string): Choice[] => [
   { label: PLAN_START, description: "Hand out the tasks and get going", recommended: true },
   { label: PLAN_KEEP, description: `${lead} changes it first. Say what to change below.` },
@@ -212,6 +223,12 @@ export class ToolHost {
 
   private requireRole(agent: Agent, ...roles: Agent["role"][]) {
     if (!roles.includes(agent.role)) throw new ToolError(`Only the ${roles.join(" or ")} can do that.`);
+  }
+
+  /** The lead, allowed to change the plan: not in a turn started only by Ask messages. */
+  private requirePlanner(agent: Agent) {
+    this.requireRole(agent, "lead");
+    if (agent.askOnly) throw new ToolError(ASK_REFUSAL);
   }
 
   private findAgentByName(name: string): Agent | undefined {
@@ -354,7 +371,7 @@ export class ToolHost {
    * AGENTS.md / CLAUDE.md, and anything that looks risky is high risk.
    */
   async createTask(agentId: string, input: SpecInput & { title: string; description: string; dependsOn?: string[]; issue?: number }): Promise<string> {
-    this.requireRole(this.agent(agentId), "lead");
+    this.requirePlanner(this.agent(agentId));
     if (input.issue !== undefined) this.checkIssue(input.issue);
     const duplicate = this.store.tasks().find((t) => t.status !== "done" && t.title.toLowerCase() === input.title.toLowerCase());
     if (duplicate) throw new ToolError(`There's already an open task "${duplicate.title}" (${duplicate.id}).`);
@@ -811,7 +828,7 @@ export class ToolHost {
     agentId: string,
     input: Partial<SpecInput> & { taskId: string; title?: string; description?: string; dependsOn?: string[] },
   ): Promise<string> {
-    this.requireRole(this.agent(agentId), "lead");
+    this.requirePlanner(this.agent(agentId));
     const task = this.task(input.taskId);
     if (task.status !== "backlog" && task.status !== "spec_ready") {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be edited. Send the builder a message instead.`);
@@ -858,7 +875,7 @@ export class ToolHost {
    * builder, a branch and maybe a pull request to deal with first.
    */
   dropTask(agentId: string, input: { taskId: string }): string {
-    this.requireRole(this.agent(agentId), "lead");
+    this.requirePlanner(this.agent(agentId));
     const task = this.task(input.taskId);
     if (task.status !== "backlog" && task.status !== "spec_ready") {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be dropped. Send the builder a message instead.`);
@@ -894,7 +911,7 @@ export class ToolHost {
 
   async assignTask(agentId: string, input: { taskId: string; workerName: string }): Promise<string> {
     const lead = this.agent(agentId);
-    this.requireRole(lead, "lead");
+    this.requirePlanner(lead);
     const task = this.task(input.taskId);
     if (task.ticket) {
       throw new ToolError(`${task.id} is a ticket: Cubicle builds it from its parts. Assign its parts instead (list_tasks shows them).`);
@@ -1335,20 +1352,20 @@ export class ToolHost {
     if (linked) throw new ToolError(`Issue #${number} is already linked to ${linked.id} ("${linked.title}").`);
   }
 
-  humanMessage(text: string, toId?: string): void {
+  humanMessage(text: string, toId?: string, mode?: MessageMode): void {
     const to = toId ? this.agent(toId) : this.store.lead();
     const message = this.store.addMessage("human", to.id, text);
-    this.notify(to.id, "human", text, message.id);
+    this.notify(to.id, "human", text, message.id, mode ? { mode } : undefined);
   }
 
-  /** The human asks a stuck or idle agent to carry on. */
-  nudge(agentId: string): void {
+  /** Asks a stuck or idle agent to carry on: the human's button, or Cubicle when it spots a stall. */
+  nudge(agentId: string, from: "human" | "Cubicle" = "human"): void {
     const agent = this.agent(agentId);
     const text = agent.taskId
       ? "Please carry on with your task from where you left off. If something is blocking you, say what with ask_human."
       : "Anything you need from me? If not, carry on.";
-    const message = this.store.addMessage("human", agent.id, text);
-    this.notify(agent.id, "human", text, message.id);
+    const message = this.store.addMessage(from, agent.id, text);
+    this.notify(agent.id, from, text, message.id);
   }
 
   async answer(itemId: string, answer: string): Promise<void> {
@@ -1418,7 +1435,7 @@ export class ToolHost {
     const agent = this.store.agent(agentId);
     if (!agent || agent.status !== "waiting") return;
     if (this.store.snapshot().actionItems.some((i) => i.agentId === agentId && i.answer === null && !i.dismissed)) return;
-    this.store.updateAgent(agentId, { status: this.store.running ? "idle" : "off", activity: null });
+    this.store.updateAgent(agentId, { status: this.store.running ? "idle" : "off", activity: this.store.running ? restingActivity(agent) : null });
   }
 
   /** Lets the plan's tasks go to workers. Returns the ones a free worker can take now, for the lead's notice. */
@@ -1445,7 +1462,7 @@ export class ToolHost {
     if (waiting.every((t) => t.status === "done")) return; // nothing left to tell the lead about
     const lead = this.store.lead();
     if (this.store.running && lead.status === "waiting" && !this.store.snapshot().actionItems.some((i) => i.agentId === lead.id && i.answer === null)) {
-      this.store.updateAgent(lead.id, { status: "idle", activity: null }); // it was waiting on the card just closed
+      this.store.updateAgent(lead.id, { status: "idle", activity: restingActivity(lead) }); // it was waiting on the card just closed
     }
     this.notify(
       lead.id,
@@ -1546,6 +1563,7 @@ export class ToolHost {
    */
   async afterTurn(agentId: string): Promise<void> {
     await this.refreshEvidence();
+    await this.deliverComments(); // a builder who's now free, or a task that just reached review
     const agent = this.store.agent(agentId);
     if (agent?.role === "lead") {
       this.offerPlan(agent);
@@ -1576,7 +1594,7 @@ export class ToolHost {
     const ticket = waiting.find((t) => t.partOf) ? this.store.task(waiting.find((t) => t.partOf)!.partOf!) : undefined;
     const shape = ticket ? `${ids.length === 1 ? "1 part" : `${ids.length} parts`} of one ticket, built at the same time and shipped as one pull request on ${ticket.branch}` : `${count}, one pull request each`;
     this.store.addActionItem(lead.id, `Here's my plan: ${shape}. Start it?`, planOptions(lead.name), { plan: { taskIds: ids } });
-    if (this.store.running) this.store.updateAgent(lead.id, { status: "waiting", activity: null });
+    if (this.store.running) this.store.updateAgent(lead.id, { status: "waiting", activity: restingActivity(lead) });
   }
 
   /** When GitHub asked us to slow down, the time it's OK to ask again (0 = now). */
@@ -1584,10 +1602,90 @@ export class ToolHost {
     return this.workspace.githubPausedUntil();
   }
 
+  // ---- your comments on a task's diff ----
+
+  /** The task's branch against the base branch, for you to read. */
+  async taskDiff(taskId: string): Promise<TaskDiff> {
+    const task = this.store.task(taskId);
+    if (!task) throw new NotFoundError(`No task ${taskId}.`);
+    if (!task.branch) throw new NotFoundError(`"${task.title}" has no branch yet, so there's no diff.`);
+    return this.workspace.branchDiff(task.branch, SHOWN_DIFF_CHARS);
+  }
+
+  /** Keeps your comment on the task, then hands it to the builder as soon as they can take it. */
+  async commentOnTask(taskId: string, input: CommentInput): Promise<void> {
+    const open = (): Task => {
+      const task = this.store.task(taskId);
+      if (!task) throw new NotFoundError(`No task ${taskId}.`);
+      if (task.status === "done") throw new ToolError(`"${task.title}" is done, so a comment has nobody to go to.`);
+      if (!task.branch) throw new NotFoundError(`"${task.title}" has no branch yet, so there's nothing to comment on.`);
+      if (!task.assigneeId || !this.store.agent(task.assigneeId)) throw new ToolError(`"${task.title}" has no builder to send a comment to.`);
+      return task;
+    };
+    const { prUrl, status } = open();
+    if (status === "review" && prUrl && /\/pull\/\d+/.test(prUrl) && this.workspace.githubPausedUntil() <= Date.now()) {
+      const state = await this.workspace.pullRequestState(prUrl).catch(() => null);
+      if (state === "merged" || state === "closed") throw new ToolError("The pull request for this task was merged or closed, so the comment wasn't sent.");
+    }
+    const task = open(); // it may have moved on while GitHub answered
+    const comment = { id: newId("comment"), ...input, at: Date.now() };
+    this.store.updateTask(task.id, { pendingComments: [...(task.pendingComments ?? []), comment] });
+    await this.deliverComments();
+  }
+
+  /** One delivery at a time, so two quick comments can't send a task back twice. */
+  private delivering: Promise<void> = Promise.resolve();
+
+  deliverComments(): Promise<void> {
+    this.delivering = this.delivering.then(async () => {
+      for (const task of this.store.tasks().filter((t) => t.pendingComments?.length)) {
+        await this.deliverTaskComments(task).catch((error: unknown) => {
+          // Still on the task: the next check tries again.
+          this.store.log(task.assigneeId ?? this.store.lead().id, "error", `Couldn't deliver your comments: ${(error as Error).message}`);
+        });
+      }
+    });
+    return this.delivering;
+  }
+
+  /** The review-comment loop, for comments left in Cubicle. */
+  private async deliverTaskComments(task: Task): Promise<void> {
+    if (task.status === "done") {
+      const n = task.pendingComments!.length;
+      this.store.updateTask(task.id, { pendingComments: undefined });
+      this.store.addMessage("Cubicle", "human", `${n} comment${n === 1 ? "" : "s"} on "${task.title}" ${n === 1 ? "wasn't" : "weren't"} delivered: the task is done.`);
+      return;
+    }
+    const builder = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
+    if (!builder) return;
+    const route = commentRoute(task, builder);
+    if (route === "wait") return;
+
+    // Read at the moment of handover, so a comment sent while the desk was being set up goes in the same notice.
+    let fresh: ReviewItem[] = [];
+    const take = (): Partial<Task> => {
+      const found = newFeedback(task, (task.pendingComments ?? []).map(commentItem));
+      fresh = found.fresh;
+      return { reviewSeen: found.seen, pendingComments: undefined };
+    };
+    if (route === "tell") {
+      this.store.updateTask(task.id, take());
+      if (fresh.length > 0) this.notify(builder.id, "Cubicle", feedbackNotice(task, fresh));
+      return;
+    }
+    await this.sendBack(task, {
+      waiting: "Your comments",
+      note: "Addressing your comments",
+      patch: take,
+      notice: () => feedbackNotice(task, fresh),
+      leadNote: (worker) => `The human's comments on "${task.title}" went back to ${worker}.`,
+    });
+  }
+
   /** Moves review tasks forward when their PR was merged or closed on GitHub. */
   async syncPullRequests(): Promise<void> {
     await this.reconcileChecks(); // local work: no GitHub needed
-    if (this.workspace.githubPausedUntil() > Date.now()) return; // rate-limited: wait it out
+    if (this.workspace.githubPausedUntil() > Date.now()) return this.deliverComments(); // rate-limited: no GitHub, but your comments are local
     for (const task of this.store.tasksWithStatus("review", "checks")) {
       if (!task.prUrl) continue;
       const state = await this.workspace.pullRequestState(task.prUrl).catch(() => null);
@@ -1624,6 +1722,7 @@ export class ToolHost {
         if (now?.status === "review") await this.collectFeedback(now);
       }
     }
+    await this.deliverComments(); // after the merges above, so a merged task isn't sent back
   }
 
   /**
@@ -1699,7 +1798,8 @@ export class ToolHost {
     how: {
       waiting: string;
       note: string;
-      patch?: Partial<Task>;
+      /** A function is read at the moment the task moves. */
+      patch?: Partial<Task> | (() => Partial<Task>);
       prepare?: (worker: Agent) => Promise<void>;
       notice: () => string;
       leadNote: (workerName: string) => string;
@@ -1720,7 +1820,8 @@ export class ToolHost {
       this.store.log(worker.id, "error", `Couldn't set up the desk: ${(error as Error).message}`);
       return false;
     }
-    this.moveTask(task, "in_progress", { ...how.patch, note: how.note });
+    const patch = typeof how.patch === "function" ? how.patch() : how.patch;
+    this.moveTask(task, "in_progress", { ...patch, note: how.note });
     this.store.updateAgent(worker.id, { taskId: task.id, branch: task.branch });
     this.notify(worker.id, "Cubicle", how.notice());
     this.notify(this.store.lead().id, "Cubicle", how.leadNote(worker.name));
