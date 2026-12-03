@@ -92,6 +92,12 @@ export interface ToolHostOptions {
   allowWebsite?: (domain: string) => void;
   /** The lead is mid-turn: it may still be planning a ticket's parts. */
   leadBusy?: () => boolean;
+  /**
+   * An agent is mid-turn: their Claude Code process is still running in their
+   * desk. A checker's desk is only cleared once this is false. Left out: nobody
+   * is ever mid-turn (direct tool calls in tests).
+   */
+  agentBusy?: (agentId: string) => boolean;
 }
 
 export { PLAN_KEEP, PLAN_START };
@@ -438,7 +444,7 @@ export class ToolHost {
   private async dispatchQa(task: Task): Promise<void> {
     const qa = this.store.qa();
     if (!qa || !task.branch) return;
-    if (qa.taskId || qa.paused) {
+    if (qa.taskId || qa.paused || this.busy(qa.id)) {
       const note = `Waiting for ${qa.name} (QA)`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
@@ -471,7 +477,7 @@ export class ToolHost {
     if (start && stillMine && now?.status === "checks" && now.checks?.find((c) => c.gate === gate)?.status === "pending") return { task: now, start };
     if (stillMine) {
       this.store.updateAgent(checker.id, { taskId: null, branch: null });
-      await this.workspace.removeDesk(checker.name).catch(() => undefined);
+      await this.clearCheckerDesk(checker);
     }
     return null;
   }
@@ -487,6 +493,8 @@ export class ToolHost {
         this.store.updateAgent(builder.id, { branch: null });
         this.tellSaved(await this.workspace.removeDesk(builder.name)); // work they left uncommitted is saved, and you're told where
       }
+      // A desk left from before (Cubicle stopped mid-turn) is cleared, not reused: it may be half removed.
+      this.tellSaved(await this.workspace.removeDesk(checker.name));
       this.tellSaved((await this.workspace.createDesk(checker.name, task.branch!)).saved);
       return true;
     } catch (error) {
@@ -511,7 +519,7 @@ export class ToolHost {
   private async dispatchAudit(task: Task, gate: AuditGate): Promise<void> {
     const auditor = this.checkerFor(gate);
     if (!auditor || !task.branch) return;
-    if (auditor.taskId || auditor.paused) {
+    if (auditor.taskId || auditor.paused || this.busy(auditor.id)) {
       const note = `Waiting for ${auditor.name} (${GATE_LABEL[gate]})`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
@@ -771,12 +779,31 @@ export class ToolHost {
     this.store.updateTask(taskId, { qaOwned: owned });
   }
 
-  /** Frees whoever is checking a task (their desk goes; the branch stays). */
+  /**
+   * Frees whoever is checking a task (their desk goes; the branch stays). A
+   * checker still mid-turn keeps their desk until the turn ends (afterTurn
+   * clears it): their Claude Code process writes into that folder, and
+   * removing it underneath leaves it half removed.
+   */
   private async releaseChecker(task: Task): Promise<void> {
     for (const checker of this.store.checkers()) {
       if (!checker || checker.taskId !== task.id) continue;
       this.store.updateAgent(checker.id, { taskId: null, branch: null });
-      await this.workspace.removeDesk(checker.name).catch(() => undefined);
+      if (!this.busy(checker.id)) await this.clearCheckerDesk(checker);
+    }
+  }
+
+  private busy(agentId: string): boolean {
+    return this.options.agentBusy?.(agentId) ?? false;
+  }
+
+  /** Removes a checker's desk. If it can't go, it's logged and the human is told, not swallowed. */
+  private async clearCheckerDesk(checker: Agent): Promise<void> {
+    try {
+      this.tellSaved(await this.workspace.removeDesk(checker.name));
+    } catch (error) {
+      this.store.log(checker.id, "error", (error as Error).message);
+      this.store.addMessage("Cubicle", "human", `Couldn't clear ${checker.name}'s desk: ${(error as Error).message} It's in .cubicle/desks/${checker.name.toLowerCase()}.`);
     }
   }
 
@@ -1473,6 +1500,12 @@ export class ToolHost {
       this.offerPlan(agent);
       const ticket = this.openTicket();
       if (ticket) await this.assembleTicket(ticket.id); // the lead's done planning for now: a ticket whose parts are all in can go
+      return;
+    }
+    if (agent && agent.role !== "worker" && !agent.taskId && this.store.checkers().some((c) => c.id === agent.id)) {
+      // A checker freed during their turn: the turn is over, so their desk can go, and the next waiting check can reach them.
+      await this.clearCheckerDesk(agent);
+      await this.dispatchWaitingChecks();
       return;
     }
     if (agent?.role !== "worker" || agent.taskId) return;
