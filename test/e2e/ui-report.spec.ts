@@ -59,7 +59,6 @@ for (const theme of ["light", "dark"] as const) {
       await shot("2-plan");
       await page.getByRole("region", { name: /Needs you/ }).getByRole("button", { name: /^Start/ }).click();
       await expect(page.locator(".pixel-person.status-working").first()).toBeVisible({ timeout: 15_000 });
-      await page.waitForTimeout(1500); // let people reach their desks
       await shot("3-running");
     });
   }

@@ -1,7 +1,7 @@
 // The Workspace port: everything Cubicle does with git and GitHub, behind one
 // interface. The real adapter uses git worktrees and the gh CLI; the demo
 // adapter keeps it all in memory.
-import type { PrStatus } from "../../shared/types.js";
+import type { Issue, PrStatus } from "../../shared/types.js";
 
 export interface Desk {
   /** Absolute path the worker runs in. */
@@ -72,6 +72,11 @@ export interface Workspace {
    * from the ticket's branch).
    */
   createDesk(workerName: string, branch: string, from?: string): Promise<Desk>;
+  /** Open issues on GitHub, newest first, or null when the repo isn't on GitHub (or gh can't read it). */
+  listIssues(): Promise<Issue[] | null>;
+  /** One issue, or null if there's no such open issue. */
+  issue(number: number): Promise<Issue | null>;
+
   /**
    * Removes a worker's worktree. Keeps the branch, and saves any uncommitted
    * changes first: returns where they went, or null if there were none.
