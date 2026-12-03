@@ -313,6 +313,8 @@ export const configSchema = z
     baseBranch: z.string().optional(),
     /** A name for the office, shown on the sign and in the tab. */
     officeName: z.string().trim().max(40).optional(),
+    /** An agent with no tool call on its task for this long gets one nudge, then an action item for you. */
+    nudgeAfterMinutes: z.number().positive().max(1440).default(10),
     /** Extra MCP servers agents can use, by name. */
     mcpServers: mcpServers.default({}),
     /** Environment variables for every agent's Claude Code process (API keys for tests, say). */

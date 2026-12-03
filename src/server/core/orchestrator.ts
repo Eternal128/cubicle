@@ -44,6 +44,8 @@ export interface OrchestratorOptions {
   rateLimitMaxWaitHours?: number;
   /** Time and timers for rate-limit waits, injected by tests. */
   clock?: Clock;
+  /** An agent called a tool: what the stall watch counts as activity. */
+  onToolCall?: (agentId: string) => void;
 }
 
 export interface Clock {
@@ -232,6 +234,7 @@ export class Orchestrator {
       const agent = this.store.agent(id);
       if (!agent || agent.costUsd < agentBudgetUsd) {
         this.budgetWarned.delete(id);
+        if (agent?.outOfBudget) this.store.updateAgent(id, { outOfBudget: false });
         if (agent && agent.status === "waiting" && !this.hasOpenQuestion(id)) this.store.updateAgent(id, { status: "idle", activity: null });
         this.schedule(id);
       }
@@ -340,6 +343,7 @@ export class Orchestrator {
     if (!agent) return;
 
     if (agent.costUsd >= this.options.agentBudgetUsd) {
+      this.store.updateAgent(agentId, { outOfBudget: true });
       if (!this.budgetWarned.has(agentId)) {
         this.budgetWarned.add(agentId);
         this.store.updateAgent(agentId, { status: "waiting", activity: "Out of budget" });
@@ -351,6 +355,8 @@ export class Orchestrator {
       return;
     }
 
+    // The budget can also be raised while Cubicle is closed, so clear it here too.
+    if (agent.outOfBudget) this.store.updateAgent(agentId, { outOfBudget: false });
     const items = inbox.splice(0);
     const controller = new AbortController();
     this.turns.set(agentId, controller);
@@ -629,6 +635,7 @@ export class Orchestrator {
         store.updateAgent(agentId, { status: "thinking", activity: bubble(event.text) });
         return false;
       case "tool":
+        this.options.onToolCall?.(agentId);
         store.log(agentId, "tool", event.summary);
         store.updateAgent(agentId, { status: "working", activity: event.summary });
         return false;
