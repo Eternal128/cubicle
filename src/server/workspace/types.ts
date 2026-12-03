@@ -25,6 +25,17 @@ export interface FileChange {
 /** What GitHub says about an open PR. Cubicle decides from this whether it's ready. */
 export type PullRequestHealth = Omit<PrStatus, "ready">;
 
+/** One CI check on a PR. The description is GitHub's own words (a status context has one; a check run usually doesn't). */
+export interface PrCheck {
+  name: string;
+  state: "pending" | "passing" | "failing";
+  description: string | null;
+  /** Where GitHub links the check: its run's log, or the service's page. */
+  url: string | null;
+  /** A failure that looks like it's outside the code (a quota, a missing secret): why, or null. */
+  outside: string | null;
+}
+
 /** One piece of review feedback on a pull request. */
 export interface ReviewItem {
   /** Stable id from GitHub, so each item is handled once. */
@@ -78,6 +89,15 @@ export interface Workspace {
   removeDesk(workerName: string): Promise<string | null>;
 
   /**
+   * Lets go of a desk's branch without removing the desk: its HEAD is
+   * detached on the same commit, so the files and any uncommitted changes
+   * stay, and another desk can now check that branch out. For a desk that
+   * must stay (its agent is mid-turn there) while someone else takes the
+   * branch. Does nothing if there's no desk.
+   */
+  freeBranch(workerName: string): Promise<void>;
+
+  /**
    * An empty folder a worker runs in when it has no task (e.g. to answer a
    * message), so it can never edit the repo itself.
    */
@@ -110,8 +130,10 @@ export interface Workspace {
   /**
    * Pushes the branch and opens a PR. Returns null when the repo has no
    * GitHub remote: the branch is then left ready for local review.
+   * With `tip`, pushes exactly that commit to the branch, so a commit made
+   * after the checks can't ride along.
    */
-  openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null>;
+  openPullRequest(branch: string, title: string, body: string, tip?: string): Promise<PullRequest | null>;
 
   pullRequestState(url: string): Promise<PullRequestState>;
 
@@ -130,6 +152,9 @@ export interface Workspace {
 
   /** Review decision, CI checks and merge conflicts for an open PR. */
   pullRequestHealth(url: string): Promise<PullRequestHealth>;
+
+  /** Every CI check on the PR, one by one: what the builder reads to see what failed and why. */
+  pullRequestChecks(url: string): Promise<PrCheck[]>;
 
   /**
    * Merges the latest base branch into a worker's desk, so they can resolve
@@ -175,6 +200,6 @@ export interface Workspace {
    * check of QA's work. The output is cut to its last lines.
    */
   runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }>;
-  /** Files in a worker's desk that aren't committed (changed, deleted or new). */
-  uncommitted(workerName: string): Promise<string[]>;
+  /** Files in a worker's desk that aren't committed (changed, deleted or new). `untracked: false` leaves out new files git doesn't track. */
+  uncommitted(workerName: string, options?: { untracked?: boolean }): Promise<string[]>;
 }

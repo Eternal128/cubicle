@@ -17,6 +17,7 @@ import {
   DebriefCard,
   DebugPanel,
   DrawerSkeleton,
+  MergeCase,
   ModalSkeleton,
   PanelSkeleton,
   preloadPanels,
@@ -58,6 +59,8 @@ export function App() {
   const catchUpRef = useRef(catchUp);
   catchUpRef.current = catchUp;
   const [selected, setSelected] = useState<string | null>(null);
+  // The task whose "Why merge?" panel is open.
+  const [mergeTaskId, setMergeTaskId] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [railTab, setRailTab] = useState<RailTab>("chat");
   const [debugOpen, setDebugOpen] = useState(false);
@@ -174,6 +177,13 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleTheme, toggleSound]);
 
+  // Once the "Why merge?" panel is gone (its task left the board, or the blog opened), it stays
+  // gone: it never reopens by itself.
+  const mergeTaskGone = mergeTaskId !== null && (blogOpen || (state !== null && !state.tasks.some((t) => t.id === mergeTaskId)));
+  useEffect(() => {
+    if (mergeTaskGone) setMergeTaskId(null);
+  }, [mergeTaskGone]);
+
   if (!state || !live) {
     return (
       <div className="loading">
@@ -188,6 +198,7 @@ export function App() {
     if (!replaying) setSelected((current) => (current === id ? null : id));
   };
   const clock = replaying && frame ? frame.clock : undefined;
+  const mergeTask = state.tasks.find((t) => t.id === mergeTaskId);
 
   return (
     <div className={`app${railOpen ? " rail-open" : ""}`}>
@@ -258,10 +269,16 @@ export function App() {
             unread={unread}
             chatInput={chatInput}
             onSelectAgent={select}
+            onWhyMerge={setMergeTaskId}
             readOnly={replaying}
           />
         )}
       </div>
+      {mergeTask && !blogOpen && (
+        <Suspense fallback={<ModalSkeleton className="merge-case" />}>
+          <MergeCase task={mergeTask} actionItems={state.actionItems} onClose={() => setMergeTaskId(null)} />
+        </Suspense>
+      )}
       {helpOpen && (
         <Suspense fallback={<ModalSkeleton />}>
           <ShortcutHelp onClose={() => setHelpOpen(false)} />

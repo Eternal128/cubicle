@@ -72,27 +72,21 @@ describe("the lead's fresh session", () => {
     expect(logs(store).some((t) => t.startsWith("Fresh session"))).toBe(false);
   });
 
-  it("recovers from a capped turn: idle, a fresh session, and the unread mail delivered next", async () => {
+  it("recovers from a capped turn with one fresh turn: the board, then the same mail", async () => {
     const { store, orchestrator, turns } = team([{ cost: 4, capped: true }, { cost: 0.1 }]);
     orchestrator.notify("lead", "human", "Plan the work");
     await orchestrator.whenIdle();
-    expect(lead(store).status).toBe("idle");
-    expect(lead(store).sessionId).toBeNull();
-    expect(turns).toHaveLength(1); // no retry straight away
-
-    orchestrator.notify("lead", "human", "Any news?");
-    await orchestrator.whenIdle();
+    // The work wasn't done, so the fresh session starts on it straight away: nobody has to ask again.
+    expect(turns).toHaveLength(2);
     expect(turns[1]!.agent.sessionId).toBeNull();
-    expect(turns[1]!.prompt).toContain(BOARD);
-    expect(turns[1]!.prompt).toContain("Plan the work");
-    expect(turns[1]!.prompt).toContain("Any news?");
+    expect(turns[1]!.prompt.startsWith("New in your inbox:\n\nFrom Cubicle:\nYour session was reset")).toBe(true);
+    expect(turns[1]!.prompt.indexOf(BOARD)).toBeLessThan(turns[1]!.prompt.indexOf("Plan the work"));
+    expect(lead(store)).toMatchObject({ status: "idle", sessionId: "s2" });
   });
 
   it("goes to error when a fresh session hits the cap too, and doesn't reset in a loop", async () => {
     const { store, orchestrator, turns } = team([{ cost: 4, capped: true }, { cost: 4, capped: true }]);
     orchestrator.notify("lead", "human", "one");
-    await orchestrator.whenIdle();
-    orchestrator.notify("lead", "human", "two");
     await orchestrator.whenIdle();
     expect(lead(store).status).toBe("error");
     expect(turns).toHaveLength(2);

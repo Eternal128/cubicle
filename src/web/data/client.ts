@@ -1,6 +1,6 @@
 // The UI's actions. Each returns null on success or a readable error.
-import type { Settings } from "../../shared/schemas.js";
-import type { HistoryEvent, Issue, SetupCheck } from "../../shared/types.js";
+import type { CommentInput, MessageMode, Settings } from "../../shared/schemas.js";
+import type { HistoryEvent, Issue, SetupCheck, TaskDiff } from "../../shared/types.js";
 
 /** A desk-console command, as the server reports it. */
 export interface ConsoleRun {
@@ -64,13 +64,24 @@ const server = {
   consoleStop: (id: string) => post(`/api/console/${id}/stop`),
   start: () => post("/api/team/start"),
   stop: () => post("/api/team/stop"),
-  send: (text: string, to?: string) => post("/api/messages", { text, ...(to ? { to } : {}) }),
+  send: (text: string, to?: string, mode?: MessageMode) => post("/api/messages", { text, ...(to ? { to } : {}), ...(mode === "ask" ? { mode } : {}) }),
   answer: (id: string, answer: string) => post(`/api/actions/${id}/answer`, { answer }),
   nudge: (agentId: string) => post(`/api/agents/${agentId}/nudge`),
   control: (agentId: string, action: "pause" | "resume" | "restart") => post(`/api/agents/${agentId}/${action}`),
   dismiss: (id: string) => post(`/api/actions/${id}/dismiss`),
   markDone: (taskId: string) => post(`/api/tasks/${taskId}/done`),
   syncPullRequests: () => post("/api/tasks/sync"),
+  /** A task's diff, or an error sentence. */
+  diff: async (taskId: string): Promise<TaskDiff | string> => {
+    try {
+      const res = await fetch(`/api/tasks/${taskId}/diff`);
+      const data = (await res.json().catch(() => ({}))) as TaskDiff & { error?: string };
+      return res.ok ? data : (data.error ?? `Request failed (${res.status})`);
+    } catch {
+      return "Can't reach Cubicle. Is it still running?";
+    }
+  },
+  comment: (taskId: string, comment: CommentInput) => post(`/api/tasks/${taskId}/comments`, comment),
   /** Open GitHub issues (null: the repo isn't on GitHub), or null if Cubicle can't be reached. */
   issues: () => getJson<{ issues: Issue[] | null }>("/api/issues"),
   startIssue: (n: number) => post(`/api/issues/${n}/start`),
@@ -93,13 +104,15 @@ const browser: typeof server = {
   consoleStop: async (id) => (await engine()).actions.consoleStop(id),
   start: async () => (await engine()).actions.start(),
   stop: async () => (await engine()).actions.stop(),
-  send: async (text, to) => (await engine()).actions.send(text, to),
+  send: async (text, to, mode) => (await engine()).actions.send(text, to, mode),
   answer: async (id, answer) => (await engine()).actions.answer(id, answer),
   nudge: async (agentId) => (await engine()).actions.nudge(agentId),
   control: async (agentId, action) => (await engine()).actions.control(agentId, action),
   dismiss: async (id) => (await engine()).actions.dismiss(id),
   markDone: async (taskId) => (await engine()).actions.markDone(taskId),
   syncPullRequests: async () => (await engine()).actions.syncPullRequests(),
+  diff: async (taskId) => (await engine()).actions.diff(taskId),
+  comment: async (taskId, comment) => (await engine()).actions.comment(taskId, comment),
   issues: async () => (await engine()).actions.issues(),
   startIssue: async (n) => (await engine()).actions.startIssue(n),
   history: async () => (await engine()).actions.history(),

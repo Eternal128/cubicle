@@ -71,15 +71,11 @@ describe("the lead's fresh session, edge cases", () => {
     orchestrator.notify("lead", "human", "first");
     await orchestrator.whenIdle();
     expect(store.agent("lead")!.status).toBe("idle");
-    expect(store.agent("lead")!.sessionId).toBeNull();
-    expect(turns).toHaveLength(1);
-
-    orchestrator.notify("lead", "human", "second");
-    await orchestrator.whenIdle();
+    expect(turns).toHaveLength(2);
     expect(turns[1]!.agent.sessionId).toBeNull();
-    expect(turns[1]!.prompt.startsWith("Your session was reset") || turns[1]!.prompt.includes(BOARD)).toBe(true);
-    expect(turns[1]!.prompt).toContain("first");
-    expect(turns[1]!.prompt).toContain("second");
+    // The board comes first, then the mail the capped turn was given.
+    expect(turns[1]!.prompt.startsWith("New in your inbox:\n\nFrom Cubicle:\nYour session was reset")).toBe(true);
+    expect(turns[1]!.prompt.indexOf(BOARD)).toBeLessThan(turns[1]!.prompt.indexOf("From human:\nfirst"));
   });
 
   it("a normal turn after a reset keeps its session and gets no board", async () => {
