@@ -142,7 +142,7 @@ export interface Report {
 const OPEN: readonly TaskStatus[] = ["backlog", "spec_ready", "assigned", "in_progress"];
 
 export const PER_TASK_NOT_RECORDED =
-  "Per-task cost: not recorded. These tasks ran before Cubicle saved what each task cost.";
+  "Per-task cost: not recorded. These tasks ran before Cubicle saved what each task cost, or on Codex, which reports no price.";
 
 /** Builds the report. Everything is counted from the inputs; nothing is estimated. */
 export function buildReport(input: ReportInput): Report {
@@ -243,9 +243,11 @@ export function buildReport(input: ReportInput): Report {
 
 /**
  * A task's own cost, if Cubicle recorded one. Tasks saved before Cubicle
- * counted cost per task have none: null, so the report never guesses.
+ * counted cost per task have none, and a task with unpriced Codex turns has
+ * no full cost: null for both, so the report never guesses or undercounts.
  */
 export function recordedCost(task: Task): number | null {
+  if (task.costUnknown) return null;
   return typeof task.costUsd === "number" && Number.isFinite(task.costUsd) ? task.costUsd : null;
 }
 

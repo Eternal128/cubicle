@@ -1,6 +1,6 @@
 # One ticket, one branch, the whole team on it
 
-*2026-12-02 · James William Hanzell · ADR [022](../022-tickets.md)*
+*2026-12-02 · James William Hanzell · ADR [023](../023-tickets.md)*
 
 I wanted to use Cubicle at my job, and hit a wall in the first five minutes. At work, a change is a ticket. The ticket comes with a branch name, made by the tracker or set by the team's rules: `feature/PROJ-123-add-retry`. One ticket, one branch, one pull request. Cubicle did the opposite: it split every request into tasks, gave each its own `feat/<slug>` branch, and opened a PR per task.
 

@@ -1,4 +1,4 @@
-# 022: Tickets: one branch you name, built in parts by the whole team
+# 023: Tickets: one branch you name, built in parts by the whole team
 
 **Status:** Proposed. Amends [ADR 007](007-never-merge.md) (which branches Cubicle pushes) and works within [ADR 001](001-git-worktrees.md) (one worktree per worker).
 
