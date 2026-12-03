@@ -7,7 +7,7 @@ import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
 import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
-import type { SandboxSettings } from "../../shared/schemas.js";
+import type { MessageMode, SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
@@ -63,7 +63,7 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
  * from the next turn, like a website the sandbox now allows (Claude Code reads
  * the sandbox's settings when a turn starts).
  */
-export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean; nextTurn?: boolean }) => void;
+export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean; nextTurn?: boolean; mode?: MessageMode }) => void;
 
 /** A task's check is next: it's pending, and every check before it passed or was skipped (review comes after QA). */
 function isNext(task: Task, gate: CheckGate): boolean {
@@ -95,6 +95,10 @@ export interface ToolHostOptions {
 }
 
 export { PLAN_KEEP, PLAN_START };
+
+/** What the planning tools say in a turn started only by Ask messages. */
+export const ASK_REFUSAL = "This was a question (Ask mode): answer it with send_message. Ask the human to resend it in Build mode if they want it built.";
+
 const planOptions = (lead: string): Choice[] => [
   { label: PLAN_START, description: "Hand out the tasks and get going", recommended: true },
   { label: PLAN_KEEP, description: `${lead} changes it first. Say what to change below.` },
@@ -209,6 +213,12 @@ export class ToolHost {
 
   private requireRole(agent: Agent, ...roles: Agent["role"][]) {
     if (!roles.includes(agent.role)) throw new ToolError(`Only the ${roles.join(" or ")} can do that.`);
+  }
+
+  /** The lead, allowed to change the plan: not in a turn started only by Ask messages. */
+  private requirePlanner(agent: Agent) {
+    this.requireRole(agent, "lead");
+    if (agent.askOnly) throw new ToolError(ASK_REFUSAL);
   }
 
   private findAgentByName(name: string): Agent | undefined {
@@ -351,7 +361,7 @@ export class ToolHost {
    * AGENTS.md / CLAUDE.md, and anything that looks risky is high risk.
    */
   async createTask(agentId: string, input: SpecInput & { title: string; description: string; dependsOn?: string[] }): Promise<string> {
-    this.requireRole(this.agent(agentId), "lead");
+    this.requirePlanner(this.agent(agentId));
     const duplicate = this.store.tasks().find((t) => t.status !== "done" && t.title.toLowerCase() === input.title.toLowerCase());
     if (duplicate) throw new ToolError(`There's already an open task "${duplicate.title}" (${duplicate.id}).`);
     const deps = this.checkDeps(input.dependsOn ?? []);
@@ -796,7 +806,7 @@ export class ToolHost {
     agentId: string,
     input: Partial<SpecInput> & { taskId: string; title?: string; description?: string; dependsOn?: string[] },
   ): Promise<string> {
-    this.requireRole(this.agent(agentId), "lead");
+    this.requirePlanner(this.agent(agentId));
     const task = this.task(input.taskId);
     if (task.status !== "backlog" && task.status !== "spec_ready") {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be edited. Send the builder a message instead.`);
@@ -843,7 +853,7 @@ export class ToolHost {
    * builder, a branch and maybe a pull request to deal with first.
    */
   dropTask(agentId: string, input: { taskId: string }): string {
-    this.requireRole(this.agent(agentId), "lead");
+    this.requirePlanner(this.agent(agentId));
     const task = this.task(input.taskId);
     if (task.status !== "backlog" && task.status !== "spec_ready") {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be dropped. Send the builder a message instead.`);
@@ -879,7 +889,7 @@ export class ToolHost {
 
   async assignTask(agentId: string, input: { taskId: string; workerName: string }): Promise<string> {
     const lead = this.agent(agentId);
-    this.requireRole(lead, "lead");
+    this.requirePlanner(lead);
     const task = this.task(input.taskId);
     if (task.ticket) {
       throw new ToolError(`${task.id} is a ticket: Cubicle builds it from its parts. Assign its parts instead (list_tasks shows them).`);
@@ -1257,10 +1267,10 @@ export class ToolHost {
 
   // ---- human (from the UI) ----
 
-  humanMessage(text: string, toId?: string): void {
+  humanMessage(text: string, toId?: string, mode?: MessageMode): void {
     const to = toId ? this.agent(toId) : this.store.lead();
     const message = this.store.addMessage("human", to.id, text);
-    this.notify(to.id, "human", text, message.id);
+    this.notify(to.id, "human", text, message.id, mode ? { mode } : undefined);
   }
 
   /** The human asks a stuck or idle agent to carry on. */

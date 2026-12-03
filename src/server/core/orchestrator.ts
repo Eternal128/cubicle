@@ -5,10 +5,11 @@
 //
 // One turn at a time per agent; agents run in parallel with each other.
 import { type CostProfile, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
+import type { MessageMode } from "../../shared/schemas.js";
 import type { Agent, Task, TokenUsage } from "../../shared/types.js";
 import type { AgentEvent, AgentRuntime } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
-import { briefFor, type InboxItem, turnPrompt } from "./prompts.js";
+import { askNote, briefFor, type InboxItem, turnPrompt } from "./prompts.js";
 import type { Store } from "./store.js";
 
 export interface OrchestratorOptions {
@@ -47,7 +48,7 @@ export class Orchestrator {
   private budgetWarned = new Set<string>();
   private idleWaiters: (() => void)[] = [];
   /** Messages delivered into running turns, in case one arrives too late and must go to the next turn. */
-  private liveSent = new Map<string, { from: string; text: string }>();
+  private liveSent = new Map<string, { from: string; text: string; mode?: MessageMode }>();
   /**
    * The task each agent held when its turn began. A turn's cost arrives at its
    * end, and by then opening the PR or handing back a check has freed the agent.
@@ -71,12 +72,15 @@ export class Orchestrator {
    * `nextTurn` always uses the inbox, for news a running turn can't act on;
    * `wake: false` leaves it there without starting a turn.
    */
-  notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean; nextTurn?: boolean } = {}) {
+  notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean; nextTurn?: boolean; mode?: MessageMode } = {}) {
+    const { mode } = options;
     const agent = this.store.agent(agentId);
     if (agent && !options.nextTurn && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
-      if (this.runtime.deliver(agentId, id, liveMessage(from, text))) {
-        this.liveSent.set(id, { from, text });
+      if (this.runtime.deliver(agentId, id, liveMessage(from, text, askNote(agent.role, mode)))) {
+        this.liveSent.set(id, { from, text, mode });
+        // A Build message or other mail that needs action lets an Ask turn plan: it won't get a turn of its own.
+        if (agent.askOnly && mode !== "ask" && options.wake !== false) this.store.updateAgent(agentId, { askOnly: false });
         if (messageId) this.store.updateMessage(messageId, { delivery: "live" });
         this.store.log(agentId, "system", `Message from ${from} delivered mid-turn`);
         return;
@@ -85,7 +89,7 @@ export class Orchestrator {
     const inbox = this.inboxes.get(agentId) ?? [];
     // News that needs no action waits for the agent's next turn instead of starting one.
     const quiet = options.wake === false;
-    inbox.push({ from, text, messageId, ...(quiet ? { quiet } : {}) });
+    inbox.push({ from, text, messageId, ...(quiet ? { quiet } : {}), ...(mode ? { mode } : {}) });
     this.inboxes.set(agentId, inbox);
     if (messageId) this.store.updateMessage(messageId, { delivery: "waiting" });
     if (!quiet) this.schedule(agentId);
@@ -371,6 +375,10 @@ export class Orchestrator {
     store.updateAgent(agent.id, { status: "thinking", activity: "Reading the inbox" });
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
     agent = this.freshSessionForNewTask(agent);
+    if (agent.role === "lead") {
+      // Quiet news never starts a turn, so it doesn't turn a question into a request to build.
+      store.updateAgent(agent.id, { askOnly: inbox.filter((item) => !item.quiet).every((item) => item.mode === "ask") });
+    }
     const spend = this.spendFor(agent);
     const on = [spend.model, spend.effort && `${spend.effort} effort`].filter(Boolean).join(", ");
     store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}${on ? ` · on ${on}` : ""}`);
@@ -443,6 +451,7 @@ export class Orchestrator {
       status: this.hasOpenQuestion(agent.id) ? "waiting" : failed ? "error" : "idle",
       activity: failed ? "Something went wrong (see log)" : null,
       turns: current.turns + 1,
+      ...(current.askOnly ? { askOnly: false } : {}),
     });
   }
 
@@ -482,7 +491,7 @@ export class Orchestrator {
         if (!sent) return false;
         const messageId = store.message(event.messageId) ? event.messageId : undefined;
         const inbox = this.inboxes.get(agentId) ?? [];
-        inbox.push({ from: sent.from, text: sent.text, messageId });
+        inbox.push({ from: sent.from, text: sent.text, messageId, ...(sent.mode ? { mode: sent.mode } : {}) });
         this.inboxes.set(agentId, inbox);
         if (messageId) store.updateMessage(messageId, { delivery: "waiting" });
         return false;
@@ -570,8 +579,8 @@ export function turnTokens(
 }
 
 /** How a message reads when it arrives in the middle of a turn. */
-export function liveMessage(from: string, text: string): string {
-  return `Message from ${from} while you were working:\n${text.trim()}\n\nTake it into account: if it changes what you're doing, adjust; otherwise carry on.`;
+export function liveMessage(from: string, text: string, note: string | null = null): string {
+  return `Message from ${from} while you were working:\n${text.trim()}\n\n${note ? `(${note}.)\n` : ""}Take it into account: if it changes what you're doing, adjust; otherwise carry on.`;
 }
 
 function bubble(text: string): string {

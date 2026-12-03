@@ -75,6 +75,7 @@ export class Store {
             taskId: old.taskId,
             branch: old.branch,
             paused: old.paused ?? false,
+            ...(old.askOnly ? { askOnly: true } : {}),
             // Runtimes that report tokens (Codex): what they used, and that their cost is unknown.
             ...(old.costUnknown ? { costUnknown: true as const } : {}),
             ...(old.tokens ? { tokens: old.tokens } : {}),
