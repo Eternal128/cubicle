@@ -3,7 +3,7 @@
 // set to "merge" after a delay so the demo reaches Done on its own, and the
 // demo's pretend reviewer can leave a comment on the first PR, which then
 // merges only after the author pushes a fix.
-import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
+import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 interface MemoryPullRequest {
   branch: string;
@@ -267,6 +267,17 @@ export class MemoryWorkspace implements Workspace {
   async pullRequestHealth(url: string): Promise<PullRequestHealth> {
     const pr = this.pullRequests.get(url);
     return pr ? { ...pr.health, failing: [...pr.health.failing] } : { review: "none", checks: "none", failing: [], conflicts: false };
+  }
+
+  /** Test and demo helper: the checks GitHub lists on a PR (none until set). */
+  readonly checksByPr = new Map<string, PrCheck[]>();
+
+  setChecks(url: string, checks: PrCheck[]) {
+    this.checksByPr.set(url, checks);
+  }
+
+  async pullRequestChecks(url: string): Promise<PrCheck[]> {
+    return (this.checksByPr.get(url) ?? []).map((c) => ({ ...c }));
   }
 
   /** Conflicting files the next mergeBase reports, per worker (tests). */

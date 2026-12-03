@@ -5,7 +5,8 @@ import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
-import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
+import { z } from "zod";
+import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
 
@@ -316,6 +317,11 @@ export class GitWorkspace implements Workspace {
     return parseHealth(JSON.parse(out) as unknown);
   }
 
+  async pullRequestChecks(url: string): Promise<PrCheck[]> {
+    const out = await exec("gh", ["pr", "view", url, "--json", "statusCheckRollup"], this.root);
+    return parseChecks(JSON.parse(out) as unknown);
+  }
+
   async mergeBase(workerName: string): Promise<{ conflicts: string[] }> {
     const path = this.deskPath(workerName);
     const base = this.hasRemote ? `origin/${this.baseBranch}` : this.baseBranch;
@@ -519,17 +525,49 @@ export function parseNameStatus(out: string): FileChange[] {
     });
 }
 
-interface GhCheck {
-  name?: string;
-  context?: string;
-  status?: string;
-  conclusion?: string;
-  state?: string;
+// One entry of gh's statusCheckRollup: a check run (Actions: name, status,
+// conclusion) or a status context (Vercel: context, state, description).
+// A field of the wrong type is dropped, not fatal; an entry that isn't an object is skipped.
+const text = z.string().optional().catch(undefined);
+const ghCheck = z.object({
+  name: text,
+  context: text,
+  status: text,
+  conclusion: text,
+  state: text,
+  description: text,
+});
+type GhCheck = z.infer<typeof ghCheck>;
+
+const ghRollup = z.object({ statusCheckRollup: z.array(z.unknown()).nullable().catch(null) });
+
+function rollupChecks(json: unknown): GhCheck[] {
+  const rollup = ghRollup.safeParse(json ?? {});
+  if (!rollup.success) return [];
+  return (rollup.data.statusCheckRollup ?? []).flatMap((entry) => {
+    const check = ghCheck.safeParse(entry);
+    return check.success ? [check.data] : [];
+  });
+}
+
+const failedCheck = (c: GhCheck) =>
+  ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(c.conclusion ?? "") ||
+  ["FAILURE", "ERROR"].includes(c.state ?? "");
+const runningCheck = (c: GhCheck) => (c.status !== undefined && c.status !== "COMPLETED") || c.state === "PENDING" || c.state === "EXPECTED";
+
+/** `gh pr view --json statusCheckRollup` → each check's name, state and GitHub's description. */
+export function parseChecks(json: unknown): PrCheck[] {
+  return rollupChecks(json).map((c) => ({
+    name: c.name || c.context || "a check",
+    // The same rules as parseHealth, so the two never disagree. Anything unknown counts as pending.
+    state: failedCheck(c) ? "failing" : runningCheck(c) ? "pending" : c.conclusion === "SUCCESS" || c.state === "SUCCESS" || c.conclusion === "NEUTRAL" || c.conclusion === "SKIPPED" ? "passing" : "pending",
+    description: c.description?.trim() || null,
+  }));
 }
 
 /** `gh pr view --json reviewDecision,mergeable,statusCheckRollup` → PR health. */
 export function parseHealth(json: unknown): PullRequestHealth {
-  const data = (json ?? {}) as { reviewDecision?: string; mergeable?: string; statusCheckRollup?: GhCheck[] | null };
+  const data = (json ?? {}) as { reviewDecision?: string; mergeable?: string };
   const review =
     data.reviewDecision === "APPROVED"
       ? "approved"
@@ -538,15 +576,11 @@ export function parseHealth(json: unknown): PullRequestHealth {
         : data.reviewDecision === "REVIEW_REQUIRED"
           ? "pending"
           : "none";
-  const checks = Array.isArray(data.statusCheckRollup) ? data.statusCheckRollup : [];
-  const failed = (c: GhCheck) =>
-    ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(c.conclusion ?? "") ||
-    ["FAILURE", "ERROR"].includes(c.state ?? "");
-  const running = (c: GhCheck) => (c.status !== undefined && c.status !== "COMPLETED") || c.state === "PENDING" || c.state === "EXPECTED";
-  const failing = checks.filter(failed).map((c) => c.name ?? c.context ?? "a check");
+  const checks = rollupChecks(json);
+  const failing = checks.filter(failedCheck).map((c) => c.name ?? c.context ?? "a check");
   return {
     review,
-    checks: checks.length === 0 ? "none" : failing.length > 0 ? "failing" : checks.some(running) ? "pending" : "passing",
+    checks: checks.length === 0 ? "none" : failing.length > 0 ? "failing" : checks.some(runningCheck) ? "pending" : "passing",
     failing: [...new Set(failing)],
     conflicts: data.mergeable === "CONFLICTING",
   };

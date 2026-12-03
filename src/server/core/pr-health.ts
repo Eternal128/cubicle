@@ -43,9 +43,10 @@ export function checksNotice(task: TaskRef, failing: string[]): string {
     `CI is failing on ${prName(task)} for ${task.id} "${task.title}": ${failing.length > 0 ? failing.join(", ") : "a check"}.`,
     "",
     `Your branch ${task.branch} is checked out in your worktree and up to date.`,
-    "1. Run the same checks locally (the project's tests, type check, linter and build) and find what fails.",
-    "2. Fix it, run them again, and commit (no AI attribution lines).",
-    "3. open_pull_request again to push the fix to the same PR.",
+    "1. Call get_pr_checks first. It lists each check on your PR with its state and GitHub's description, so you see what failed and why without gh.",
+    "2. If it's a failure in your code, run the same checks locally (the project's tests, type check, linter and build) and find what fails.",
+    "3. Fix it, run them again, and commit (no AI attribution lines).",
+    "4. open_pull_request again to push the fix to the same PR.",
   ].join("\n");
 }
 

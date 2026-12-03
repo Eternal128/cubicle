@@ -8,7 +8,7 @@ import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGat
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
 import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
 import type { SandboxSettings } from "../../shared/schemas.js";
-import type { Workspace } from "../workspace/types.js";
+import type { PrCheck, Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
@@ -944,6 +944,29 @@ export class ToolHost {
       task.description,
       ...(task.spec ? ["", specText(task.spec)] : []),
     ].join("\n");
+  }
+
+  /** Each CI check on the caller's own task's PR. gh is blocked in a worker's sandbox, so Cubicle reads it for them. */
+  async getPrChecks(agentId: string): Promise<string> {
+    const agent = this.agent(agentId);
+    this.requireRole(agent, "worker");
+    if (!agent.taskId) return "You don't have a task, so there's no pull request to check.";
+    const task = this.currentTask(agent);
+    if (!task.prUrl) return `${task.id} has no pull request yet. Open one with open_pull_request first.`;
+    const number = /github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/.exec(task.prUrl)?.[1];
+    if (!number) return "This task's pull request isn't on GitHub (it's a local branch for review), so there are no GitHub checks for it.";
+    const until = this.workspace.githubPausedUntil();
+    if (until > Date.now()) {
+      return `GitHub asked Cubicle to slow down, so the checks can't be read right now. Try again after ${new Date(until).toISOString()}, or carry on with your own local checks.`;
+    }
+    let checks: PrCheck[];
+    try {
+      checks = await this.workspace.pullRequestChecks(task.prUrl);
+    } catch {
+      return `Cubicle couldn't read the checks on PR #${number} from GitHub just now. Try again in a minute, or run the project's checks locally.`;
+    }
+    if (checks.length === 0) return `No checks on PR #${number} yet.`;
+    return checks.map((c) => `${c.name}: ${c.state}${c.description ? ` — ${c.description}` : ""}`).join("\n");
   }
 
   updateTask(agentId: string, input: { status: "in_progress"; note: string }): string {

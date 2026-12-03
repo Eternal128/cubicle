@@ -25,6 +25,13 @@ export interface FileChange {
 /** What GitHub says about an open PR. Cubicle decides from this whether it's ready. */
 export type PullRequestHealth = Omit<PrStatus, "ready">;
 
+/** One CI check on a PR. The description is GitHub's own words (a status context has one; a check run usually doesn't). */
+export interface PrCheck {
+  name: string;
+  state: "pending" | "passing" | "failing";
+  description: string | null;
+}
+
 /** One piece of review feedback on a pull request. */
 export interface ReviewItem {
   /** Stable id from GitHub, so each item is handled once. */
@@ -125,6 +132,9 @@ export interface Workspace {
 
   /** Review decision, CI checks and merge conflicts for an open PR. */
   pullRequestHealth(url: string): Promise<PullRequestHealth>;
+
+  /** Every CI check on the PR, one by one: what the builder reads to see what failed and why. */
+  pullRequestChecks(url: string): Promise<PrCheck[]>;
 
   /**
    * Merges the latest base branch into a worker's desk, so they can resolve
