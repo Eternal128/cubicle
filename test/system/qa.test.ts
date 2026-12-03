@@ -55,7 +55,7 @@ describe("QA", () => {
     expect(reply).toBe("Cubicle is running `npm test` now. You'll hear the result when it ends.");
     await app.tools.whenTestsDone();
     const after = app.store.task(task.id)!;
-    expect(after.note).toMatch(/`npm test` passed, 1 test file added/);
+    expect(after.checks!.find((c) => c.gate === "qa")!.note).toMatch(/`npm test` passed, 1 test file added/);
     expect(after).toMatchObject({ status: "review", qa: { passed: true, verified: true, command: "npm test", exitCode: 0 } });
     expect(after.checks!.find((c) => c.gate === "qa")!.status).toBe("passed");
     expect(Object.keys(after.qaOwned!)).toEqual(["src/theme.edge.test.ts"]);
