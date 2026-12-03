@@ -1,6 +1,11 @@
-import { request } from "node:http";
+import { request, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../../src/server/app.js";
+import { createHttpServer } from "../../src/server/http/server.js";
+import { listenOnFreePort } from "../../src/server/app.js";
+import { configFor, currentSettings } from "../../src/server/core/settings.js";
+import { configSchema, SECRET_MASK } from "../../src/shared/schemas.js";
+import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
 import { demoApp } from "../helpers.js";
 
 let app: App;
@@ -89,6 +94,122 @@ describe("HTTP API", () => {
     const task = app.store.addTask("T", "D");
     const res = await fetch(url(`/api/tasks/${task.id}/done`), { method: "POST" });
     expect(res.status).toBe(409);
+  });
+
+  it("serves a task's diff, and answers 404 with a sentence when there isn't one", async () => {
+    const ws = app.workspace as MemoryWorkspace;
+    const task = app.store.addTask("Add a footer", "D");
+    const none = await fetch(url(`/api/tasks/${task.id}/diff`));
+    expect(none.status).toBe(404);
+    expect((await none.json()).error).toBe('"Add a footer" has no branch yet, so there\'s no diff.');
+    const unknown = await fetch(url("/api/tasks/task_nope/diff"));
+    expect(unknown.status).toBe(404);
+    expect((await unknown.json()).error).toBe("No task task_nope.");
+
+    app.store.updateTask(task.id, { branch: "feat/footer" });
+    expect(await (await fetch(url(`/api/tasks/${task.id}/diff`))).json()).toEqual({ patch: "", cut: false });
+    ws.commit("feat/footer", "Add it", ["src/footer.ts"]);
+    const diff = await (await fetch(url(`/api/tasks/${task.id}/diff`))).json();
+    expect(diff.patch).toContain("diff --git a/src/footer.ts b/src/footer.ts");
+    ws.commit("feat/footer", "Huge", Array.from({ length: 4000 }, (_, i) => `src/generated/file-${i}.ts`));
+    const huge = await (await fetch(url(`/api/tasks/${task.id}/diff`))).json();
+    expect(huge.cut).toBe(true);
+    expect(huge.patch).toHaveLength(200_000);
+  });
+
+  it("takes a comment on a line, and refuses missing or empty fields", async () => {
+    const task = app.store.addTask("Add a footer", "D");
+    app.store.updateTask(task.id, { status: "assigned", assigneeId: "ada", branch: "feat/footer" });
+    const post = (body: object, id = task.id) => fetch(url(`/api/tasks/${id}/comments`), { method: "POST", body: JSON.stringify(body) });
+    const good = { path: "src/footer.ts", line: 2, body: "Name this." };
+    for (const field of ["path", "line", "body"] as const) {
+      const missing = await post({ ...good, [field]: undefined });
+      expect(missing.status).toBe(400);
+      expect((await missing.json()).error).toContain(field);
+    }
+    expect((await post({ ...good, path: " " })).status).toBe(400);
+    expect((await post({ ...good, body: "" })).status).toBe(400);
+    expect((await post({ ...good, line: 0 })).status).toBe(400);
+    expect(app.store.task(task.id)!.pendingComments).toBeUndefined();
+
+    expect((await post(good, "task_nope")).status).toBe(404);
+    const ok = await post(good);
+    expect(ok.status).toBe(200);
+    expect(app.store.task(task.id)!.pendingComments).toMatchObject([good]);
+    app.orchestrator.stop();
+  });
+});
+
+describe("saving environment variables over HTTP", () => {
+  // The real HTTP layer and the real merge, with the config held in memory.
+  let config = configSchema.parse({ workers: 2, env: { A_KEY: "real-a", B_KEY: "real-b" } });
+  let server: Server;
+  let base = "";
+  beforeEach(async () => {
+    config = configSchema.parse({ workers: 2, env: { A_KEY: "real-a", B_KEY: "real-b" } });
+    server = createHttpServer({
+      store: app.store,
+      tools: app.tools,
+      orchestrator: app.orchestrator,
+      webRoot: null,
+      authorizeMcp: () => false,
+      settings: {
+        get: () => currentSettings(app.store.agents(), config),
+        save: (body) => {
+          config = configFor(body, config);
+        },
+      },
+    });
+    await listenOnFreePort(server, 0);
+    base = `http://localhost:${(server.address() as { port: number }).port}`;
+  });
+  afterEach(() => new Promise<void>((done) => server.close(() => done())));
+
+  const post = (body: object) => fetch(`${base}/api/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("keeps the real secrets after GET then POST of the same body", async () => {
+    const got = await (await fetch(`${base}/api/settings`)).json();
+    expect(got.env).toEqual({ A_KEY: SECRET_MASK, B_KEY: SECRET_MASK });
+    expect(got).not.toHaveProperty("clearEnv");
+    expect((await post(got)).status).toBe(200);
+    expect(config.env).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+    // And with env left out altogether, as an old client might.
+    const { env: _env, ...withoutEnv } = got;
+    expect((await post(withoutEnv)).status).toBe(200);
+    expect(config.env).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+  });
+
+  it("clears only the names in clearEnv", async () => {
+    const got = await (await fetch(`${base}/api/settings`)).json();
+    expect((await post({ ...got, clearEnv: ["A_KEY", "NOPE"] })).status).toBe(200);
+    expect(config.env).toEqual({ B_KEY: "real-b" });
+  });
+
+  it("refuses a name with a value that is also cleared, with a 422 that names it", async () => {
+    const got = await (await fetch(`${base}/api/settings`)).json();
+    const res = await post({ ...got, env: { A_KEY: "new-secret" }, clearEnv: ["A_KEY"] });
+    expect(res.status).toBe(422);
+    const { error } = await res.json();
+    expect(error).toMatch(/A_KEY/);
+    expect(error).not.toMatch(/new-secret|real-a/);
+    expect(config.env).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+  });
+});
+
+describe("GitHub issues", () => {
+  it("lists the open issues and hands one to the lead, refusing one that isn't open", async () => {
+    const list = (await (await fetch(url("/api/issues"))).json()) as { issues: { number: number }[] };
+    expect(list.issues.map((i) => i.number)).toEqual([14, 11, 9]);
+    const start = await fetch(url("/api/issues/11/start"), { method: "POST" });
+    expect(start.status).toBe(200);
+    const handoff = app.store.snapshot().messages.find((m) => m.from === "human" && m.text.includes("GitHub issue #11."));
+    expect(handoff?.text).toContain("> Title: Add a Back to top button on long product lists");
+    // A refused hand-off doesn't start a stopped team.
+    app.orchestrator.stop();
+    const missing = await fetch(url("/api/issues/404/start"), { method: "POST" });
+    expect(app.store.running).toBe(false);
+    expect(missing.status).toBe(409);
+    expect(((await missing.json()) as { error: string }).error).toMatch(/isn't open on GitHub/);
   });
 });
 

@@ -12,7 +12,7 @@ import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
-import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor, taskToDrop } from "./demo-planner.js";
+import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, issueFrom, issuePlan, planFor, POLISH_STORE_TASKS, specFor, taskToDrop } from "./demo-planner.js";
 import { summarizeTool } from "./tool-summary.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
@@ -27,6 +27,8 @@ export interface ScriptedOptions {
   workspace: MemoryWorkspace;
   /** Milliseconds per step. 0 in tests. */
   stepMs?: number;
+  /** The time, for the pretend rate limit's reset. Tests inject theirs. */
+  now?: () => number;
 }
 
 const COST_PER_TURN = 0.03;
@@ -39,7 +41,17 @@ export function humanRequests(prompt: string): string[] {
     .filter(Boolean);
 }
 
+/** Does this turn's inbox hold an Ask message from the human? humanRequests leaves those out: they're never planned. */
+function hasQuestion(prompt: string): boolean {
+  return /(^|\n)From human \(Ask mode[^\n]*\):\n/.test(prompt);
+}
+
 const STARTERS = ["On it!", "Okay, let's do this.", "Starting now.", "Right, let me take a look."];
+
+/** A pretend plan limit that resets in half a minute. */
+async function* rateLimited(now: number): AsyncGenerator<AgentEvent> {
+  yield { type: "error", message: "You've hit a (pretend) rate limit", rateLimit: { resetsAt: now + 30_000 } };
+}
 
 export class ScriptedRuntime implements AgentRuntime {
   readonly name = "scripted";
@@ -52,8 +64,18 @@ export class ScriptedRuntime implements AgentRuntime {
 
   constructor(private readonly options: ScriptedOptions) {}
 
+  /** How many compactions each agent's next turn reports. */
+  private compactions = new Map<string, number>();
+
+  /** Makes the agent's next turn report a compacted context, as Claude Code's compact_boundary does. */
+  compactNext(agentId: string, times = 1) {
+    this.compactions.set(agentId, times);
+  }
+
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
     const role = request.agent.role;
+    // Type "simulate a rate limit" to the lead to watch it wait one out.
+    if (role === "lead" && humanRequests(request.prompt).some((r) => /^simulate a rate limit$/i.test(r))) return this.tracked(request, rateLimited((this.options.now ?? Date.now)()));
     const turn =
       role === "lead"
         ? this.leadTurn(request)
@@ -80,9 +102,16 @@ export class ScriptedRuntime implements AgentRuntime {
   private async *tracked(request: TurnRequest, turn: AsyncGenerator<AgentEvent>): AsyncGenerator<AgentEvent> {
     this.mail.set(request.agent.id, []);
     this.current.set(request.signal, request.agent.id);
+    const compactions = this.compactions.get(request.agent.id) ?? 0;
+    this.compactions.delete(request.agent.id);
     try {
+      for (let i = 0; i < compactions; i++) yield { type: "compaction" };
       yield* turn;
       yield* this.checkMail(request.signal); // anything that arrived during the last step
+      // A made-up but steady figure, so the demo shows context filling up. After the turn, once its session is known.
+      const used = Math.min(160_000, 24_000 + request.agent.turns * 12_000);
+      yield { type: "context", used, model: "demo" };
+      yield { type: "context_window", model: "demo", window: 200_000 };
     } finally {
       this.mail.delete(request.agent.id);
     }
@@ -159,6 +188,17 @@ export class ScriptedRuntime implements AgentRuntime {
     yield { type: "thinking" };
     await this.pause(signal);
 
+    if (hasQuestion(prompt)) {
+      const open = store.tasks().filter((t) => t.status !== "done").length;
+      const board = open === 0 ? "the board is empty" : `${open} ${open === 1 ? "task is" : "tasks are"} open on the board`;
+      const text = `Just answering, nothing planned: ${board}. Send it in Build mode if you want it built.`;
+      yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () => tools.sendMessage(agent.id, { to: "human", text }));
+      if (store.agent(agent.id)?.askOnly) {
+        yield { type: "done", costUsd: COST_PER_TURN / 3, summary: "Answered a question." };
+        return;
+      }
+    }
+
     // Replies to the plan card come from the human too, but they aren't new requests.
     const planReply = /^The human (started your plan|wants changes before the plan starts)/;
     const requests = humanRequests(prompt).filter((r) => !isSmallTalk(r) && !planReply.test(r));
@@ -185,7 +225,8 @@ export class ScriptedRuntime implements AgentRuntime {
     }
 
     if (request) {
-      const plan = planFor(request);
+      const issue = issueFrom(request);
+      const plan = issue ? issuePlan(issue) : planFor(request);
       const open = new Set(store.tasks().filter((t) => t.status !== "done").map((t) => t.title.toLowerCase()));
       const fresh = plan.tasks.filter((t) => !open.has(t.title.toLowerCase()));
 
@@ -204,11 +245,16 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.say(signal, `Excellent. ${plan.intro}`);
 
       const ticket = tools.openTicket();
-      const shape = ticket ? `parts, built at the same time and shipped as one PR on ${ticket.branch}` : "tasks, one PR each";
+      const one = fresh.length === 1;
+      const shape = ticket
+        ? `${one ? "part" : "parts"}, built at the same time and shipped as one PR on ${ticket.branch}`
+        : one
+          ? "task, one PR"
+          : "tasks, one PR each";
       for (const task of fresh) {
         this.scripts.set(task.title, task);
         yield* this.call(signal, "mcp__cubicle__create_task", { title: task.title }, () =>
-          tools.createTask(agent.id, { title: task.title, description: task.description, ...specFor(task) }),
+          tools.createTask(agent.id, { title: task.title, description: task.description, ...specFor(task), ...(issue && !ticket ? { issue: issue.number } : {}) }),
         );
       }
       if (store.tasks().some((t) => t.awaitingApproval)) {
@@ -216,7 +262,7 @@ export class ScriptedRuntime implements AgentRuntime {
         yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
           tools.sendMessage(agent.id, {
             to: "human",
-            text: `Plan: ${fresh.length} ${shape}, for ${plan.topic}. It's in Needs you: click Start and I'll hand them out.`,
+            text: `Plan: ${fresh.length} ${shape}, for ${plan.topic}. It's in Needs you: click Start and I'll hand ${one ? "it" : "them"} out.`,
           }),
         );
         yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}; waiting for the go-ahead.` };
@@ -273,7 +319,10 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge them, and my plan is complete. Mwahaha!`,
+          text:
+            open.length === 1
+              ? "The open task is in review. Its PR has a description and test notes. Merge it, and my plan is complete. Mwahaha!"
+              : `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge them, and my plan is complete. Mwahaha!`,
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Everything is in review." };
@@ -410,9 +459,12 @@ export class ScriptedRuntime implements AgentRuntime {
     yield* this.say(signal, "Added the test. Everything passes.");
     this.options.workspace.commit(task.branch!, "Add a test for the empty case");
     yield* this.call(signal, "Bash", { description: 'git commit -m "Add a test for the empty case"' });
-    yield* this.call(signal, "mcp__cubicle__reply_to_review", {}, () =>
-      tools.replyToReview(agent.id, { text: "Thanks! Added a test for the empty case; all tests pass." }),
-    );
+    // A local branch has no pull request to reply on.
+    if (/\/pull\/\d+/.test(task.prUrl ?? "")) {
+      yield* this.call(signal, "mcp__cubicle__reply_to_review", {}, () =>
+        tools.replyToReview(agent.id, { text: "Thanks! Added a test for the empty case; all tests pass." }),
+      );
+    }
     yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
       tools.openPullRequest(agent.id, { title: script.commit, body: "Updated after review.", ...this.handoff(task, script) }),
     );
@@ -493,14 +545,18 @@ export class ScriptedRuntime implements AgentRuntime {
       // What the real run shows: Cubicle runs the tests itself after the report.
       workspace.nextRuns.set(agent.name, { exitCode: 1, output: `✗ ${bug.test}\n  ${bug.reason}\n\nTests  1 failed | 11 passed (12)` });
       yield* this.say(signal, `Found one: ${bug.reason}`);
-      yield* this.call(signal, "mcp__cubicle__report_tests", {}, () =>
-        tools.reportTests(agent.id, { result: "fail", testsAdded: [qaTest], notes: "Edge cases from the spec.", failures: [bug] }),
-      );
+      yield* this.call(signal, "mcp__cubicle__report_tests", {}, async () => {
+        const reply = await tools.reportTests(agent.id, { result: "fail", testsAdded: [qaTest], notes: "Edge cases from the spec.", failures: [bug] });
+        await tools.whenTestsDone(); // the demo's run is instant: the pretend QA waits so its turn ends after the verdict
+        return reply;
+      });
     } else {
       yield* this.say(signal, "Every case in the spec holds up. Passing it on.");
-      yield* this.call(signal, "mcp__cubicle__report_tests", {}, () =>
-        tools.reportTests(agent.id, { result: "pass", testsAdded: [qaTest], notes: "Covered every acceptance criterion and edge case." }),
-      );
+      yield* this.call(signal, "mcp__cubicle__report_tests", {}, async () => {
+        const reply = await tools.reportTests(agent.id, { result: "pass", testsAdded: [qaTest], notes: "Covered every acceptance criterion and edge case." });
+        await tools.whenTestsDone();
+        return reply;
+      });
     }
     yield { type: "done", costUsd: COST_PER_TURN, summary: `Tested "${task.title}".` };
   }
