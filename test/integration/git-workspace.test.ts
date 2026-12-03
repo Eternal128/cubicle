@@ -187,11 +187,11 @@ describe("GitWorkspace", () => {
     expect(existsSync(marker)).toBe(true);
     rmSync(marker);
 
-    await expect(ws.createDesk("Ada", "feat/evil")).rejects.toThrow(/isn't a git worktree of this repo.*left where it is/);
-    await expect(ws.createDesk("Ada", "feat/other")).rejects.toThrow(/left where it is/);
-    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left where it is/);
-    await expect(ws.uncommitted("Ada")).rejects.toThrow(/left where it is/);
-    await expect(ws.mergeBase("Ada")).rejects.toThrow(/left where it is/);
+    await expect(ws.createDesk("Ada", "feat/evil")).rejects.toThrow(/isn't a git worktree of this repo.*left it where it is/);
+    await expect(ws.createDesk("Ada", "feat/other")).rejects.toThrow(/left it where it is/);
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left it where it is/);
+    await expect(ws.uncommitted("Ada")).rejects.toThrow(/left it where it is/);
+    await expect(ws.mergeBase("Ada")).rejects.toThrow(/left it where it is/);
     expect(existsSync(marker)).toBe(false);
     expect(existsSync(desk.path)).toBe(true); // the folder stays where it is
   });
@@ -210,12 +210,12 @@ describe("GitWorkspace", () => {
       const desk = await ws.createDesk("Ada", "feat/mismatch");
       const otherGit = join(other, ".git", "worktrees", "wt");
       writeFileSync(join(desk.path, ".git"), `gitdir: ${otherGit}\n`);
-      await expect(ws.removeDesk("Ada")).rejects.toThrow(/left where it is/);
-      await expect(ws.createDesk("Ada", "feat/mismatch")).rejects.toThrow(/left where it is/);
+      await expect(ws.removeDesk("Ada")).rejects.toThrow(/left it where it is/);
+      await expect(ws.createDesk("Ada", "feat/mismatch")).rejects.toThrow(/left it where it is/);
       // A relative path to the same place is refused too.
       const rel = relative(desk.path, otherGit);
       writeFileSync(join(desk.path, ".git"), `gitdir: ${rel}\n`);
-      await expect(ws.createDesk("Ada", "feat/mismatch")).rejects.toThrow(/left where it is/);
+      await expect(ws.createDesk("Ada", "feat/mismatch")).rejects.toThrow(/left it where it is/);
     } finally {
       rmSync(other, { recursive: true, force: true });
     }
@@ -226,14 +226,14 @@ describe("GitWorkspace", () => {
     const ada = await ws.createDesk("Ada", "feat/ada");
     const linus = await ws.createDesk("Linus", "feat/linus");
     writeFileSync(join(linus.path, ".git"), readFileSync(join(ada.path, ".git"), "utf8"));
-    await expect(ws.uncommitted("Linus")).rejects.toThrow(/left where it is/);
+    await expect(ws.uncommitted("Linus")).rejects.toThrow(/left it where it is/);
   });
 
   it("refuses a desk that has no working git folder at all", async () => {
     const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/broken");
     rmSync(join(desk.path, ".git"));
-    await expect(ws.createDesk("Ada", "feat/broken")).rejects.toThrow(/left where it is/);
+    await expect(ws.createDesk("Ada", "feat/broken")).rejects.toThrow(/left it where it is/);
     expect(existsSync(desk.path)).toBe(true);
   });
 
