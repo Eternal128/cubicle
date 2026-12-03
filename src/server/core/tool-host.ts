@@ -471,9 +471,29 @@ export class ToolHost {
     if (start && stillMine && now?.status === "checks" && now.checks?.find((c) => c.gate === gate)?.status === "pending") return { task: now, start };
     if (stillMine) {
       this.store.updateAgent(checker.id, { taskId: null, branch: null });
-      await this.workspace.removeDesk(checker.name).catch(() => undefined);
+      await this.removeDesk(checker.name).catch(() => undefined);
     }
     return null;
+  }
+
+  /** Desk removals under way, by worker name. A turn waits for its agent's before it picks a folder. */
+  private readonly removing = new Map<string, Promise<unknown>>();
+
+  /** Removes a desk and remembers it's under way until it's done. */
+  private removeDesk(name: string): Promise<string | null> {
+    const removal = this.workspace.removeDesk(name);
+    const settled = removal.catch(() => undefined);
+    this.removing.set(name, settled);
+    void settled.then(() => {
+      if (this.removing.get(name) === settled) this.removing.delete(name);
+    });
+    return removal;
+  }
+
+  /** Resolves once no desk removal is under way for this agent. */
+  async deskSettled(agentId: string): Promise<void> {
+    const name = this.store.agent(agentId)?.name;
+    while (name && this.removing.has(name)) await this.removing.get(name);
   }
 
   /**
@@ -485,7 +505,7 @@ export class ToolHost {
     try {
       if (builder && builder.branch === task.branch && builder.taskId !== task.id) {
         this.store.updateAgent(builder.id, { branch: null });
-        this.tellSaved(await this.workspace.removeDesk(builder.name)); // work they left uncommitted is saved, and you're told where
+        this.tellSaved(await this.removeDesk(builder.name)); // work they left uncommitted is saved, and you're told where
       }
       this.tellSaved((await this.workspace.createDesk(checker.name, task.branch!)).saved);
       return true;
@@ -776,7 +796,7 @@ export class ToolHost {
     for (const checker of this.store.checkers()) {
       if (!checker || checker.taskId !== task.id) continue;
       this.store.updateAgent(checker.id, { taskId: null, branch: null });
-      await this.workspace.removeDesk(checker.name).catch(() => undefined);
+      await this.removeDesk(checker.name).catch(() => undefined);
     }
   }
 
@@ -1469,6 +1489,10 @@ export class ToolHost {
   async afterTurn(agentId: string): Promise<void> {
     await this.refreshEvidence();
     const agent = this.store.agent(agentId);
+    if (agent && agent.status === "error" && this.store.checkers().some((c) => c.id === agentId)) {
+      await this.releaseFailedCheck(agent);
+      return;
+    }
     if (agent?.role === "lead") {
       this.offerPlan(agent);
       const ticket = this.openTicket();
@@ -1478,6 +1502,24 @@ export class ToolHost {
     if (agent?.role !== "worker" || agent.taskId) return;
     const waiting = this.store.tasksWithStatus("checks").some((t) => t.assigneeId === agentId && t.checks?.some((c) => c.status === "failed"));
     if (waiting) await this.reconcileChecks();
+  }
+
+  /**
+   * A checker's turn failed (it couldn't even start, say): it must not sit in
+   * error holding a check marked running that nobody is doing. The check goes
+   * back in the queue, the checker is let go, and the check is handed out again.
+   */
+  private async releaseFailedCheck(checker: Agent): Promise<void> {
+    const task = checker.taskId ? this.store.task(checker.taskId) : undefined;
+    const stuck = task?.checks?.filter((c) => c.status === "running" && this.checkerFor(c.gate)?.id === checker.id) ?? [];
+    if (!task || stuck.length === 0) return;
+    this.store.updateTask(task.id, {
+      checks: task.checks!.map((c) => (stuck.includes(c) ? { ...c, status: "pending" as const, note: "Picked up again" } : c)),
+    });
+    this.store.updateAgent(checker.id, { taskId: null, branch: null, status: "idle", activity: null });
+    this.store.log(checker.id, "system", `${checker.name}'s turn failed, so ${task.id} goes back in the queue`);
+    await this.removeDesk(checker.name).catch(() => undefined);
+    await this.dispatchWaitingChecks();
   }
 
   /**
@@ -1655,7 +1697,7 @@ export class ToolHost {
     if (worker.taskId === task.id) this.store.updateAgent(worker.id, { taskId: null });
     if (worker.branch === task.branch) {
       try {
-        this.tellSaved(await this.workspace.removeDesk(worker.name));
+        this.tellSaved(await this.removeDesk(worker.name));
         this.store.updateAgent(worker.id, { branch: null });
       } catch (error) {
         // The desk (and its work) stays where it was; say so, rather than only in a log.

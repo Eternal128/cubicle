@@ -54,6 +54,11 @@ export class MemoryWorkspace implements Workspace {
   ) {}
 
   async createDesk(workerName: string, branch: string, from?: string): Promise<Desk> {
+    this.calls.push(`createDesk ${workerName} ${branch}`);
+    if (this.failCreateDesk > 0) {
+      this.failCreateDesk--;
+      throw new Error(`Couldn't set up ${workerName}'s desk (test).`);
+    }
     const before = this.desks.get(workerName);
     const saved = before && before.branch !== branch ? await this.removeDesk(workerName) : null;
     const desk: Desk = { path: `${this.root}/.cubicle/desks/${workerName.toLowerCase()}`, branch, ...(saved ? { saved } : {}) };
@@ -110,7 +115,32 @@ export class MemoryWorkspace implements Workspace {
     return { conflicts };
   }
 
+  /** Test helper: what asked for a desk or a lobby, in order ("createDesk Ada feat/x", "lobbyPath Ada", "removeDesk Ada"). */
+  readonly calls: string[] = [];
+  /** Test helper: the next createDesk calls fail with this many errors. */
+  failCreateDesk = 0;
+  private removeGate: { started: () => void; open: Promise<void> } | null = null;
+
+  /**
+   * Test helper: makes removeDesk slow. It starts, then waits until `release()`
+   * is called, so a test can hold a removal open without any wall-clock wait.
+   * `started` resolves once a removeDesk is waiting.
+   */
+  holdRemoveDesk(): { started: Promise<void>; release: () => void } {
+    let release = () => {};
+    let started = () => {};
+    const open = new Promise<void>((resolve) => (release = resolve));
+    const startedPromise = new Promise<void>((resolve) => (started = resolve));
+    this.removeGate = { started, open };
+    return { started: startedPromise, release: () => { this.removeGate = null; release(); } };
+  }
+
   async removeDesk(workerName: string): Promise<string | null> {
+    this.calls.push(`removeDesk ${workerName}`);
+    if (this.removeGate) {
+      this.removeGate.started();
+      await this.removeGate.open;
+    }
     const branch = this.desks.get(workerName)?.branch;
     this.desks.delete(workerName);
     // Uncommitted files (see `dirty`) are saved before the desk is cleared, as the git workspace does.
@@ -120,6 +150,7 @@ export class MemoryWorkspace implements Workspace {
   }
 
   async lobbyPath(workerName: string): Promise<string> {
+    this.calls.push(`lobbyPath ${workerName}`);
     return `${this.root}/.cubicle/lobby/${workerName.toLowerCase()}`;
   }
 
