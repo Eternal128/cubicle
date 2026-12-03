@@ -12,7 +12,7 @@ import { BLOCKING, GATE_LABEL, RISK_LABEL, findingLine } from "./spec.js";
 export const EVIDENCE_MARKER = "<!-- cubicle:check-evidence -->";
 
 export interface EvidenceInput {
-  task: Pick<Task, "title" | "spec" | "checks" | "qa" | "reviews" | "costUsd" | "turns" | "costByRole">;
+  task: Pick<Task, "title" | "spec" | "checks" | "qa" | "reviews" | "costUsd" | "turns" | "costByRole" | "costUnknown">;
   /** Who built it. */
   builder?: string | null;
   /** Who ran each check, when known. */
@@ -113,11 +113,14 @@ function costSection(task: EvidenceInput["task"]): string[] {
     return n === undefined ? [] : [`${label} ${usd(n)}`];
   });
   const turns = task.turns ?? 0;
-  return [
-    "### Cost",
-    `${usd(task.costUsd)} in all${split.length > 0 ? `: ${split.join(", ")}` : ""}, over ${turns} turn${turns === 1 ? "" : "s"}.`,
-    "Planning by the lead isn't counted here.",
-  ];
+  const over = `over ${turns} turn${turns === 1 ? "" : "s"}`;
+  // Codex reports tokens, not a price: say the cost is unknown, never $0.
+  const total = !task.costUnknown
+    ? `${usd(task.costUsd)} in all${split.length > 0 ? `: ${split.join(", ")}` : ""}, ${over}.`
+    : split.length > 0
+      ? `At least ${usd(task.costUsd)}: ${split.join(", ")}, ${over}. Some turns ran on Codex, which reports tokens, not a price, so the rest is unknown.`
+      : `Unknown, ${over}: this task ran on Codex, which reports tokens, not a price.`;
+  return ["### Cost", total, "Planning by the lead isn't counted here."];
 }
 
 /** The evidence, in Markdown, as a reviewer on GitHub reads it. */

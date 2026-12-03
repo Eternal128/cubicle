@@ -23,6 +23,25 @@ describe("messages to a busy agent", () => {
     await orchestrator.whenIdle();
   });
 
+  it("hold a website's allow for the next turn, when the sandbox lets it through", async () => {
+    app = await demoApp({ stepMs: 15 });
+    const { store, tools, orchestrator } = app;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await vi.waitFor(() => expect(store.agent("ada")!.status).toBe("working"), { timeout: 5000, interval: 5 });
+
+    // Ada asks and carries on with other work; the human allows the site while her turn still runs.
+    tools.requestWebsite("ada", { domain: "api.stripe.com", why: "The tests call Stripe." });
+    const item = store.snapshot().actionItems.find((i) => i.website?.domain === "api.stripe.com")!;
+    expect(orchestrator.isBusy("ada")).toBe(true);
+    tools.answer(item.id, "Allow");
+    // Her running command still has the old sandbox, so the news waits in her inbox for the turn that has the new one.
+    expect(orchestrator.pendingMail("ada")).toBe(1);
+    expect(store.snapshot().log.some((l) => l.agentId === "ada" && l.text.startsWith("Message from human delivered mid-turn"))).toBe(false);
+    await orchestrator.whenIdle();
+    expect(orchestrator.pendingMail("ada")).toBe(0);
+  });
+
   it("wait in a free agent's inbox, then are seen when their turn starts", async () => {
     app = await demoApp();
     const { store, tools, orchestrator } = app;
