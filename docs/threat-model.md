@@ -64,6 +64,20 @@ The builders and QA still hold all three legs, in a narrowed form. That's what t
 - **The report's export holds task text and review findings.** `cubicle report --json` and `--csv <folder>` write task titles and descriptions, questions and your answers, and what the checkers found (which can describe a security hole in detail). They are only written where you say, on your machine, and CSV files are made readable only by you. Text that a spreadsheet would run as a formula gets a leading `'`, because agents write it and repo text can steer agents. Don't commit the export or share it more widely than the code.
 - **Your model provider sees what agents read.** That's how Claude Code works. Use your company's provider setup (Bedrock, Vertex or a gateway) if your code must stay in your cloud.
 
+## Why sandboxed commands can't open localhost ports (decision pending)
+
+With the sandbox on, tests that start a server fail on macOS with `listen EPERM: operation not permitted 127.0.0.1`. Claude Code's setting for this is `sandbox.network.allowLocalBinding`. **Cubicle doesn't set it**, because it allows much more than 127.0.0.1.
+
+In `@anthropic-ai/sandbox-runtime` 0.0.83 (read from the npm package; the copy built into your Claude Code may differ), turning it on adds these macOS rules:
+
+| Rule | What a command could then do |
+| --- | --- |
+| `network-bind (local ip "*:*")` | Listen on any interface, including `0.0.0.0` |
+| `network-inbound (local ip "*:*")` | Accept connections on it, including from other machines if your firewall lets them in |
+| `network-outbound (remote ip "localhost:*")` | Connect to **every** service on this machine's loopback |
+
+The last rule matters most. Cubicle's own web server is on loopback and has no login. A command with no `Origin` header could call it to run a desk-console command (which runs outside the sandbox), change the sandbox settings or answer its own questions to you. This comes from reading `http/server.ts` and `console.ts`; it hasn't been tried. In short, the setting would let an agent leave its sandbox.
+
 ## Supply chain
 
 Cubicle's npm package is built by the release workflow and published with npm provenance, so you can check it came from this repo's CI. It has few runtime dependencies (the MCP SDK and zod), and the release ships prebuilt files with no install scripts.
