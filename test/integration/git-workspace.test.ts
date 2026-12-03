@@ -1,6 +1,6 @@
 // The real git adapter against a throwaway repo on disk.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -149,6 +149,64 @@ describe("GitWorkspace", () => {
     expect(readFileSync(join(desk.path, "README.md"), "utf8")).toContain("unsaved");
     await expect(ws.createDesk("Ada", "feat/elsewhere")).rejects.toThrow(/couldn't be saved/);
     expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/stuck");
+  });
+
+  describe("a half-removed desk folder", () => {
+    const stale = (name = "ada") => join(repo, ".cubicle", "desks", `.stale-${name}-1000`);
+    const openAt = (dir: string) => GitWorkspace.open(dir, undefined, () => agentEnv(process.env).env, () => 1000);
+
+    it("is moved aside with its files, and createDesk then works on the branch", async () => {
+      const ws = await openAt(repo);
+      const desk = await ws.createDesk("Ada", "feat/wedged");
+      writeFileSync(join(desk.path, "notes.txt"), "keep me\n");
+      rmSync(join(repo, ".git", "worktrees"), { recursive: true, force: true }); // the worktree is pruned; the folder stays
+      expect(() => git(desk.path, "rev-parse", "HEAD")).toThrow();
+
+      const again = await ws.createDesk("Ada", "feat/wedged");
+      expect(again.saved).toContain(stale());
+      expect(readFileSync(join(stale(), "notes.txt"), "utf8")).toBe("keep me\n");
+      expect(git(again.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/wedged");
+      expect(existsSync(join(again.path, "notes.txt"))).toBe(false);
+    });
+
+    it("works for an empty folder and for one with no .git file", async () => {
+      const ws = await openAt(repo);
+      const path = ws.deskPath("Ada");
+      mkdirSync(path, { recursive: true });
+      expect((await ws.createDesk("Ada", "feat/empty")).saved).toContain(stale());
+      await ws.removeDesk("Ada");
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, "loose.txt"), "x");
+      const desk = await ws.createDesk("Ada", "feat/no-git");
+      expect(desk.saved).toContain(`${stale()}-2`); // the same name is taken: a counter keeps it apart
+      expect(readFileSync(join(`${stale()}-2`, "loose.txt"), "utf8")).toBe("x");
+      expect(git(repo, "stash", "list")).toBe(""); // the main checkout was never touched
+      expect(git(repo, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    });
+
+    it("recovers on the next createDesk when removeDesk failed partway", async () => {
+      const ws = await openAt(repo);
+      const desk = await ws.createDesk("Ada", "feat/partial");
+      rmSync(join(repo, ".git", "worktrees"), { recursive: true, force: true });
+      const saved = await ws.removeDesk("Ada");
+      expect(saved).toContain(stale());
+      expect((await ws.createDesk("Ada", "feat/partial")).saved).toBeUndefined();
+      expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/partial");
+    });
+
+    it("says which folder it couldn't move", async () => {
+      const ws = await openAt(repo);
+      const desk = await ws.createDesk("Ada", "feat/locked");
+      rmSync(join(repo, ".git", "worktrees"), { recursive: true, force: true });
+      const desks = join(repo, ".cubicle", "desks");
+      chmodSync(desks, 0o555);
+      try {
+        await expect(ws.createDesk("Ada", "feat/locked")).rejects.toThrow(new RegExp(`${desk.path}.*couldn't be moved aside`));
+      } finally {
+        chmodSync(desks, 0o755);
+      }
+      expect(existsSync(desk.path)).toBe(true);
+    });
   });
 
   it("doesn't run the branch's git hooks when it sets up a desk (they could be agent-written)", async () => {

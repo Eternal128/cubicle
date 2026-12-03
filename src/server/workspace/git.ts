@@ -2,8 +2,8 @@
 // the gh CLI for pull requests. Every command runs with an argument list,
 // never through a shell, so task titles can't inject anything.
 import { execFile, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
@@ -57,6 +57,7 @@ export class GitWorkspace implements Workspace {
     private readonly originUrl: string | null,
     private readonly hasGh: boolean,
     private readonly commandEnv: () => Record<string, string>,
+    private readonly now: () => number = Date.now,
   ) {}
 
   /**
@@ -65,7 +66,7 @@ export class GitWorkspace implements Workspace {
    * shell minus its secrets, plus what you configured), since a desk holds
    * agent-written code. The caller builds it; this adapter can't import the runtime's.
    */
-  static async open(dir: string, baseBranch: string | undefined, commandEnv: () => Record<string, string>): Promise<GitWorkspace> {
+  static async open(dir: string, baseBranch: string | undefined, commandEnv: () => Record<string, string>, now: () => number = Date.now): Promise<GitWorkspace> {
     let root: string;
     try {
       root = await exec("git", ["rev-parse", "--show-toplevel"], dir);
@@ -83,7 +84,7 @@ export class GitWorkspace implements Workspace {
       () => true,
       () => false,
     );
-    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv);
+    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv, now);
     workspace.hideCubicleDir();
     return workspace;
   }
@@ -114,14 +115,17 @@ export class GitWorkspace implements Workspace {
     const path = this.deskPath(workerName);
     let saved: string | null = null;
     if (existsSync(path)) {
-      const current = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
+      // A folder that isn't a working worktree (a removal that failed partway) is
+      // moved aside by removeDesk, so the worktree below can be made fresh.
+      const healthy = await this.isWorktree(path);
+      const current = healthy ? await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null) : null;
       if (current === branch) {
         await this.catchUp(path, branch);
         return { path, branch };
       }
       // Mid-merge or mid-rebase (HEAD is detached while rebasing): leave the desk
       // as it is, so the agent can finish or abort it, rather than wedge on it.
-      if (await this.midOperation(path)) {
+      if (healthy && (await this.midOperation(path))) {
         const on = current === "HEAD" ? await this.rebasing(path) : current;
         if (on === branch || on === null) return { path, branch };
         throw new Error(`${workerName}'s desk is in the middle of a merge or rebase on ${on}. Finish or abort it there first.`);
@@ -160,13 +164,51 @@ export class GitWorkspace implements Workspace {
     const path = this.deskPath(workerName);
     let saved: string | null = null;
     if (existsSync(path)) {
-      // Never throw away work: anything the worker didn't commit is stashed
-      // first. If that fails, the desk stays, and so does the work.
-      saved = await this.saveUncommitted(path, workerName);
-      await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+      if (await this.isWorktree(path)) {
+        // Never throw away work: anything the worker didn't commit is stashed
+        // first. If that fails, the desk stays, and so does the work.
+        saved = await this.saveUncommitted(path, workerName);
+        await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+      }
+      // Still there and no longer a working checkout: the removal failed partway
+      // (or the folder was never one). Move it aside, since it may hold work.
+      if (existsSync(path) && !(await this.isWorktree(path))) {
+        const moved = this.moveAside(path, workerName);
+        saved = saved ? `${saved} ${moved}` : moved;
+      }
     }
     await exec("git", ["worktree", "prune"], this.root).catch(() => undefined);
     return saved;
+  }
+
+  /**
+   * Whether `path` is a working worktree git knows about: listed by the repo,
+   * and its own top level (a folder with no .git of its own would otherwise
+   * answer for the main checkout above it).
+   */
+  private async isWorktree(path: string): Promise<boolean> {
+    try {
+      const real = realpathSync(path);
+      const top = await exec("git", ["rev-parse", "--show-toplevel"], path);
+      if (realpathSync(top) !== real) return false;
+      const list = await exec("git", ["worktree", "list", "--porcelain"], this.root);
+      return list.split("\n").some((l) => l.startsWith("worktree ") && existsSync(l.slice("worktree ".length)) && realpathSync(l.slice("worktree ".length)) === real);
+    } catch {
+      return false;
+    }
+  }
+
+  /** Renames a desk folder to .cubicle/desks/.stale-<name>-<time>. Never deletes it. Says where it went. */
+  private moveAside(path: string, workerName: string): string {
+    const base = join(dirname(path), `.stale-${workerName.toLowerCase()}-${this.now()}`);
+    let target = base;
+    for (let n = 2; existsSync(target); n++) target = `${base}-${n}`;
+    try {
+      renameSync(path, target);
+    } catch (error) {
+      throw new Error(`${workerName}'s desk folder ${path} is half-removed and couldn't be moved aside (${(error as Error).message}). Move or delete that folder yourself, then try again.`);
+    }
+    return `${workerName}'s desk folder was left half-removed (it wasn't a working checkout), so Cubicle moved it to ${target} instead of deleting it. Look there for unsaved work, and delete it when you're done.`;
   }
 
   /** The branch a rebase under way is rebasing, if git recorded it. */
