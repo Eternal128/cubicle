@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor } from "../office/colors.js";
 import { clock } from "../ui/time.js";
+import { Icon } from "../ui/Icon.js";
 
 interface Item {
   id: string;
@@ -49,7 +50,7 @@ export function ActivityFeed({ state, onClose }: { state: TeamState; onClose?: (
           </select>
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="Close activity (Esc)">
-              ×
+              <Icon name="x" />
             </button>
           )}
         </span>

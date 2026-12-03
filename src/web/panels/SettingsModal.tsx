@@ -11,6 +11,7 @@ import { SKILL_KEYS, SKILLS } from "../../shared/skills.js";
 import type { ProjectStack, SetupCheck } from "../../shared/types.js";
 import { allowRulesFor } from "../../shared/stack.js";
 import { api, HOSTED_DEMO } from "../data/client.js";
+import { Icon } from "../ui/Icon.js";
 
 type Tab = "team" | "spending" | "project" | "tools" | "office" | "setup";
 const TABS: [Tab, string][] = [
@@ -96,7 +97,7 @@ export function SettingsModal({
         <header className="section-head">
           <h2 id="settings-title">Settings</h2>
           <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">
-            ×
+            <Icon name="x" />
           </button>
         </header>
         <div className="tabs" role="tablist">
@@ -323,7 +324,7 @@ function TeamEditor({ team, onChange }: { team: Settings["team"]; onChange: (tea
               aria-label={`Remove ${m.name}`}
               title="Remove"
             >
-              ×
+              <Icon name="x" />
             </button>
           </li>
         ))}
@@ -558,7 +559,7 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
               aria-label={`Remove ${d.name}`}
               onClick={() => commit(list.filter((_, j) => j !== i))}
             >
-              ×
+              <Icon name="x" />
             </button>
           </li>
         ))}

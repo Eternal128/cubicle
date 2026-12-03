@@ -10,6 +10,7 @@ import { ActionItems } from "../panels/ActionItems.js";
 import { ChatPanel } from "../panels/ChatPanel.js";
 import { ActivityFeed, PanelSkeleton, TaskBoard } from "../panels/lazy.js";
 import { TeamList } from "../panels/TeamList.js";
+import { Icon } from "./Icon.js";
 
 export type RailTab = "chat" | "board" | "activity" | "team";
 export const RAIL_TABS: RailTab[] = ["chat", "board", "activity", "team"];
@@ -75,7 +76,7 @@ export function Rail({
           ))}
         </div>
         <button className="icon-btn rail-hide" onClick={onHide} aria-label="Hide the side panel (c)" title="Hide the side panel (c)">
-          <span aria-hidden="true">›</span>
+          <Icon name="sidebar" />
         </button>
       </div>
       <div className="rail-pane" id="rail-pane" role="tabpanel" aria-labelledby={`rail-tab-${tab}`}>
