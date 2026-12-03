@@ -241,6 +241,8 @@ code,
   min-width: 0;
 }
 .topbar-right {
+  /* Always the last column, even on the blog, where the team's status in the middle isn't shown. */
+  grid-column: 3;
   justify-content: flex-end;
   gap: 6px;
 }

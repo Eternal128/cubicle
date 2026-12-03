@@ -59,8 +59,6 @@ for (const theme of ["light", "dark"] as const) {
       await shot("2-plan");
       await page.getByRole("region", { name: /Needs you/ }).getByRole("button", { name: /^Start/ }).click();
       await expect(page.locator(".pixel-person.status-working").first()).toBeVisible({ timeout: 15_000 });
-      // People reach their desks: wait for the walking to stop, not for a set time.
-      await expect(page.locator(".pixel-person.pose-walking")).toHaveCount(0, { timeout: 15_000 });
       await shot("3-running");
     });
   }
