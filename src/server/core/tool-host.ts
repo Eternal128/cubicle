@@ -12,6 +12,7 @@ import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
+import { qaCommand, type QaCommand } from "./stack.js";
 import { assignmentNotice, foldConflictNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice, ticketNotice } from "./prompts.js";
 import { partsOf, ticketBuild, ticketOwner, ticketProgress, ticketReady, ticketSpec, ticketTitle } from "./ticket.js";
 import {
@@ -158,9 +159,14 @@ export class ToolHost {
     private readonly options: ToolHostOptions = {},
   ) {}
 
-  /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
-  private testCommand(): string | null {
-    return this.options.testCommand ? this.options.testCommand() : (this.store.stack()?.test ?? null);
+  /** The command Cubicle runs to check QA's work: the configured one, else the detected build then test. */
+  private qaCommand(): QaCommand {
+    return qaCommand(this.options.testCommand?.(), this.store.stack());
+  }
+
+  private qaBriefFor(task: Task): string {
+    const { command, builtFirst } = this.qaCommand();
+    return qaBrief(task, command, builtFirst);
   }
 
   /** Does the human approve each plan before it starts? (Settings: "Ask me before starting a plan".) */
@@ -449,7 +455,7 @@ export class ToolHost {
     const checks = (claimed.task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "running" as const, note: `${qa.name} is testing it` } : c));
     this.store.updateTask(task.id, { qaStart: start, checks, note: `${qa.name} is testing it against the spec` });
     this.store.updateAgent(qa.id, { taskId: task.id, branch: task.branch });
-    this.notify(qa.id, "Cubicle", qaBrief(this.store.task(task.id)!, this.testCommand()));
+    this.notify(qa.id, "Cubicle", this.qaBriefFor(this.store.task(task.id)!));
   }
 
   /**
@@ -698,7 +704,7 @@ export class ToolHost {
     if (qaChanges.length > 0) await this.refuseSecrets(branch);
 
     // Cubicle's own check: it runs the tests in QA's copy of the branch.
-    const command = this.testCommand();
+    const { command, builtFirst } = this.qaCommand();
     const run = command ? await this.workspace.runInDesk(agent.name, command, 10 * 60_000) : null;
     const passed = input.result === "pass" && (run ? run.exitCode === 0 : true);
     // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
@@ -729,7 +735,7 @@ export class ToolHost {
       at: Date.now(),
     };
     const summary = passed
-      ? `${run ? `\`${command}\` passed` : "Passed (no test command to verify with)"}${written.length > 0 ? `, ${written.length} test file${written.length === 1 ? "" : "s"} added` : ""}`
+      ? `${run ? `\`${command}\` passed${builtFirst ? ` (Cubicle built first with \`${builtFirst.build}\`, then ran \`${builtFirst.test}\`)` : ""}` :"Passed (no test command to verify with)"}${written.length > 0 ? `, ${written.length} test file${written.length === 1 ? "" : "s"} added` : ""}`
       : `Failed: ${result.failures.map((f) => f.test).join(", ") || `\`${command}\` exited with ${run?.exitCode}`}`;
     const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: passed ? ("passed" as const) : ("failed" as const), note: summary } : c));
     this.store.updateTask(task.id, { qa: result, qaOwned: owned, qaHead: head, checks, note: `QA: ${summary}` });
@@ -930,7 +936,7 @@ export class ToolHost {
   async getMyTask(agentId: string): Promise<string> {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker", ...CHECKER_ROLES);
-    if (agent.role === "qa") return qaBrief(this.currentTask(agent), this.testCommand());
+    if (agent.role === "qa") return this.qaBriefFor(this.currentTask(agent));
     if (isAuditor(agent.role)) {
       const task = this.currentTask(agent);
       const gate = checker(agent.role).gate as AuditGate;

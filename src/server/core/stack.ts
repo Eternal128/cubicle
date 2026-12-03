@@ -146,6 +146,26 @@ export function stackSummary(stack: ProjectStack | null | undefined): string | n
   return [parts ? `${parts}.` : null, commands.length > 0 ? `Commands: ${commands.join(", ")}.` : null].filter(Boolean).join(" ");
 }
 
+/** The command Cubicle runs for QA, and whether it added the build in front. */
+export interface QaCommand {
+  command: string | null;
+  builtFirst: { build: string; test: string } | null;
+}
+
+/**
+ * A configured command is used as it is. Otherwise the detected test, with the
+ * detected build in front: a fresh desk has nothing built, and tests that need
+ * a build would always fail there.
+ */
+export function qaCommand(configured: string | null | undefined, stack: ProjectStack | null | undefined): QaCommand {
+  if (configured?.trim()) return { command: configured, builtFirst: null };
+  const test = stack?.test ?? null;
+  if (!test) return { command: null, builtFirst: null };
+  const build = stack?.build ?? null;
+  if (!build) return { command: test, builtFirst: null };
+  return { command: `${build} && ${test}`, builtFirst: { build, test } };
+}
+
 /** The demo repo's stack. */
 export const DEMO_STACK: ProjectStack = {
   languages: ["TypeScript", "JavaScript"],
