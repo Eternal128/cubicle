@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import type { ActionItem, Agent, Task } from "../../shared/types.js";
+import { type ActionItem, type Agent, PLAN_KEEP, type Task } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
@@ -27,6 +27,15 @@ export function ActionItems({ items, agents, tasks }: { items: ActionItem[]; age
       </ul>
     </section>
   );
+}
+
+/**
+ * What picking a choice sends. On a plan card, Keep planning with words in
+ * the box sends those words: they're the change to make, and the label alone
+ * would throw them away.
+ */
+export function choiceAnswer(item: Pick<ActionItem, "plan">, label: string, typed: string): string {
+  return item.plan && label === PLAN_KEEP && typed.trim() ? typed.trim() : label;
 }
 
 function ActionCard({ item, agent, planned }: { item: ActionItem; agent: Agent | undefined; planned: Task[] }) {
@@ -78,13 +87,13 @@ function ActionCard({ item, agent, planned }: { item: ActionItem; agent: Agent |
             const picked = options[Number(e.key) - 1];
             if (picked && !busy) {
               e.preventDefault();
-              void send(picked.label);
+              void send(choiceAnswer(item, picked.label, answer));
             }
           }}
         >
           {options.map((o, i) => (
             <li key={o.label}>
-              <button type="button" className={`choice${o.recommended ? " recommended" : ""}`} disabled={busy} onClick={() => void send(o.label)}>
+              <button type="button" className={`choice${o.recommended ? " recommended" : ""}`} disabled={busy} onClick={() => void send(choiceAnswer(item, o.label, answer))}>
                 <span className="choice-num" aria-hidden="true">
                   {i + 1}
                 </span>

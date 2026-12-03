@@ -58,6 +58,16 @@ test("the hosted demo plans what you actually ask for, with a caption of who is 
   await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
 });
 
+test("Keep planning on the plan card sends the change you typed", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+  await needsYou.getByLabel(/Your answer to/).fill("Do the cart tests first");
+  await needsYou.getByRole("button", { name: /^Keep planning/ }).click();
+  await expect(page.locator(".msg").filter({ hasText: 'Noted: "Do the cart tests first"' })).toBeVisible({ timeout: 30_000 });
+});
+
 test("the team can be changed in Settings, and the office follows", async ({ page }) => {
   await page.goto("/?speed=fast");
   await expect(page.locator(".pixel-person")).toHaveCount(8); // the lead, Ada, Linus, and five checkers in their rooms
