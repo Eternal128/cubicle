@@ -219,6 +219,15 @@ describe("stalled agents", () => {
     expect(o.cards()).toHaveLength(1);
   });
 
+  it("are left alone while waiting out a rate limit", async () => {
+    const o = office();
+    await o.pass(0);
+    o.store.updateAgent(o.worker.id, { rateLimitedUntil: 60 * MINUTE });
+    await o.pass(30);
+    expect(o.nudges()).toHaveLength(0);
+    expect(o.cards()).toHaveLength(0);
+  });
+
   it("are left alone while stopped at their budget, and watched again once it is raised", async () => {
     const o = office();
     await o.pass(0);

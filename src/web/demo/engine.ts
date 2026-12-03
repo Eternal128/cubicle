@@ -45,6 +45,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
   resumePlan: () => tools?.resumePlan(),
+  reground: (agentId) => tools!.reground(agentId),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
   costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),
   onToolCall: (agentId) => stalls.toolCall(agentId),

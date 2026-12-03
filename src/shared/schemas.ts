@@ -278,14 +278,17 @@ export const teamMemberSchema = z.strictObject({
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
-/** Which coding agent CLI runs each turn. Codex is experimental: see docs/decisions/022-codex-runtime.md. */
-export const RUNTIMES = ["claude", "codex"] as const;
+/**
+ * Which coding agent runs each turn. "agent-sdk" is Claude Code through the Agent SDK, paid from an
+ * API key (docs/decisions/025-agent-sdk-runtime.md). Codex is experimental: docs/decisions/022-codex-runtime.md.
+ */
+export const RUNTIMES = ["claude", "agent-sdk", "codex"] as const;
 export type RuntimeKind = (typeof RUNTIMES)[number];
 
 export const configSchema = z
   .strictObject({
-    /** "claude" (Claude Code, the default) or "codex" (OpenAI's Codex CLI, experimental). One choice for the whole team. */
-    runtime: z.enum(RUNTIMES, { message: `runtime is "claude" or "codex".` }).default("claude"),
+    /** "claude" (Claude Code, the default), "agent-sdk" (Claude Code through the Agent SDK, on an API key) or "codex" (OpenAI's Codex CLI, experimental). One choice for the whole team. */
+    runtime: z.enum(RUNTIMES, { message: `runtime is "claude", "agent-sdk" or "codex".` }).default("claude"),
     workers: z.number().int().min(1).max(MAX_WORKERS).default(2),
     /** Name, specialty and model per worker seat. Its length sets the team size when given. */
     team: z.array(teamMemberSchema).min(1).max(MAX_WORKERS).optional(),
@@ -302,6 +305,8 @@ export const configSchema = z
     turnBudgetUsd: z.number().positive().max(50).default(1),
     /** Max total spend per agent, in USD. At the cap the agent stops and asks you. */
     agentBudgetUsd: z.number().positive().max(500).default(5),
+    /** The longest Cubicle waits for a rate limit to reset by itself, in hours. Further off, it asks you. */
+    rateLimitMaxWaitHours: z.number().positive().max(168).default(6),
     /** Extra Claude Code tool rules for workers, e.g. "Bash(make test:*)". */
     workerAllowedTools: z.array(z.string()).default([]),
     /** The branch new work starts from. Defaults to the repo's current branch. */

@@ -3,7 +3,7 @@
 // never through a shell, so task titles can't inject anything.
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { Issue } from "../../shared/types.js";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
@@ -85,15 +85,16 @@ export class GitWorkspace implements Workspace {
       () => false,
     );
     const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv);
-    workspace.hideCubicleDir();
+    await workspace.hideCubicleDir();
     return workspace;
   }
 
   /** Keeps .cubicle/ out of `git status` without touching the repo's .gitignore. */
-  private hideCubicleDir() {
-    const exclude = join(this.root, ".git", "info", "exclude");
-    if (!existsSync(join(this.root, ".git"))) return; // a worktree or submodule: leave it
-    mkdirSync(join(this.root, ".git", "info"), { recursive: true });
+  private async hideCubicleDir() {
+    // Ask git where it is: in a worktree `.git` is a file, and info/exclude lives
+    // in the git folder all checkouts share. The answer can be relative to root.
+    const exclude = resolve(this.root, await exec("git", ["rev-parse", "--git-path", "info/exclude"], this.root));
+    mkdirSync(dirname(exclude), { recursive: true });
     const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
     if (!current.split("\n").includes(".cubicle/")) appendFileSync(exclude, `${current.endsWith("\n") || !current ? "" : "\n"}.cubicle/\n`);
   }

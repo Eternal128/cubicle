@@ -190,6 +190,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `costProfile` | `economy` | Which model and effort each role gets. `economy`: Sonnet for every role but the security audit (Opus); builders start at low effort and step up when work is sent back. `balanced`: Opus also plans and does the last review, and builders start at medium effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort. Measured in [bench/gates/RESULTS.md](bench/gates/RESULTS.md) |
 | `model` | set by `costProfile` | One model for every agent, over the profile's choice (the profile still sets effort). A model set for a seat, `leadModel` or a checker wins over both |
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
+| `rateLimitMaxWaitHours` | 6 | An agent stopped by a Claude plan rate limit waits for the reset and carries on. If the reset is further off than this, or unknown, Cubicle asks you |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. Click the spend in the top bar to see each agent against it, and what each task cost |
 | `qa`, `reviewer`, `security`, `accessibility`, `performance` | not hired | The checkers. `{ "enabled": true }` hires one; `name` and `model` are optional |
 | `testCommand` | the detected test command | The command Cubicle runs to check QA's work |
@@ -203,7 +204,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `nudgeAfterMinutes` | 10 | An agent that makes no tool call on its task for this long gets one nudge. After as long again, it lands in Needs you. A tool call that runs longer than this counts as quiet |
 | `approvePlans` | true | Show you each plan and wait for Start before handing out tasks |
 | `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
-| `runtime` | `"claude"` | Which agent CLI runs the team: `"claude"` (Claude Code) or `"codex"` (OpenAI's Codex CLI, [experimental](#using-codex-instead-of-claude-code-experimental)) |
+| `runtime` | `"claude"` | Which agent runs the team: `"claude"` (Claude Code), `"agent-sdk"` (Claude Code through the Agent SDK, [paid from an API key](#running-on-an-api-key)) or `"codex"` (OpenAI's Codex CLI, [experimental](#using-codex-instead-of-claude-code-experimental)) |
 
 Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends (languages, frameworks, and your test, lint and build commands) and tells every agent. It keeps its state in `.cubicle/` and hides that folder from `git status` without changing your `.gitignore`.
 
@@ -226,6 +227,16 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 | <kbd>?</kbd> | All shortcuts |
 
 </details>
+
+## Running on an API key
+
+Claude Code uses your Claude plan. To pay with an Anthropic API key instead (API credits, or billing by the token), run the team through the Agent SDK:
+
+1. Create a key at [platform.claude.com](https://platform.claude.com/settings/keys) and set it in the shell you start Cubicle from: `export ANTHROPIC_API_KEY=...`
+2. In `.cubicle/config.json`, add `"runtime": "agent-sdk"`.
+3. Run `cubicle doctor`. It checks for the key instead of Claude Code.
+
+It's the same Claude Code, with the same tools, sandbox and checks. Two differences: turns stop when Cubicle closes, and a message sent mid-turn waits for the next turn. See [ADR 025](docs/decisions/025-agent-sdk-runtime.md).
 
 ## Using Codex instead of Claude Code (experimental)
 

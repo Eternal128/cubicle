@@ -89,8 +89,8 @@ export class StallWatch {
 
   /** A reason for being quiet that isn't a stall. */
   private isHeldUp(agent: Agent): boolean {
-    // A rate limit wait belongs here too, once Cubicle records one.
-    if (!this.store.running || agent.paused || agent.outOfBudget) return true;
+    // Waiting out a rate limit is quiet on purpose.
+    if (!this.store.running || agent.paused || agent.outOfBudget || agent.rateLimitedUntil != null) return true;
     // An open website card can be several agents' question: the others are in alsoAsked.
     return this.store
       .snapshot()
