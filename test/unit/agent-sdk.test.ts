@@ -161,23 +161,24 @@ describe("AgentSdkRuntime", () => {
     const events = await collect(new AgentSdkRuntime({ query, shellEnv, skillsSource: "/nowhere" }).runTurn(turn("worker")));
     expect(events.slice(-2)).toEqual([
       { type: "error", message: "Claude Code process exited with code 1" },
-      { type: "done", costUsd: 0, sessionTotal: true, summary: null },
+      // Not a session total: a $0 total would wipe the session's running cost.
+      { type: "done", costUsd: 0, summary: null },
     ]);
   });
 
   it("stops the SDK when the turn is stopped", async () => {
     const stop = new AbortController();
-    let seen: AbortController | undefined;
-    const query: QueryFn = ({ options }) => {
-      seen = options.abortController;
-      return (async function* () {
+    // Read while the turn is still running: the runtime stops the SDK at every turn's end anyway.
+    let stoppedMidTurn: boolean | undefined;
+    const query: QueryFn = ({ options }) =>
+      (async function* () {
         yield msg({ type: "system", subtype: "init", session_id: SESSION });
         stop.abort();
+        stoppedMidTurn = options.abortController.signal.aborted;
         throw new Error("Operation aborted");
       })();
-    };
     const events = await collect(new AgentSdkRuntime({ query, shellEnv, skillsSource: "/nowhere" }).runTurn(turn("worker", {}, stop.signal)));
-    expect(seen?.signal.aborted).toBe(true);
+    expect(stoppedMidTurn).toBe(true);
     expect(events.at(-2)).toEqual({ type: "error", message: "Stopped" });
   });
 

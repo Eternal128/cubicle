@@ -166,6 +166,8 @@ export class AgentSdkRuntime implements AgentRuntime {
     }
     const message = request.signal.aborted ? "Stopped" : timedOut ? `Stopped after ${MAX_TURN_MS / 60_000} minutes.` : (failed ?? "The turn ended without a result.");
     yield { type: "error", message };
-    yield { type: "done", costUsd: done?.costUsd ?? 0, sessionTotal: true, summary: null };
+    // No result means no session total: report this turn as $0 rather than a total of $0,
+    // which would reset the session's running cost and count earlier turns again next time.
+    yield done ? { ...done, summary: null } : { type: "done", costUsd: 0, summary: null };
   }
 }
