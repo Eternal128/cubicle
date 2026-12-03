@@ -29,6 +29,8 @@ export interface Agent {
   status: AgentStatus;
   /** One short line for the speech bubble: "Editing src/app.ts". */
   activity: string | null;
+  /** This session's context window use. Absent: not reported yet. */
+  context?: ContextUsage;
   /** The task this agent is on (workers only). */
   taskId: string | null;
   /** Git branch of the agent's worktree (workers only). */
@@ -55,6 +57,15 @@ export interface Agent {
   /** The last running token total the runtime reported for this agent's session, to count only what each turn adds. */
   sessionTokens?: { sessionId: string; tokens: TokenUsage };
   turns: number;
+  /** Waiting out a rate limit until this time (epoch ms). */
+  rateLimitedUntil?: number | null;
+}
+
+/** How full the agent's context window was at its latest request. A null is something the runtime didn't report. */
+export interface ContextUsage {
+  used: number | null;
+  model: string | null;
+  window: number | null;
 }
 
 /** Tokens a model used. Cached input is part of input, and reasoning output part of output, as Codex reports them. */
@@ -230,6 +241,17 @@ export interface Task {
   /** When work on it first started (in progress), and when it was done. */
   startedAt?: number;
   doneAt?: number;
+  /** The GitHub issue this task resolves: its pull request closes it. */
+  issue?: number;
+}
+
+/** An open GitHub issue you can hand to the team. */
+export interface Issue {
+  number: number;
+  title: string;
+  body: string;
+  labels: string[];
+  url: string;
 }
 
 /** How an open pull request is doing. */
@@ -238,6 +260,8 @@ export interface PrStatus {
   checks: "none" | "pending" | "passing" | "failing";
   /** Names of the failing checks. */
   failing: string[];
+  /** Checks that failed for a reason no code change can fix (a service's limit). They count as not run. */
+  outside?: { name: string; reason: string }[];
   conflicts: boolean;
   /** Nothing is blocking it: no conflicts, checks green, approved or no review needed. You can merge. */
   ready: boolean;
@@ -316,6 +340,8 @@ export interface TeamState {
   stack?: ProjectStack | null;
   /** Agents that kept working while Cubicle was closed, picked back up at this start. */
   resumed?: { names: string[]; at: number } | null;
+  /** GitHub issues the human handed to the lead that no task has linked yet. */
+  handedIssues?: number[];
   running: boolean;
   demo: boolean;
   agents: Agent[];
@@ -361,6 +387,9 @@ export type ServerEvent =
   | { type: "action"; item: ActionItem }
   | { type: "log"; entry: LogEntry }
   | { type: "team"; running: boolean };
+
+/** A recorded event and when it happened: one line of .cubicle/events.jsonl, and what replay plays. */
+export type HistoryEvent = ServerEvent & { at: number };
 
 export const TASK_COLUMNS: { status: TaskStatus; label: string; short: string; hint: string }[] = [
   { status: "backlog", label: "Backlog", short: "WAITING", hint: "Waiting on another task to be merged" },
