@@ -59,7 +59,6 @@ export interface Agent {
   turns: number;
 }
 
-/** Tokens a model used. Cached input is part of input, and reasoning output part of output, as Codex reports them. */
 /** How full the agent's context window was at its latest request. A null is something the runtime didn't report. */
 export interface ContextUsage {
   used: number | null;
@@ -67,6 +66,7 @@ export interface ContextUsage {
   window: number | null;
 }
 
+/** Tokens a model used. Cached input is part of input, and reasoning output part of output, as Codex reports them. */
 export interface TokenUsage {
   input: number;
   cachedInput: number;

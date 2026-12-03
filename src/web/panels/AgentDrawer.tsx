@@ -36,7 +36,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
 
   const context = contextLeft(agent.context);
 
-  const control = async(action: "pause" | "resume" | "restart") => {
+  const control = async (action: "pause" | "resume" | "restart") => {
     const problem = await api.control(agent.id, action);
     setControlNote(
       problem ??
