@@ -232,6 +232,15 @@ export class Store {
     return task;
   }
 
+  /** Takes a task off the board. Only for one nobody has started: the lead dropped it (ToolHost.dropTask checks). */
+  removeTask(id: string): Task {
+    const task = this.task(id);
+    if (!task) throw new Error(`Unknown task ${id}`);
+    this.state.tasks = this.state.tasks.filter((t) => t.id !== id);
+    this.emit({ type: "task_removed", taskId: id });
+    return task;
+  }
+
   /**
    * A turn's cost, counted toward the task its agent held, and split by the
    * agent's role. Null is a turn with no price (Codex): it counts as a turn,

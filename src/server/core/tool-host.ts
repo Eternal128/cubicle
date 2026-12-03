@@ -837,6 +837,27 @@ export class ToolHost {
     return `Updated ${task.id}.${raised ? ` ${raised}` : ""}`;
   }
 
+  /**
+   * The lead takes a task nobody has started off the board: the human asked
+   * for less, or the plan changed. Not for work in progress: that has a
+   * builder, a branch and maybe a pull request to deal with first.
+   */
+  dropTask(agentId: string, input: { taskId: string }): string {
+    this.requireRole(this.agent(agentId), "lead");
+    const task = this.task(input.taskId);
+    if (task.status !== "backlog" && task.status !== "spec_ready") {
+      throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be dropped. Send the builder a message instead.`);
+    }
+    // A ticket is the human's own request: the lead splits it into parts and may drop a part, never the ticket.
+    if (task.ticket) throw new ToolError(`${task.id} is the human's ticket, so it isn't yours to drop. Drop one of its parts, or ask the human with ask_human.`);
+    const waiting = this.store.tasks().filter((t) => t.status !== "done" && t.dependsOn?.includes(task.id));
+    if (waiting.length > 0) {
+      throw new ToolError(`${listed(waiting.map((t) => `${t.id} "${t.title}"`))} ${waiting.length === 1 ? "waits" : "wait"} for ${task.id}. Change what ${waiting.length === 1 ? "it waits" : "they wait"} for with edit_task, or drop ${waiting.length === 1 ? "it" : "them"} first.`);
+    }
+    this.store.removeTask(task.id);
+    return `Dropped ${task.id} "${task.title}".`;
+  }
+
   private checkDeps(ids: string[], self?: string): string[] {
     const deps = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
     for (const id of deps) {

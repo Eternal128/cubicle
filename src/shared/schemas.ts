@@ -88,6 +88,10 @@ export const editTaskInput = {
   dependsOn: taskIds,
 } as const;
 
+export const dropTaskInput = {
+  taskId: z.string().describe("The task to drop (nobody has started it)"),
+};
+
 export const assignTaskInput = {
   taskId: z.string().describe("The task id from list_tasks"),
   workerName: z.string().describe("The worker's name, e.g. 'Ada'"),

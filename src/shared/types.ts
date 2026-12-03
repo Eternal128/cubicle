@@ -352,6 +352,8 @@ export type ServerEvent =
   | { type: "snapshot"; state: TeamState }
   | { type: "agent"; agent: Agent }
   | { type: "task"; task: Task }
+  /** The lead dropped a task nobody had started. */
+  | { type: "task_removed"; taskId: string }
   | { type: "message"; message: Message }
   | { type: "action"; item: ActionItem }
   | { type: "log"; entry: LogEntry }
