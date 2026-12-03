@@ -4,7 +4,14 @@
 
 ### The same team for less
 
-- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort. `balanced`, the new default, keeps Opus where one decision steers a lot of work (the lead's plan, the last review, the security audit) and gives building, testing and the accessibility and performance audits to Sonnet at medium effort. `economy` puts everyone but security on Sonnet at low effort. `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort:
+  - `economy`, the new default, runs every role on Sonnet except the security audit, which stays on Opus. Builders start at low effort.
+  - `balanced` also keeps Opus for the lead's plan and the last review, and builders start at medium effort.
+  - `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- Measured on the gate benchmark (`bench/gates/RESULTS.md`, Runs 4 to 6), against Max with every agent on Opus:
+  - Economy was clean on 12 of 12 tasks for 56% of the cost.
+  - Balanced was clean on 9 of 9 for 72%.
+  - Max was clean on 7 of 8. Its eighth attempt ran out of time.
 - A builder whose work QA or a check sends back tries again one effort level higher, up to high. Thinking goes where a check has shown the task is hard.
 - A builder or checker starting a different task starts a fresh Claude Code session. Before, each one resumed a single session forever and re-read every earlier task on every step. Within a task the session is kept, so review rounds still remember the work. The lead keeps its session.
 - Agents share one cached copy of Claude Code's instructions: Cubicle passes `--exclude-dynamic-system-prompt-sections`, which moves each agent's folder and git status out of them.
@@ -33,6 +40,15 @@
 - `bench/gates/` measures whether Cubicle's checkers catch mistakes a single agent ships, on the same model: `node bench/gates/run.mjs`. Version 1 has six tasks on a tiny shop. Version 2 (`--suite v2`) has six harder ones on a bookshop, with no hints in the code: reading another customer's order, fetching internal addresses, an unlimited search, an error a screen reader never hears, a discount applied twice, and a CSV export that breaks on names with commas.
 - Each task is scored by hidden checks, and the checks are tested themselves: a correct and a trap-falling solution per task, run in `npm test`.
 - `--lead-model` and `--checker-model` run a cheaper lead or cheaper checkers. Results so far are in `bench/gates/RESULTS.md`, including the runs that went badly.
+
+### Codex as a second runtime (experimental)
+
+- Run the team on OpenAI's Codex CLI instead of Claude Code: `"runtime": "codex"` in `.cubicle/config.json`. Each turn is a `codex exec --json` run in the agent's desk, resuming its session, with Cubicle's MCP tools. Builders write only in their desk, the lead and checkers only read, and no Codex agent gets a network. See [ADR 022](docs/decisions/022-codex-runtime.md) and the README.
+- Codex reports tokens, not dollars. A Codex agent's cost shows as "Unknown", never $0.00, and its token count shows in its panel. The $ budgets can't stop a Codex agent; `cubicle doctor` warns about it.
+- A task worked on by Codex says its cost is unknown on its PR comment and in `cubicle report`, rather than adding up to $0.
+- Cost profiles pick Claude models, so they don't apply to Codex: every Codex agent uses the model you set, or Codex's default.
+- `cubicle doctor` checks for `codex` on PATH and signed in when the runtime is Codex.
+- Built from Codex 0.173.0's source and docs, and tested against a fake `codex` only. It hasn't been run against the real CLI yet; the ADR lists what still needs checking.
 
 ### Fixes
 

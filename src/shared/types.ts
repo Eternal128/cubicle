@@ -45,7 +45,24 @@ export interface Agent {
   sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
   costUsd: number;
+  /**
+   * Some of this agent's spend isn't in costUsd: its runtime (Codex) reports
+   * tokens but no price. The UI shows the cost as unknown, never as $0.
+   */
+  costUnknown?: true;
+  /** Tokens used so far, for runtimes that report them (Codex). */
+  tokens?: TokenUsage;
+  /** The last running token total the runtime reported for this agent's session, to count only what each turn adds. */
+  sessionTokens?: { sessionId: string; tokens: TokenUsage };
   turns: number;
+}
+
+/** Tokens a model used. Cached input is part of input, and reasoning output part of output, as Codex reports them. */
+export interface TokenUsage {
+  input: number;
+  cachedInput: number;
+  output: number;
+  reasoningOutput: number;
 }
 
 /**
@@ -188,6 +205,11 @@ export interface Task {
   turns?: number;
   /** The same cost, split by who spent it: the builder ("worker") and each checker. */
   costByRole?: Partial<Record<Role, number>>;
+  /**
+   * Some turns on this task ran on a runtime that reports no price (Codex),
+   * so costUsd counts only the priced ones and the real cost is higher.
+   */
+  costUnknown?: true;
   /**
    * What Cubicle checked, in Markdown: the plan, each check and the cost.
    * Posted as one comment on the PR (and kept up to date); kept here too, for a branch with no PR.

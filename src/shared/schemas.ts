@@ -266,8 +266,14 @@ export const teamMemberSchema = z.strictObject({
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
+/** Which coding agent CLI runs each turn. Codex is experimental: see docs/decisions/022-codex-runtime.md. */
+export const RUNTIMES = ["claude", "codex"] as const;
+export type RuntimeKind = (typeof RUNTIMES)[number];
+
 export const configSchema = z
   .strictObject({
+    /** "claude" (Claude Code, the default) or "codex" (OpenAI's Codex CLI, experimental). One choice for the whole team. */
+    runtime: z.enum(RUNTIMES, { message: `runtime is "claude" or "codex".` }).default("claude"),
     workers: z.number().int().min(1).max(MAX_WORKERS).default(2),
     /** Name, specialty and model per worker seat. Its length sets the team size when given. */
     team: z.array(teamMemberSchema).min(1).max(MAX_WORKERS).optional(),
@@ -279,7 +285,7 @@ export const configSchema = z
      * shared/cost-profiles.ts. "max" is every agent on the team model at
      * Claude Code's default effort.
      */
-    costProfile: z.enum(COST_PROFILES).default("balanced"),
+    costProfile: z.enum(COST_PROFILES).default("economy"),
     /** Max spend for a single turn, in USD. */
     turnBudgetUsd: z.number().positive().max(50).default(1),
     /** Max total spend per agent, in USD. At the cap the agent stops and asks you. */
@@ -356,7 +362,7 @@ export const settingsBody = z.strictObject({
     .max(MAX_WORKERS, `At most ${MAX_WORKERS} workers fit in the office.`),
   model: z.string().trim().max(60).optional(),
   leadModel: z.string().trim().max(60).optional(),
-  costProfile: z.enum(COST_PROFILES).default("balanced"),
+  costProfile: z.enum(COST_PROFILES).default("economy"),
   turnBudgetUsd: z.number().positive().max(50),
   agentBudgetUsd: z.number().positive().max(500),
   workerAllowedTools: z.array(z.string().trim().min(1).max(200)).max(50),
