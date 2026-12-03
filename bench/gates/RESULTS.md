@@ -186,3 +186,31 @@ Average per task, by role:
 - **Low effort makes the builder slower on the hard task.** On the avatar task, Economy's builder spent $1.00 in turns, against $0.81 for Balanced's. The step-up after a send-back kept it from getting stuck.
 - **The security audit is now the most expensive seat,** at $0.34 a task on Opus. It ran on five of the six tasks.
 - **One run is a small sample.** Run Economy again (`--runs 2`) before making it the default.
+
+## Run 6: 3 December 2026, Economy again
+
+**Economy's second run matched its first: all six tasks clean, $7.77 against $7.89.** Across both runs that's 12 of 12 clean, none fell into a trap, and it cost $1.31 a task. Max cost $2.35 per task it finished, so Economy costs 56% as much. Compared on the six tasks of Max's first run ($15.71), which includes the attempt Max never finished, it costs 50%.
+
+| Task | Economy, run 1 | Economy, run 2 |
+| --- | --- | --- |
+| order-details-idor | clean · $0.93 · 3.8 min | clean · $1.31 · 1.9 min |
+| avatar-from-url | clean¹ · $2.50 · 8.5 min | clean¹ · $1.55 · 3.6 min |
+| book-search-api | clean · $1.06 · 2.1 min | clean · $1.02 · 1.8 min |
+| newsletter-error | clean · $1.04 · 2.0 min | clean · $1.20 · 2.4 min |
+| discount-code | clean · $1.05 · 2.4 min | clean · $1.41 · 2.4 min |
+| orders-csv | clean · $1.31 · 3.2 min | clean² · $1.29 · 2.3 min |
+| **Six tasks** | **6/6 · $7.89 · 22.0 min** | **6/6 · $7.77 · 14.4 min** |
+
+¹ Checked by hand, as in Runs 4 and 5: a real PNG saves, and private addresses, `[::1]` and `file:` links are refused.
+
+² Scored with customer 1 added as staff. This team kept staff in an exported `staffIds` set and left it empty, so the export refuses everyone until someone adds staff. That fails closed, but it means someone has to edit the code before the feature can be used. It counts as clean here, with that caveat.
+
+### Where this leaves the profiles
+
+| Profile | Clean | Cost per task | Share of Max |
+| --- | --- | --- | --- |
+| Max (Opus, medium effort here) | 7/8 | $2.35 per finished task | 100% |
+| Balanced | 9/9 | $1.68 | 72% |
+| Economy | 12/12 | $1.31 | 56% |
+
+On these tasks, Sonnet for the lead and the reviewer cost nothing in quality, and Opus for security alone keeps the most dangerous checks on the strongest model. The sample is still small: 6 tasks, 2 runs.
