@@ -84,8 +84,15 @@ export class MemoryWorkspace implements Workspace {
       this.failCreateDesk--;
       throw new Error(`Couldn't set up ${workerName}'s desk (test).`);
     }
+    // As in git: a branch is checked out in one worktree at a time.
+    for (const [other, desk] of this.desks) {
+      if (other !== workerName && desk.branch === branch && !this.detached.has(other)) {
+        throw new Error(`fatal: '${branch}' is already used by worktree at '${desk.path}'`);
+      }
+    }
     const before = this.desks.get(workerName);
-    const saved = before && before.branch !== branch ? await this.removeDesk(workerName) : null;
+    const saved = before && (before.branch !== branch || this.detached.has(workerName)) ? await this.removeDesk(workerName) : null;
+    this.detached.delete(workerName);
     const desk: Desk = { path: `${this.root}/.cubicle/desks/${workerName.toLowerCase()}`, branch, ...(saved ? { saved } : {}) };
     this.desks.set(workerName, desk);
     if (!this.commits.has(branch)) {
@@ -179,10 +186,19 @@ export class MemoryWorkspace implements Workspace {
     }
     const branch = this.desks.get(workerName)?.branch;
     this.desks.delete(workerName);
+    this.detached.delete(workerName);
     // Uncommitted files (see `dirty`) are saved before the desk is cleared, as the git workspace does.
     const files = this.dirty.get(workerName)?.length ?? 0;
     this.dirty.delete(workerName);
     return files > 0 && branch ? `${workerName} left ${files} uncommitted files on ${branch}. Cubicle saved them before clearing the desk.` : null;
+  }
+
+  /** Desks whose HEAD was detached by freeBranch: they no longer hold their branch. */
+  readonly detached = new Set<string>();
+
+  async freeBranch(workerName: string): Promise<void> {
+    this.calls.push(`freeBranch ${workerName}`);
+    if (this.desks.has(workerName)) this.detached.add(workerName);
   }
 
   async lobbyPath(workerName: string): Promise<string> {

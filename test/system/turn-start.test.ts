@@ -80,6 +80,7 @@ describe("where a turn starts", () => {
     app.orchestrator.notify("margaret", "Cubicle", "One more thing."); // queued behind the running turn
 
     const removal = ws.holdRemoveDesk();
+    const fromRelease = ws.calls.length;
     ws.merge(task.prUrl!);
     const sync = app.tools.syncPullRequests(); // abandons the checks: releases Margaret, removes her desk (held open)
     await removal.started;
@@ -97,7 +98,7 @@ describe("where a turn starts", () => {
     const second = turnsOf("margaret")[1]!;
     expect(second.cwd).toBe(await ws.lobbyPath("Margaret"));
     expect(second.agent).toMatchObject({ taskId: null, branch: null }); // as of turn start, not as scheduled
-    expect(ws.calls.slice(ws.calls.indexOf("removeDesk Margaret")).filter((c) => c.startsWith("createDesk Margaret"))).toEqual([]); // no desk made after it went
+    expect(ws.calls.slice(fromRelease).filter((c) => c.startsWith("createDesk Margaret"))).toEqual([]); // no desk made after it went
     expect(app.store.agent("margaret")!.status).not.toBe("error");
   });
 
@@ -226,6 +227,7 @@ describe("a turn that fails to start", () => {
     firstTurnEnds();
     await app.orchestrator.whenIdle();
     expect(app.store.agent("margaret")).toMatchObject({ status: "error", taskId: null });
+    expect(ws.desks.has("Margaret")).toBe(false); // the turn's over, so her desk went, error or not
     failing.delete("margaret");
 
     const bob = app.store.workers().find((w) => w.name !== "Ada")!;

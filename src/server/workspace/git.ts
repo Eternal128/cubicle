@@ -313,10 +313,24 @@ export class GitWorkspace implements Workspace {
       // Never throw away work: anything the worker didn't commit is stashed
       // first. If that fails, the desk stays, and so does the work.
       saved = await this.saveUncommitted(desk, workerName);
-      await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
+      const failed = await exec("git", ["worktree", "remove", "--force", path], this.root).then(
+        () => null,
+        (error: Error) => error.message,
+      );
+      // Said, not swallowed: a desk left behind (half removed, say) needs you.
+      if (failed && existsSync(path)) {
+        throw new Error(`Couldn't remove ${workerName}'s desk at ${path}: ${failed}${saved ? ` (Before that: ${saved})` : ""}`);
+      }
     }
     await exec("git", ["worktree", "prune"], this.root).catch(() => undefined);
     return saved;
+  }
+
+  async freeBranch(workerName: string): Promise<void> {
+    const path = this.deskPath(workerName);
+    if (!existsSync(path)) return;
+    const desk = await this.trustDesk(path, workerName);
+    await deskGit(desk, "checkout", "--quiet", "--detach");
   }
 
   /** The branch a rebase under way is rebasing, if git recorded it. */

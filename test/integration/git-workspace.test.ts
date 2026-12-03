@@ -1,6 +1,6 @@
 // The real git adapter against a throwaway repo on disk.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -232,6 +232,35 @@ describe("GitWorkspace", () => {
     expect(readFileSync(join(desk.path, "README.md"), "utf8")).toContain("unsaved");
     await expect(ws.createDesk("Ada", "feat/elsewhere")).rejects.toThrow(/couldn't be saved/);
     expect(git(desk.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/stuck");
+  });
+
+  it("frees a desk's branch for another desk, keeping its files and uncommitted changes", async () => {
+    const ws = await open(repo);
+    const qa = await ws.createDesk("Margaret", "feat/shared");
+    writeFileSync(join(qa.path, "wip.txt"), "not committed\n");
+    await expect(ws.createDesk("Ada", "feat/shared")).rejects.toThrow(/already/);
+    await ws.freeBranch("Margaret");
+    const ada = await ws.createDesk("Ada", "feat/shared");
+    expect(git(ada.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/shared");
+    expect(git(qa.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD"); // detached, same commit
+    expect(git(qa.path, "rev-parse", "HEAD")).toBe(git(ada.path, "rev-parse", "HEAD"));
+    expect(readFileSync(join(qa.path, "wip.txt"), "utf8")).toBe("not committed\n");
+    await ws.freeBranch("Nobody"); // no desk: nothing to do
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("says so when a desk can't be removed, instead of carrying on", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/stuck");
+    mkdirSync(join(desk.path, "locked"));
+    writeFileSync(join(desk.path, "locked", "f.txt"), "x\n");
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "locked");
+    chmodSync(join(desk.path, "locked"), 0o555); // its file can't be deleted, so the desk can't go
+    try {
+      await expect(ws.removeDesk("Ada")).rejects.toThrow(new RegExp(`Couldn't remove Ada's desk at ${desk.path}`));
+    } finally {
+      chmodSync(join(desk.path, "locked"), 0o755);
+    }
   });
 
   it("doesn't run the branch's git hooks when it sets up a desk (they could be agent-written)", async () => {

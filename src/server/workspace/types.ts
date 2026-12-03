@@ -78,6 +78,15 @@ export interface Workspace {
   removeDesk(workerName: string): Promise<string | null>;
 
   /**
+   * Lets go of a desk's branch without removing the desk: its HEAD is
+   * detached on the same commit, so the files and any uncommitted changes
+   * stay, and another desk can now check that branch out. For a desk that
+   * must stay (its agent is mid-turn there) while someone else takes the
+   * branch. Does nothing if there's no desk.
+   */
+  freeBranch(workerName: string): Promise<void>;
+
+  /**
    * An empty folder a worker runs in when it has no task (e.g. to answer a
    * message), so it can never edit the repo itself.
    */
