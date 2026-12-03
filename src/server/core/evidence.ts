@@ -3,8 +3,9 @@
 // It goes on the PR as one comment that Cubicle keeps up to date, and on the
 // task for a branch with no PR. Pure, so it's unit-tested.
 import type { AuditGate } from "../../shared/checkers.js";
-import type { ActionItem, CheckGate, CodeReview, ReviewSeverity, Role, Task } from "../../shared/types.js";
+import type { ActionItem, CheckGate, CodeReview, Task } from "../../shared/types.js";
 import { GATE_ORDER } from "../../shared/checkers.js";
+import { COST_ROLES, NOT_NEEDED, settledChecks, severityCounts } from "../../shared/evidence-words.js";
 import { CUBICLE_MARKER } from "./review.js";
 import { BLOCKING, GATE_LABEL, RISK_LABEL, findingLine } from "./spec.js";
 
@@ -21,26 +22,7 @@ export interface EvidenceInput {
   settled?: Partial<Record<AuditGate, string>>;
 }
 
-/** Why a check isn't on a task's route at all (QA and review always are). */
-const NOT_NEEDED: Record<CheckGate, string> = {
-  qa: "",
-  security: "low risk",
-  accessibility: "no UI changes found",
-  performance: "nothing found that could slow things down",
-  review: "",
-};
-
-const SEVERITIES: ReviewSeverity[] = ["critical", "required", "optional", "nit"];
-
-/** The role's spend, in the order the work happened. */
-const COST_ROLES: { role: Role; label: string }[] = [
-  { role: "worker", label: "builder" },
-  { role: "qa", label: "QA" },
-  { role: "security", label: "security" },
-  { role: "accessibility", label: "accessibility" },
-  { role: "performance", label: "performance" },
-  { role: "reviewer", label: "review" },
-];
+export { settledChecks, severityCounts };
 
 /** Agent text on one line, cut short: it goes in a list. */
 function oneLine(text: string, max = 300): string {
@@ -50,16 +32,6 @@ function oneLine(text: string, max = 300): string {
 
 function usd(n: number): string {
   return `$${n.toFixed(2)}`;
-}
-
-/** "2 required, 1 nit", or "none". */
-export function severityCounts(review: Pick<CodeReview, "findings">): string {
-  const parts = SEVERITIES.flatMap((s) => {
-    const n = review.findings.filter((f) => f.severity === s).length;
-    if (n === 0) return [];
-    return [`${n} ${s === "nit" && n > 1 ? "nits" : s}`];
-  });
-  return parts.length > 0 ? parts.join(", ") : "none";
 }
 
 /** You sent the check back from a question card, maybe with something to say. */
@@ -169,14 +141,4 @@ export function evidenceComment(text: string): string {
 /** The check a question card was about, when it was one a check and its builder couldn't settle. */
 export function escalationOf(item: ActionItem): { taskId: string; gate: AuditGate } | null {
   return item.escalation ?? null;
-}
-
-/** Your answer to the latest question card about each of a task's checks. */
-export function settledChecks(items: ActionItem[], taskId: string): Partial<Record<AuditGate, string>> {
-  const settled: Partial<Record<AuditGate, string>> = {};
-  for (const item of items) {
-    const about = escalationOf(item);
-    if (about?.taskId === taskId && item.answer !== null && !item.dismissed) settled[about.gate] = item.answer;
-  }
-  return settled;
 }

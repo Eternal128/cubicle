@@ -35,8 +35,8 @@ const handoff = {
   body: "Adds it.",
   tested: { commands: ["npm test"] },
   criteria: [
-    { criterion: 1, met: true, evidence: "a" },
-    { criterion: 2, met: true, evidence: "b" },
+    { criterion: 1, met: true, evidence: "theme.test.ts" },
+    { criterion: 2, met: true, evidence: "theme.test.ts: remembers after reload" },
   ],
 };
 

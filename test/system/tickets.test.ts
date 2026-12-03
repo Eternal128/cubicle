@@ -92,6 +92,16 @@ describe("starting a ticket", () => {
     expect(app.store.task(part.id)).toBeUndefined();
   });
 
+  it("won't take or link a GitHub issue while it's open, since a part can't close one", async () => {
+    // Handed over before the ticket started: it stays handed over, unlinked.
+    await app.tools.startIssue(14);
+    await app.tools.startTicket("PROJ-12: Add retry to uploads", BRANCH);
+    await expect(app.tools.startIssue(11)).rejects.toThrow(/Ticket "PROJ-12: Add retry to uploads" is open.*Hand it over once the ticket is merged/);
+    await expect(app.tools.createTask("lead", { ...spec(["It retries"]), title: "Fix the cart", issue: 14 })).rejects.toThrow(/a part can't close an issue.*Create it without issue/);
+    expect(app.store.handedIssues()).toEqual([14]);
+    expect(app.store.tasks().filter((t) => t.partOf)).toHaveLength(0);
+  });
+
   it("tells the lead to split it into parts", async () => {
     const ticket = await app.tools.startTicket("PROJ-12: Add retry to uploads", BRANCH);
     expect(ticket).toMatchObject({ title: "PROJ-12: Add retry to uploads", status: "backlog", ticket: true, branch: BRANCH });
