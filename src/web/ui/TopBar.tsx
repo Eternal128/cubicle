@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { TeamState } from "../../shared/types.js";
+import type { Task, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
-import { costUnknown, openQuestions, readyToMerge, totalCost } from "../data/reducer.js";
+import { costUnknown, readyToMerge, totalCost } from "../data/reducer.js";
 import type { Connection } from "../data/useTeam.js";
 import { useMuted } from "../sound/useSounds.js";
 import { REPO_URL, type Route, routeHref } from "./site.js";
@@ -18,24 +18,46 @@ export function Logo() {
   );
 }
 
+/** The run in a few words: "2 building, 1 in checks". Only what's happening now; done work isn't news. */
+export function runSummary(tasks: Pick<Task, "status">[]): string {
+  const count = (statuses: Task["status"][]) => tasks.filter((t) => statuses.includes(t.status)).length;
+  const parts = [
+    [count(["backlog", "spec_ready"]), "planned"],
+    [count(["assigned", "in_progress"]), "building"],
+    [count(["checks"]), "in checks"],
+    [count(["review"]), "ready for you"],
+  ] as const;
+  const live = parts.filter(([n]) => n > 0).map(([n, label]) => `${n} ${label}`);
+  if (live.length > 0) return live.join(", ");
+  return tasks.length > 0 ? `${tasks.length} done` : "No tasks yet";
+}
+
 export function TopBar({
   state,
   connection,
+  panelHidden = false,
+  panelBadge = 0,
+  onShowPanel,
   onOpenBoard,
   onOpenSettings,
+  onOpenHelp,
   site,
 }: {
   state: TeamState;
   connection: Connection;
+  /** The side panel is hidden: offer a button to bring it back, with what's waiting in it. */
+  panelHidden?: boolean;
+  panelBadge?: number;
+  onShowPanel?: () => void;
   onOpenBoard?: () => void;
   onOpenSettings?: () => void;
+  onOpenHelp?: () => void;
   /** Only on the hosted demo: its pages (the office and the blog), and a way to Cubicle's repo that's always there. */
   site?: { route: Route };
 }) {
   const [theme, toggleTheme] = useTheme();
   const [muted, toggleSound] = useMuted();
   const [busy, setBusy] = useState(false);
-  const questions = openQuestions(state).length;
   const ready = readyToMerge(state).length;
   const reading = site !== undefined && site.route.page !== "office";
 
@@ -61,55 +83,67 @@ export function TopBar({
         {site && <SiteNav route={site.route} />}
       </div>
 
+      {/* The team's controls belong to the office; reading the blog, they'd only be noise. */}
+      {!reading && (
+        <div className="topbar-run" aria-live="polite">
+          <span className={`conn conn-${connection}`} title={connection === "live" ? "Live" : connection === "offline" ? "Disconnected" : "Connecting…"}>
+            <span className="conn-dot" />
+            {connection === "live" ? "Live" : connection === "offline" ? "Offline" : "Connecting"}
+          </span>
+          <span className="run-summary">{runSummary(state.tasks)}</span>
+        </div>
+      )}
+
       <div className="topbar-right">
-        {/* The team's controls belong to the office; reading the blog, they'd only be noise. */}
         {!reading && (
           <>
-            <span className={`conn conn-${connection}`} title={connection === "live" ? "Live" : connection === "offline" ? "Disconnected" : "Connecting…"}>
-              <span className="conn-dot" />
-              {connection === "live" ? "Live" : connection === "offline" ? "Offline" : "Connecting"}
-            </span>
-            {questions > 0 && (
-              <a className="needs-you" href="#actions-title">
-                {questions} {questions === 1 ? "question" : "questions"} for you
-              </a>
-            )}
-            {ready > 0 && (
-              <button className="ready-pill" onClick={onOpenBoard} title="Approved, green and conflict-free: yours to merge on GitHub">
-                {ready} ready to merge
-              </button>
-            )}
-            <span
-              className="spend"
-              title={costUnknown(state) ? "Total model spend. Codex reports tokens, not a price, so its share is unknown" : "Total model spend this session"}
-            >
-              {spend(totalCost(state), costUnknown(state))}
-            </span>
-            <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
-              {state.running ? "Stop team" : "Start team"}
+          {ready > 0 && (
+            <button className="ready-pill" onClick={onOpenBoard} title="Approved, green and conflict-free: yours to merge on GitHub">
+              {ready} ready to merge
             </button>
-            <button className="icon-btn" onClick={toggleSound} aria-label={muted ? "Turn sound on" : "Mute sound"} title="Sound (m)" aria-pressed={!muted}>
-              {muted ? (
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 9h4l5-4v14l-5-4H4z" />
-                  <path d="M17 9l5 6M22 9l-5 6" />
-                </svg>
-              ) : (
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M4 9h4l5-4v14l-5-4H4z" />
-                  <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
-                </svg>
-              )}
-            </button>
-          </>
-        )}
-        {onOpenSettings && !reading && (
-          <button className="icon-btn" onClick={onOpenSettings} aria-label="Settings (,)" title="Settings (,)">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" />
-            </svg>
+          )}
+          <span
+            className="spend"
+            title={costUnknown(state) ? "Total model spend. Codex reports tokens, not a price, so its share is unknown" : "Total model spend this session"}
+          >
+            {spend(totalCost(state), costUnknown(state))}
+          </span>
+          <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
+            {state.running ? "Stop team" : "Start team"}
           </button>
+          {panelHidden && onShowPanel && (
+            <button className="btn show-panel" onClick={onShowPanel} aria-label="Show the side panel (c)" title="Show the side panel (c)">
+              Panel
+              {panelBadge > 0 && <span className="count count-new">{panelBadge}</span>}
+            </button>
+          )}
+          <button className="icon-btn" onClick={toggleSound} aria-label={muted ? "Turn sound on" : "Mute sound"} title="Sound (m)" aria-pressed={!muted}>
+            {muted ? (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9h4l5-4v14l-5-4H4z" />
+                <path d="M17 9l5 6M22 9l-5 6" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 9h4l5-4v14l-5-4H4z" />
+                <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
+              </svg>
+            )}
+          </button>
+          {onOpenSettings && (
+            <button className="icon-btn" onClick={onOpenSettings} aria-label="Settings (,)" title="Settings (,)">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" />
+              </svg>
+            </button>
+          )}
+          {onOpenHelp && (
+            <button className="icon-btn" onClick={onOpenHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
+              <span aria-hidden="true">?</span>
+            </button>
+          )}
+          </>
         )}
         <button className="icon-btn" onClick={toggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} title="Theme (t)">
           {theme === "dark" ? (

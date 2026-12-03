@@ -9,8 +9,9 @@ import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { HOSTED_URL } from "./ports.js";
 
-test.use({ baseURL: "http://localhost:4791" });
+test.use({ baseURL: HOSTED_URL });
 
 const OUT = join("test-results", "ui-report");
 mkdirSync(OUT, { recursive: true });
@@ -33,11 +34,7 @@ async function open(page: Page, theme: "light" | "dark") {
 
 /** Send the suggested request and wait for the plan; then, if asked, start it and wait for work. */
 async function advance(page: Page, to: "plan" | "running") {
-  // On a phone the chat starts closed.
-  if (!(await page.locator(".suggestion").first().isVisible())) await page.getByRole("button", { name: /Team chat/ }).click();
   await page.locator(".suggestion").first().click();
-  // On a phone the open chat covers the plan's buttons, so hide it as a person would.
-  if ((page.viewportSize()?.width ?? 1440) < 760) await page.getByRole("button", { name: "Hide the chat (c)" }).click();
   const needsYou = page.getByRole("region", { name: /Needs you/ });
   await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
   if (to === "plan") return;
@@ -77,7 +74,7 @@ test("accessibility: no critical issues in the office, the plan or the task boar
   await advance(page, "plan");
   await scan("plan");
   await page.keyboard.press("b");
-  await expect(page.locator(".board-sheet")).toBeVisible();
+  await expect(page.locator(".rail-pane .board")).toBeVisible();
   await scan("board");
 
   writeFileSync(join(OUT, "axe.json"), JSON.stringify(scans, null, 2));

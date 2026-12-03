@@ -1,8 +1,9 @@
 // The hosted demo, as Vercel serves it: static files only. The whole team
 // runs inside the page; this proves there's no server behind it.
 import { expect, test } from "@playwright/test";
+import { HOSTED_URL } from "./ports.js";
 
-test.use({ baseURL: "http://localhost:4791" });
+test.use({ baseURL: HOSTED_URL });
 
 test("the hosted demo runs the whole team in the browser", async ({ page }) => {
   const apiCalls: string[] = [];
@@ -181,8 +182,8 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   // Only your own messages carry a delivery label.
   await expect(page.locator(".msg:not(.mine) .delivery")).toHaveCount(0);
 
-  // The chat stays inside the window, whatever the hint says.
-  const box = await page.locator(".chat-pop").boundingBox();
+  // The side panel stays inside the window, whatever the hint says.
+  const box = await page.locator(".rail").boundingBox();
   const width = page.viewportSize()!.width;
   expect(box!.x + box!.width).toBeLessThanOrEqual(width);
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
@@ -235,38 +236,43 @@ test("a number key picks a choice without also opening an agent", async ({ page 
   await expect(page.getByRole("dialog")).toHaveCount(0); // and agent 1's panel stayed closed
 });
 
-// Everything floating on the left (the demo note, Needs you, the caption and
-// the dock) shares one column. When the dock wrapped to two rows, a caption at
-// a fixed height used to land on top of it, and a tall Needs you card on top
-// of both.
+// The office keeps its own space at every width: the side panel sits beside
+// it (below it on a phone), the top bar fits, and the only things over the
+// office (the caption and the zoom buttons) never cover each other. Widths
+// include the in-between sizes where the old floating panels used to collide.
 for (const [width, height] of [
   [1440, 900],
   [1024, 768],
   [905, 834],
   [800, 760],
+  [390, 844],
   [375, 812],
 ] as const) {
-  test(`at ${width}px the caption, the dock, Needs you and the zoom buttons never cover each other`, async ({ page }) => {
+  test(`at ${width}px the side panel sits beside the office and nothing covers anything else`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/?speed=fast");
-    if (width < 761) await page.getByRole("button", { name: /Team chat/ }).click(); // phones start with the office
     await page.locator(".suggestion").first().click();
-    if (width < 761) await page.getByRole("button", { name: /Hide the chat/ }).click(); // the chat covers the bottom on a phone
-    await expect(page.getByRole("region", { name: /Needs you/ })).toContainText("Here's my plan", { timeout: 30_000 });
+    const needsYou = page.getByRole("region", { name: /Needs you/ });
+    await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
     await expect(page.locator(".caption")).toBeVisible({ timeout: 30_000 });
-    const overlaps = await page.evaluate(() => {
-      const boxes = [...document.querySelectorAll(".overlay-top, .zoom-controls, .caption, .overlay-dock > *")]
-        .filter((el) => el.getClientRects().length > 0)
-        .map((el) => ({ name: el.className, box: el.getBoundingClientRect() }));
-      const hits: string[] = [];
-      boxes.forEach((a, i) =>
-        boxes.slice(i + 1).forEach((b) => {
-          if (a.box.left < b.box.right && b.box.left < a.box.right && a.box.top < b.box.bottom && b.box.top < a.box.bottom) hits.push(`${a.name} × ${b.name}`);
-        }),
-      );
-      return hits;
-    });
-    expect(overlaps).toEqual([]);
+
+    const stage = (await page.locator(".stage").boundingBox())!;
+    const rail = (await page.locator(".rail").boundingBox())!;
+    const apart = rail.x >= stage.x + stage.width - 1 || rail.y >= stage.y + stage.height - 1;
+    expect(apart, "the side panel overlaps the office").toBe(true);
+
+    // Every top-bar control is on screen (none pushed off the right edge), and so is Start.
+    for (const button of await page.locator(".topbar button").all()) {
+      const box = (await button.boundingBox())!;
+      expect(box.x + box.width, "a top-bar button runs off the screen").toBeLessThanOrEqual(width);
+    }
+    const start = (await needsYou.getByRole("button", { name: /^Start/ }).boundingBox())!;
+    expect(start.x + start.width).toBeLessThanOrEqual(width);
+
+    const caption = (await page.locator(".caption").boundingBox())!;
+    const zoom = (await page.locator(".zoom-controls").boundingBox())!;
+    const touching = caption.x < zoom.x + zoom.width && zoom.x < caption.x + caption.width && caption.y < zoom.y + zoom.height && zoom.y < caption.y + caption.height;
+    expect(touching, "the caption covers the zoom buttons").toBe(false);
   });
 }
 
