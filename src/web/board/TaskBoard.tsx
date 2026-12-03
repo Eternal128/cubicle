@@ -5,6 +5,7 @@ import { TASK_COLUMNS } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
+import { Icon } from "../ui/Icon.js";
 
 export function TaskBoard({
   tasks,
@@ -26,7 +27,7 @@ export function TaskBoard({
           {tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton />}
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="Close the task board (Esc)">
-              ×
+              <Icon name="x" />
             </button>
           )}
         </span>
@@ -130,7 +131,7 @@ function TaskCard({
         <span className="muted small">{timeAgo(task.updatedAt)}</span>
         {task.prUrl && (
           <a className="link" href={task.prUrl} target="_blank" rel="noreferrer">
-            {prNumber ? `PR #${prNumber} ↗` : "Open PR ↗"}
+            {prNumber ? `PR #${prNumber}` : "Open PR"} <Icon name="arrow-up-right" />
           </a>
         )}
         {task.status === "review" && !prNumber && (

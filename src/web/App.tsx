@@ -26,6 +26,7 @@ import { Rail, type RailTab } from "./ui/Rail.js";
 import { REPO_URL, useRoute } from "./ui/site.js";
 import { useTheme } from "./ui/theme.js";
 import { Logo, TopBar } from "./ui/TopBar.js";
+import { Icon } from "./ui/Icon.js";
 
 // The blog is its own chunk: the office never pays for the posts.
 const Blog = lazy(() => import("./blog/Blog.js").then((m) => ({ default: m.Blog })));
@@ -254,14 +255,14 @@ function ResumedToast({ resumed }: { resumed: TeamState["resumed"] }) {
   const names = resumed.names.length <= 1 ? resumed.names[0] : `${resumed.names.slice(0, -1).join(", ")} and ${resumed.names.at(-1)}`;
   return (
     <div className="overlay toast" role="status">
-      <span className="toast-icon" aria-hidden="true">
-        ↻
+      <span className="toast-icon">
+        <Icon name="arrow-clockwise" />
       </span>
       <span>
         <strong>{names}</strong> kept working while Cubicle was closed. Picked back up.
       </span>
       <button className="icon-btn" onClick={() => setHidden(resumed.at)} aria-label="Dismiss">
-        ×
+        <Icon name="x" />
       </button>
     </div>
   );
@@ -285,10 +286,10 @@ function DemoStrip({ onClose }: { onClose: () => void }) {
         <strong>Live demo.</strong> A simulated team runs right here in your browser: no AI calls, nothing sent anywhere.
       </p>
       <a href={`${REPO_URL}#use-it-on-your-own-repo`} target="_blank" rel="noreferrer">
-        Run real agents on your repo ↗
+        Run real agents on your repo <Icon name="arrow-up-right" />
       </a>
       <button className="icon-btn" onClick={onClose} aria-label="Hide this note">
-        ×
+        <Icon name="x" />
       </button>
     </aside>
   );

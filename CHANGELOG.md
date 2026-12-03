@@ -117,6 +117,12 @@
 - Same shortcuts as before: c shows or hides the chat (and the panel), b the board, a the activity, Esc goes back to the chat. Hiding the panel leaves a Panel button in the top bar, and a new question brings the panel back.
 - The browser tests can run on other ports (`CUBICLE_E2E_PORT`), so two copies can run on one machine.
 
+### One look, one set of icons
+- Every colour, font size and corner radius in the UI comes from `styles/tokens.css`: five text sizes for the frame (the office art keeps its own), and two corner sizes (12px for panels and cards, 8px for controls). A unit test fails if a raw value creeps back in.
+- The frame uses cool greys, so the warm office art carries the colour. The accent now means "your turn": primary actions, unread counts and anything waiting on you. "Waiting for you" uses it too, so it no longer looks like a second purple.
+- Muted text is darker in light mode (5.7:1 on white) and lighter in dark mode, so it meets WCAG AA.
+- Buttons use one icon set ([Phosphor](https://phosphoricons.com), MIT, regular weight) instead of a mix of drawn icons and text symbols. Settings has a gear you can't mistake for the theme switch's sun.
+
 ### Less work to watch the office
 - People walk without re-rendering the whole team every frame: each step moves their drawing directly, and React redraws someone only when they turn, change pose or the draw order changes. About 70% fewer page changes while the team works, at the same 60 fps.
 - Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
