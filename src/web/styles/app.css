@@ -1669,6 +1669,9 @@ code,
   font-size: var(--text-xs);
   color: var(--ink-2);
 }
+.card-why {
+  margin: 8px 0 0;
+}
 .pr-badges {
   display: flex;
   flex-wrap: wrap;

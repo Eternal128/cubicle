@@ -11,12 +11,14 @@ export function TaskBoard({
   tasks,
   agents,
   onSelectAgent,
+  onWhyMerge,
   onClose,
   readOnly = false,
 }: {
   tasks: Task[];
   agents: Agent[];
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
   onClose?: () => void;
   /** Replay: the board as it was, with nothing that acts on the live team. */
   readOnly?: boolean;
@@ -57,6 +59,7 @@ export function TaskBoard({
                     tasks={tasks}
                     agent={agents.find((a) => a.id === task.assigneeId)}
                     onSelectAgent={onSelectAgent}
+                    onWhyMerge={onWhyMerge}
                     readOnly={readOnly}
                   />
                 ))}
@@ -94,12 +97,14 @@ function TaskCard({
   tasks,
   agent,
   onSelectAgent,
+  onWhyMerge,
   readOnly = false,
 }: {
   task: Task;
   tasks: Task[];
   agent: Agent | undefined;
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
   readOnly?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -129,6 +134,13 @@ function TaskCard({
             {c.name} check failed for a reason outside the code: {c.reason}
           </p>
         ))}
+      {task.status === "review" && task.prUrl && (
+        <p className="card-why">
+          <button className="btn small" aria-haspopup="dialog" aria-label={`Why merge? ${task.title}`} onClick={() => onWhyMerge(task.id)}>
+            Why merge?
+          </button>
+        </p>
+      )}
       <div className="card-meta">
         {agent ? (
           <button className="chip" onClick={() => onSelectAgent(agent.id)} title={`Open ${agent.name}'s activity`}>
