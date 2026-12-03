@@ -18,6 +18,33 @@ import type { AgentEvent, AgentRuntime, RuntimeSettings, TurnRequest } from "./t
 
 const MAX_TURN_MS = 60 * 60_000;
 
+/**
+ * Variables a parent Claude Code session sets for its own children: its gateway,
+ * its sign-in and its session. When Cubicle itself runs inside Claude Code (or
+ * the desktop app), passing these on would send the agents through the parent's
+ * account, so its plan pays instead of the API key. This runtime promises the
+ * key pays, so it drops them. A gateway you set yourself in Settings → Environment
+ * still applies.
+ */
+const PARENT_SESSION = /^(CLAUDECODE|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|HOST_.*|SDK_HAS_HOST_AUTH_REFRESH|MESSAGING_.*|ORGANIZATION_UUID|ACCOUNT_UUID|USER_EMAIL|OAUTH_TOKEN|EXECPATH)|CLAUDE_PID)$/;
+
+/**
+ * The agent's environment: the shell's (already cleaned by agentEnv) without a
+ * parent Claude Code session's own variables, then Settings → Environment on top,
+ * as the CLI runner does.
+ */
+export function sdkEnv(env: Record<string, string | undefined>, configured: Record<string, string> = {}): Record<string, string> {
+  const insideClaudeCode = Boolean(env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT);
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value !== "string") continue;
+    if (PARENT_SESSION.test(name)) continue;
+    if (insideClaudeCode && (name === "ANTHROPIC_BASE_URL" || name === "ANTHROPIC_AUTH_TOKEN") && !(name in configured)) continue;
+    out[name] = value;
+  }
+  return { ...out, ...configured };
+}
+
 /** The SDK's query(), or a fake in tests. */
 export type QueryFn = (params: { prompt: string; options: Options }) => AsyncIterable<SDKMessage>;
 
@@ -108,7 +135,7 @@ export class AgentSdkRuntime implements AgentRuntime {
 
     // Your shell's environment minus what looks secret; ANTHROPIC_API_KEY is Claude Code's own, so it stays.
     const { env } = agentEnv(this.options.shellEnv ?? process.env, this.options.passEnv, this.options.env);
-    const clean = Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => typeof e[1] === "string"));
+    const clean = sdkEnv(env, this.options.env);
     const pluginDir = request.skills !== false ? this.packFor(request.agent) : null;
     const options = sdkOptions(request, this.options, clean, pluginDir, abort);
     const run = this.options.query ?? (sdkQuery as QueryFn);

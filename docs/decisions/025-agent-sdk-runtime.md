@@ -13,6 +13,7 @@ A third runtime, `"runtime": "agent-sdk"` in `.cubicle/config.json` (zod-checked
 - **Same rules as the CLI.** The role's tools, denied tools, permission mode, whose settings files apply, the model and the effort come from `turnRules()`, which `claudeArgs()` now uses too. The sandbox settings come from the same `agentSettingsObject()`, and Cubicle's MCP server from the same `mcpConfig()`, with the agent's secret in a header. Skills load as a local plugin.
 - **Same events.** The SDK yields the messages the CLI prints as stream-json, so the same `StreamParser` reads them.
 - **Same environment rules.** `agentEnv()` holds back your shell's secrets; `ANTHROPIC_*` stays, because that's how the SDK gets the key.
+- **The key pays, even inside Claude Code.** If Cubicle is started from a Claude Code session (or the desktop app), that session's gateway and sign-in variables (`ANTHROPIC_BASE_URL`, `CLAUDECODE`, `CLAUDE_CODE_ORGANIZATION_UUID` and the like) are dropped, or the agents would bill the parent's plan instead of the API key. A gateway you set in Settings → Environment still applies, and those settings go on top of the shell's variables, as with the CLI.
 - **Doctor** checks for `ANTHROPIC_API_KEY` instead of the `claude` CLI. The SDK brings its own Claude Code.
 
 ### What it doesn't do (both are optional in the port)

@@ -110,6 +110,35 @@ describe("AgentSdkRuntime", () => {
     expect(calls[0]!.options.env).not.toHaveProperty("GH_TOKEN");
   });
 
+  it("inside a Claude Code session, drops the parent's gateway and sign-in so the API key pays", async () => {
+    const { query, calls } = fake(happyTurn);
+    const parent = {
+      ...shellEnv,
+      CLAUDECODE: "1",
+      CLAUDE_CODE_ENTRYPOINT: "claude-desktop",
+      ANTHROPIC_BASE_URL: "http://127.0.0.1:9999/gateway",
+      CLAUDE_CODE_ORGANIZATION_UUID: "org",
+      CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH: "1",
+      CLAUDE_CODE_MESSAGING_TOKEN: "t",
+    };
+    await collect(new AgentSdkRuntime({ query, shellEnv: parent, skillsSource: "/nowhere" }).runTurn(turn("worker")));
+    const env = calls[0]!.options.env!;
+    expect(env.ANTHROPIC_API_KEY).toBe("sk-ant-test");
+    for (const name of ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "ANTHROPIC_BASE_URL", "CLAUDE_CODE_ORGANIZATION_UUID", "CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH", "CLAUDE_CODE_MESSAGING_TOKEN"]) {
+      expect(env).not.toHaveProperty(name);
+    }
+  });
+
+  it("keeps a gateway you set yourself, inside Claude Code or not", async () => {
+    const { query, calls } = fake(happyTurn);
+    const runtime = new AgentSdkRuntime({ query, shellEnv: { ...shellEnv, CLAUDECODE: "1" }, env: { ANTHROPIC_BASE_URL: "https://gateway.example.com" }, skillsSource: "/nowhere" });
+    await collect(runtime.runTurn(turn("worker")));
+    expect(calls[0]!.options.env).toMatchObject({ ANTHROPIC_BASE_URL: "https://gateway.example.com" });
+    const plain = fake(happyTurn);
+    await collect(new AgentSdkRuntime({ query: plain.query, shellEnv: { ...shellEnv, ANTHROPIC_BASE_URL: "https://proxy.example.com" }, skillsSource: "/nowhere" }).runTurn(turn("worker")));
+    expect(plain.calls[0]!.options.env).toMatchObject({ ANTHROPIC_BASE_URL: "https://proxy.example.com" });
+  });
+
   it("reports a failed turn with the SDK's reason", async () => {
     const { query } = fake([
       msg({ type: "system", subtype: "init", session_id: SESSION }),
