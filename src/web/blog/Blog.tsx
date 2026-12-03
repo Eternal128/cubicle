@@ -4,6 +4,7 @@
 // office's own bundle stays the same size.
 import { useEffect, useMemo, useRef } from "react";
 import "./blog.css";
+import { Icon } from "../ui/Icon.js";
 import { REPO_URL, type Route, routeHref } from "../ui/site.js";
 import type { Block, Inline } from "./markdown.js";
 import { formatDate, type Post, readIndex, readPost, resolveLink, sortPosts } from "./posts.js";
@@ -55,7 +56,7 @@ function BlogIndex({ headingRef }: { headingRef: HeadingRef }) {
         <div className="blog-intro-links">
           <a className="btn small" href={DECISIONS_URL} target="_blank" rel="noreferrer">
             All decision records
-            <ExternalIcon />
+            <Icon name="arrow-square-out" />
           </a>
           <a className="blog-text-link" href={routeHref({ page: "office" })}>
             Back to the office
@@ -100,9 +101,7 @@ function PostRow({ post, index, featured = false }: { post: Post; index: number;
         {post.summary && <span className="post-summary">{post.summary}</span>}
         {post.about && <span className="post-about">{post.about}</span>}
         <span className="post-arrow" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="M5 12h14M13 6l6 6-6 6" />
-          </svg>
+          <Icon name="arrow-right" />
         </span>
       </a>
     </li>
@@ -121,9 +120,7 @@ function PostPage({ post, headingRef }: { post: Post; headingRef: HeadingRef }) 
       <article className="post">
         <aside className="post-aside">
           <a className="post-back" href={routeHref({ page: "blog" })}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M19 12H5M11 6l-6 6 6 6" />
-            </svg>
+            <Icon name="arrow-left" />
             All posts
           </a>
           {sections.length > 1 && (
@@ -336,10 +333,3 @@ function Run({ run }: { run: Inline }) {
   }
 }
 
-function ExternalIcon() {
-  return (
-    <svg className="ext-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
-    </svg>
-  );
-}

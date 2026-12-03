@@ -20,6 +20,7 @@ import { Window } from "./pixel/furniture.js";
 import { P, PixelGroup, Px } from "./pixel/Px.js";
 import { VacantDesk, Workstation } from "./Workstation.js";
 import { FIT, isFit, MIN_SCALE, panBy, type View, zoomAt } from "./view.js";
+import { Icon } from "../ui/Icon.js";
 
 interface Props {
   state: TeamState;
@@ -158,7 +159,7 @@ export function Office({ state, selectedId, onSelect }: Props) {
       </svg>
       <div className="zoom-controls" role="group" aria-label="Zoom">
         <button className="icon-btn" onClick={() => zoomButton(1.4)} aria-label="Zoom in (+)" title="Zoom in (+)">
-          +
+          <Icon name="plus" />
         </button>
         <button
           className="icon-btn"
@@ -167,10 +168,10 @@ export function Office({ state, selectedId, onSelect }: Props) {
           title="Zoom out (−)"
           disabled={view.scale <= MIN_SCALE}
         >
-          −
+          <Icon name="minus" />
         </button>
         <button className="icon-btn" onClick={() => setView(FIT)} aria-label="Fit the office (0)" title="Fit (0)" disabled={isFit(view)}>
-          ⤢
+          <Icon name="corners-out" />
         </button>
       </div>
     </>
