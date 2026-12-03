@@ -4,6 +4,7 @@ import { api } from "../data/client.js";
 import { costUnknown, readyToMerge, totalCost } from "../data/reducer.js";
 import type { Connection } from "../data/useTeam.js";
 import { useMuted } from "../sound/useSounds.js";
+import { REPO_URL, type Route, routeHref } from "./site.js";
 import { useTheme } from "./theme.js";
 import { Icon } from "./Icon.js";
 import { spend } from "./time.js";
@@ -41,6 +42,7 @@ export function TopBar({
   onOpenBoard,
   onOpenSettings,
   onOpenHelp,
+  site,
 }: {
   state: TeamState;
   connection: Connection;
@@ -51,11 +53,14 @@ export function TopBar({
   onOpenBoard?: () => void;
   onOpenSettings?: () => void;
   onOpenHelp?: () => void;
+  /** Only on the hosted demo: its pages (the office and the blog), and a way to Cubicle's repo that's always there. */
+  site?: { route: Route };
 }) {
   const [theme, toggleTheme] = useTheme();
   const [muted, toggleSound] = useMuted();
   const [busy, setBusy] = useState(false);
   const ready = readyToMerge(state).length;
+  const reading = site !== undefined && site.route.page !== "office";
 
   const toggleTeam = async () => {
     setBusy(true);
@@ -76,56 +81,91 @@ export function TopBar({
             Demo
           </span>
         )}
+        {site && <SiteNav route={site.route} />}
       </div>
 
-      <div className="topbar-run" aria-live="polite">
-        <span className={`conn conn-${connection}`} title={connection === "live" ? "Live" : connection === "offline" ? "Disconnected" : "Connecting…"}>
-          <span className="conn-dot" />
-          {connection === "live" ? "Live" : connection === "offline" ? "Offline" : "Connecting"}
-        </span>
-        <span className="run-summary">{runSummary(state.tasks)}</span>
-      </div>
+      {/* The team's controls belong to the office; reading the blog, they'd only be noise. */}
+      {!reading && (
+        <div className="topbar-run" aria-live="polite">
+          <span className={`conn conn-${connection}`} title={connection === "live" ? "Live" : connection === "offline" ? "Disconnected" : "Connecting…"}>
+            <span className="conn-dot" />
+            {connection === "live" ? "Live" : connection === "offline" ? "Offline" : "Connecting"}
+          </span>
+          <span className="run-summary">{runSummary(state.tasks)}</span>
+        </div>
+      )}
 
       <div className="topbar-right">
-        {ready > 0 && (
-          <button className="ready-pill" onClick={onOpenBoard} title="Approved, green and conflict-free: yours to merge on GitHub">
-            {ready} ready to merge
-          </button>
-        )}
-        <span
-          className="spend"
-          title={costUnknown(state) ? "Total model spend. Codex reports tokens, not a price, so its share is unknown" : "Total model spend this session"}
-        >
-          {spend(totalCost(state), costUnknown(state))}
-        </span>
-        <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
-          <Icon name={state.running ? "stop" : "play"} />
-          {state.running ? "Stop team" : "Start team"}
-        </button>
-        {panelHidden && onShowPanel && (
-          <button className="btn show-panel" onClick={onShowPanel} aria-label="Show the side panel (c)" title="Show the side panel (c)">
-            <Icon name="sidebar" />
-            Panel
-            {panelBadge > 0 && <span className="count count-new">{panelBadge}</span>}
-          </button>
-        )}
-        <button className="icon-btn" onClick={toggleSound} aria-label={muted ? "Turn sound on" : "Mute sound"} title="Sound (m)" aria-pressed={!muted}>
-          <Icon name={muted ? "speaker-slash" : "speaker-high"} />
-        </button>
-        {onOpenSettings && (
-          <button className="icon-btn" onClick={onOpenSettings} aria-label="Settings (,)" title="Settings (,)">
-            <Icon name="gear" />
-          </button>
-        )}
-        {onOpenHelp && (
-          <button className="icon-btn" onClick={onOpenHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
-            <Icon name="question" />
-          </button>
+        {!reading && (
+          <>
+            {ready > 0 && (
+              <button className="ready-pill" onClick={onOpenBoard} title="Approved, green and conflict-free: yours to merge on GitHub">
+                {ready} ready to merge
+              </button>
+            )}
+            <span
+              className="spend"
+              title={costUnknown(state) ? "Total model spend. Codex reports tokens, not a price, so its share is unknown" : "Total model spend this session"}
+            >
+              {spend(totalCost(state), costUnknown(state))}
+            </span>
+            <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
+              <Icon name={state.running ? "stop" : "play"} />
+              {state.running ? "Stop team" : "Start team"}
+            </button>
+            {panelHidden && onShowPanel && (
+              <button className="btn show-panel" onClick={onShowPanel} aria-label="Show the side panel (c)" title="Show the side panel (c)">
+                <Icon name="sidebar" />
+                Panel
+                {panelBadge > 0 && <span className="count count-new">{panelBadge}</span>}
+              </button>
+            )}
+            <button className="icon-btn" onClick={toggleSound} aria-label={muted ? "Turn sound on" : "Mute sound"} title="Sound (m)" aria-pressed={!muted}>
+              <Icon name={muted ? "speaker-slash" : "speaker-high"} />
+            </button>
+            {onOpenSettings && (
+              <button className="icon-btn" onClick={onOpenSettings} aria-label="Settings (,)" title="Settings (,)">
+                <Icon name="gear" />
+              </button>
+            )}
+            {onOpenHelp && (
+              <button className="icon-btn" onClick={onOpenHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
+                <Icon name="question" />
+              </button>
+            )}
+          </>
         )}
         <button className="icon-btn" onClick={toggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`} title="Theme (t)">
           <Icon name={theme === "dark" ? "sun" : "moon"} />
         </button>
+        {site && <RepoLink />}
       </div>
     </header>
+  );
+}
+
+/** The site's pages, as tabs. Links, so they can open in a new tab and the back button works. */
+function SiteNav({ route }: { route: Route }) {
+  const onBlog = route.page !== "office";
+  return (
+    <nav className="site-nav" aria-label="Site">
+      <a href={routeHref({ page: "office" })} aria-current={onBlog ? undefined : "page"}>
+        Office
+      </a>
+      <a href={routeHref({ page: "blog" })} aria-current={onBlog ? "page" : undefined}>
+        Blog
+      </a>
+    </nav>
+  );
+}
+
+/** Cubicle on GitHub. The demo note links there too, but it can be closed; this stays. */
+function RepoLink() {
+  return (
+    <a className="btn repo-link" href={REPO_URL} target="_blank" rel="noreferrer" title="Cubicle on GitHub">
+      <Icon name="github" />
+      <span className="repo-link-text">GitHub</span>
+      <span className="sr-only"> (opens in a new tab)</span>
+    </a>
   );
 }

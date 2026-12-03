@@ -30,6 +30,7 @@ const CUBICLE_TOOLS: Record<string, string> = {
   list_tasks: "Checking the task board",
   create_task: "Writing up a task",
   assign_task: "Handing out a task",
+  drop_task: "Dropping a task",
   get_my_task: "Reading the task",
   update_task: "Updating the task",
   open_pull_request: "Opening a pull request",
@@ -73,6 +74,8 @@ export function summarizeTool(name: string, input: unknown, cwd?: string): strin
       return "Planning the steps";
     case "ToolSearch":
       return "Looking up a tool";
+    case "Skill":
+      return clip(`Reading the ${(str("skill") || "a").replace(/^[^:]+:/, "").replace(/-/g, " ")} skill`);
     case "WebFetch":
     case "WebSearch":
       return "Reading the docs";

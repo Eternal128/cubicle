@@ -6,7 +6,7 @@
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
-import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
+import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
 import type { SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
@@ -94,9 +94,7 @@ export interface ToolHostOptions {
   leadBusy?: () => boolean;
 }
 
-/** The plan card's answers, like Claude Code's when a plan is ready. */
-export const PLAN_START = "Start";
-export const PLAN_KEEP = "Keep planning";
+export { PLAN_KEEP, PLAN_START };
 const planOptions = (lead: string): Choice[] => [
   { label: PLAN_START, description: "Hand out the tasks and get going", recommended: true },
   { label: PLAN_KEEP, description: `${lead} changes it first. Say what to change below.` },
@@ -116,9 +114,23 @@ export function allows(list: string[], domain: string): boolean {
   return list.some((entry) => entry === d || (entry.startsWith("*.") && d.endsWith(entry.slice(1))));
 }
 
-/** "Start" (or a plain yes) runs the plan; anything longer is a change to make. */
+/** Words that only ever say yes to a plan. */
+const GO_WORDS = new Set(["start", "do", "yes", "yeah", "yep", "yup", "sure", "ok", "okay", "go", "approve", "approved", "lgtm", "proceed", "begin", "ship", "good", "great", "perfect", "fine", "👍"]);
+/** Words that can sit around a yes without changing it: "Yes, start it please", "Looks good to me, go ahead". */
+const FILLER_WORDS = new Set(["it", "the", "plan", "please", "ahead", "for", "looks", "look", "sounds", "seems", "all", "to", "me", "now", "then", "that", "this", "let's", "lets", "and", "is", "thanks", "thank", "you", "very", "really", "with", "on"]);
+
+/**
+ * "Start", or a plain yes in any words ("Yes, start it", "Looks good, go
+ * ahead"), runs the plan. Anything that says more ("Yes, but rename task 2",
+ * "Don't start yet") is a change to make: when unsure, nothing starts.
+ */
 export function isGoAhead(answer: string): boolean {
-  return /^(start|yes|ok|okay|go|go ahead|approve|approved|looks good|lgtm)[.!]*$/i.test(answer.trim());
+  const words = answer
+    .toLowerCase()
+    .replace(/[’']/g, "'")
+    .split(/[^\p{L}\p{N}'👍]+/u)
+    .filter(Boolean);
+  return words.some((w) => GO_WORDS.has(w)) && words.every((w) => GO_WORDS.has(w) || FILLER_WORDS.has(w));
 }
 
 /** What the lead hears when its plan starts: `ready` are the tasks it can assign now. */
@@ -823,6 +835,27 @@ export class ToolHost {
       ...(waiting !== (task.status === "backlog") ? { status: waiting ? "backlog" : "spec_ready" } : {}),
     });
     return `Updated ${task.id}.${raised ? ` ${raised}` : ""}`;
+  }
+
+  /**
+   * The lead takes a task nobody has started off the board: the human asked
+   * for less, or the plan changed. Not for work in progress: that has a
+   * builder, a branch and maybe a pull request to deal with first.
+   */
+  dropTask(agentId: string, input: { taskId: string }): string {
+    this.requireRole(this.agent(agentId), "lead");
+    const task = this.task(input.taskId);
+    if (task.status !== "backlog" && task.status !== "spec_ready") {
+      throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be dropped. Send the builder a message instead.`);
+    }
+    // A ticket is the human's own request: the lead splits it into parts and may drop a part, never the ticket.
+    if (task.ticket) throw new ToolError(`${task.id} is the human's ticket, so it isn't yours to drop. Drop one of its parts, or ask the human with ask_human.`);
+    const waiting = this.store.tasks().filter((t) => t.status !== "done" && t.dependsOn?.includes(task.id));
+    if (waiting.length > 0) {
+      throw new ToolError(`${listed(waiting.map((t) => `${t.id} "${t.title}"`))} ${waiting.length === 1 ? "waits" : "wait"} for ${task.id}. Change what ${waiting.length === 1 ? "it waits" : "they wait"} for with edit_task, or drop ${waiting.length === 1 ? "it" : "them"} first.`);
+    }
+    this.store.removeTask(task.id);
+    return `Dropped ${task.id} "${task.title}".`;
   }
 
   private checkDeps(ids: string[], self?: string): string[] {

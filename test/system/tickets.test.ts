@@ -81,6 +81,17 @@ describe("starting a ticket", () => {
     await expect(app.tools.startTicket("Second ticket", "feature/PROJ-13")).rejects.toThrow(/still on ticket "First ticket"/);
   });
 
+  it("can't be dropped by the lead, though its parts can", async () => {
+    const ticket = await app.tools.startTicket("PROJ-12: Add retry to uploads", BRANCH);
+    expect(() => app.tools.dropTask("lead", { taskId: ticket.id })).toThrow(/the human's ticket/);
+    expect(app.store.task(ticket.id)).toBeDefined();
+    await app.tools.createTask("lead", { ...spec(["It retries"]), title: "Retry failed uploads" });
+    const part = app.store.tasks().find((t) => t.partOf === ticket.id)!;
+    expect(part).toBeDefined();
+    expect(app.tools.dropTask("lead", { taskId: part.id })).toMatch(/^Dropped/);
+    expect(app.store.task(part.id)).toBeUndefined();
+  });
+
   it("tells the lead to split it into parts", async () => {
     const ticket = await app.tools.startTicket("PROJ-12: Add retry to uploads", BRANCH);
     expect(ticket).toMatchObject({ title: "PROJ-12: Add retry to uploads", status: "backlog", ticket: true, branch: BRANCH });

@@ -2,7 +2,7 @@
 // plate in each, and what's in them. The lead's office and the lounge on the
 // left; the engineering floor in the middle; a room per checker (hired or
 // not); and your desk, where finished work and questions wait for you.
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { checker } from "../../shared/checkers.js";
 import type { Task } from "../../shared/types.js";
 import type { CheckRoom, Door, OfficeLayout, Prop, Rect, Room } from "./layout.js";
@@ -264,8 +264,8 @@ export function EmptyCheckRoom({ room, index }: { room: CheckRoom; index: number
   );
 }
 
-/** Your desk: a desk of your own, the pile of pull requests ready for you, and your open questions. */
-export function YourDesk({ layout, tasks, questions }: { layout: OfficeLayout; tasks: Task[]; questions: number }) {
+/** Your desk: a desk of your own, the pile of pull requests ready for you, and your open questions. Memoised so panning skips it. */
+export const YourDesk = memo(function YourDesk({ layout, tasks, questions }: { layout: OfficeLayout; tasks: Task[]; questions: number }) {
   const box = layout.yours;
   const ready = tasks.filter((t) => t.status === "review").length;
   return (
@@ -298,4 +298,4 @@ export function YourDesk({ layout, tasks, questions }: { layout: OfficeLayout; t
       </text>
     </g>
   );
-}
+});

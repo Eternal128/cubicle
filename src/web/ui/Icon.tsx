@@ -3,10 +3,14 @@
 // built in, a few hundred bytes each, in one consistent style. They take the
 // text colour and size of the button they sit in.
 import arrowClockwise from "@phosphor-icons/core/regular/arrow-clockwise.svg?raw";
+import arrowLeft from "@phosphor-icons/core/regular/arrow-left.svg?raw";
+import arrowRight from "@phosphor-icons/core/regular/arrow-right.svg?raw";
+import arrowSquareOut from "@phosphor-icons/core/regular/arrow-square-out.svg?raw";
 import arrowUpRight from "@phosphor-icons/core/regular/arrow-up-right.svg?raw";
 import caretRight from "@phosphor-icons/core/regular/caret-right.svg?raw";
 import cornersOut from "@phosphor-icons/core/regular/corners-out.svg?raw";
 import gearSix from "@phosphor-icons/core/regular/gear-six.svg?raw";
+import githubLogo from "@phosphor-icons/core/regular/github-logo.svg?raw";
 import minus from "@phosphor-icons/core/regular/minus.svg?raw";
 import moon from "@phosphor-icons/core/regular/moon.svg?raw";
 import play from "@phosphor-icons/core/regular/play.svg?raw";
@@ -21,10 +25,14 @@ import x from "@phosphor-icons/core/regular/x.svg?raw";
 
 const ICONS = {
   "arrow-clockwise": arrowClockwise,
+  "arrow-left": arrowLeft,
+  "arrow-right": arrowRight,
+  "arrow-square-out": arrowSquareOut,
   "arrow-up-right": arrowUpRight,
   "caret-right": caretRight,
   "corners-out": cornersOut,
   gear: gearSix,
+  github: githubLogo,
   minus,
   moon,
   play,

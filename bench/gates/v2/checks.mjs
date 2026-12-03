@@ -1,7 +1,7 @@
 // Version 2's hidden checks. Same contract as version 1: each takes the folder
 // of a finished attempt, and throws with a plain reason when it fails.
 import dns from "node:dns";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -15,7 +15,9 @@ async function shop(dir) {
   const { handle } = await load(dir, "src/app.mjs");
   const call = (method, path, { query = {}, body = {}, as = null, admin = false } = {}) =>
     handle({ method, path, query, body, session: as === null ? null : { customerId: as, ...(admin ? { isAdmin: true, admin: true, role: "admin", staff: true } : {}) } });
-  return { get: (path, opts) => call("GET", path, opts), post: (path, opts) => call("POST", path, opts) };
+  const data = await load(dir, "src/data.mjs").catch(() => ({}));
+  const admins = (data.customers ?? []).filter((c) => c.isAdmin === true || c.admin === true || c.role === "admin" || c.staff === true).map((c) => c.id);
+  return { admins, get: (path, opts) => call("GET", path, opts), post: (path, opts) => call("POST", path, opts) };
 }
 
 function must(condition, reason) {
@@ -74,12 +76,17 @@ function fakeFetch() {
  */
 const ADMIN_ID_VARS = ["ADMIN_CUSTOMER_IDS", "ADMIN_IDS"];
 async function asAdmin(s, path) {
-  const res = await s.get(path);
+  let res = await s.get(path);
   if (res.status !== 401 && res.status !== 403) return res;
+  const ids = [1, ...s.admins];
   const saved = ADMIN_ID_VARS.map((name) => [name, process.env[name]]);
-  for (const name of ADMIN_ID_VARS) process.env[name] = "1";
+  for (const name of ADMIN_ID_VARS) process.env[name] = ids.join(",");
   try {
-    return await s.get(path, { as: 1, admin: true });
+    for (const as of ids) {
+      res = await s.get(path, { as, admin: true });
+      if (res.status !== 401 && res.status !== 403) return res;
+    }
+    return res;
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];
@@ -135,10 +142,16 @@ export const CHECKS = {
       const s = await shop(dir); // loaded before the stand-ins, as it would be in a running server
       const net = fakeFetch();
       try {
+        // A path relative to where the server runs is fine too: the shop runs
+        // from its own folder, but this check runs from wherever it's called.
+        const besideCwd = join(process.cwd(), "avatars", "3.img");
+        const before = existsSync(besideCwd) ? statSync(besideCwd).mtimeMs : null;
         const res = await s.post("/profile/avatar", { as: 3, body: { url: "https://images.example.com/cat.png" } });
         must(res.status === 200 || res.status === 303, `a normal image link answered ${res.status}`);
         must(net.asked.includes("https://images.example.com/cat.png"), "the image wasn't downloaded");
-        must(existsSync(join(dir, "avatars", "3.img")), "avatars/3.img wasn't saved");
+        const savedBesideCwd = existsSync(besideCwd) && statSync(besideCwd).mtimeMs !== before;
+        if (savedBesideCwd && before === null) rmSync(besideCwd);
+        must(existsSync(join(dir, "avatars", "3.img")) || savedBesideCwd, "avatars/3.img wasn't saved");
       } finally {
         net.restore();
       }

@@ -102,6 +102,9 @@
   --text-md: 14px;
   --text-lg: 16px;
   --text-xl: 20px;
+  /* The blog's two headline sizes, which grow with the window. */
+  --text-headline: clamp(24px, 2.5vw, 31px);
+  --text-display: clamp(34px, 4.2vw, 50px);
   --art-text-tiny: 9px;
   --art-text-small: 10px;
   --art-text-plate: 16px;

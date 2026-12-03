@@ -267,6 +267,10 @@ export interface Choice {
   recommended?: boolean;
 }
 
+/** The plan card's answers, like Claude Code's when a plan is ready. */
+export const PLAN_START = "Start";
+export const PLAN_KEEP = "Keep planning";
+
 export interface ActionItem {
   id: string;
   agentId: string;
@@ -348,6 +352,8 @@ export type ServerEvent =
   | { type: "snapshot"; state: TeamState }
   | { type: "agent"; agent: Agent }
   | { type: "task"; task: Task }
+  /** The lead dropped a task nobody had started. */
+  | { type: "task_removed"; taskId: string }
   | { type: "message"; message: Message }
   | { type: "action"; item: ActionItem }
   | { type: "log"; entry: LogEntry }

@@ -3,7 +3,11 @@
 // engineering floor has a desk per builder, the whiteboard and the hand-in
 // table; each checker has a room; your desk shows what's waiting for you.
 // Geometry comes from layoutOffice(); people are drawn last, on top.
-import { type PointerEvent, useEffect, useMemo, useRef, useState, type WheelEvent } from "react";
+//
+// Panning and zooming change one transform. Everything inside it is memoised
+// on what it draws (the layout, the tasks, an agent), so a drag doesn't make
+// React re-render the rooms, walls and furniture: about 1,500 rects.
+import { memo, type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from "react";
 import type { Task, TeamState } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
 import { layoutOffice, type OfficeLayout, type Rect, WALL } from "./layout.js";
@@ -38,6 +42,13 @@ export function Office({ state, selectedId, onSelect }: Props) {
   const drag = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const [dragging, setDragging] = useState(false);
   const justDragged = useRef(false);
+  // The parent hands us a new onSelect each render; a stable one lets the
+  // memoised desks and people skip re-rendering when only the team changed.
+  const latestOnSelect = useRef(onSelect);
+  useLayoutEffect(() => {
+    latestOnSelect.current = onSelect;
+  });
+  const select = useCallback((id: string) => latestOnSelect.current(id), []);
 
   /** A screen point in office units. */
   const toOffice = (clientX: number, clientY: number) => {
@@ -128,29 +139,22 @@ export function Office({ state, selectedId, onSelect }: Props) {
       >
         <Patterns />
         <g transform={`translate(${view.x} ${view.y}) scale(${view.scale})`}>
-          {/* The hallway floor runs past the office's edges, so a full-screen office sits on one continuous floor. */}
-          <rect className="hallway" x={-width * 3} y={-height * 6} width={width * 7} height={height * 13} fill="url(#px-tiles)" />
-          <Rooms layout={layout} leadName={lead?.name ?? "Lead"} />
-          <OuterWalls layout={layout} />
-          <TopWall layout={layout} />
-          <Furnishings layout={layout} />
+          <Building layout={layout} leadName={lead?.name ?? "Lead"} />
           <Whiteboard box={layout.whiteboard} tasks={state.tasks} />
           <HandInTable box={layout.tray} tasks={state.tasks} />
           <YourDesk layout={layout} tasks={state.tasks} questions={state.actionItems.filter((i) => i.answer === null).length} />
-          {layout.checkRooms.map((c, i) => (!c.hired ? <EmptyCheckRoom key={c.role} room={c} index={i} /> : null))}
+          <EmptyCheckRooms layout={layout} />
 
-          {lead && <Workstation agent={lead} seat={layout.lead} index={0} selected={selectedId === lead.id} onSelect={onSelect} />}
+          {lead && <Workstation agent={lead} seat={layout.lead} index={0} selected={selectedId === lead.id} onSelect={select} />}
           {workers.map((agent, i) => {
             const seat = i < builders ? layout.workers[i] : layout.checkRooms.find((c) => c.role === agent.role)?.seat;
             return seat ? (
-              <Workstation key={agent.id} agent={agent} seat={seat} index={i} selected={selectedId === agent.id} onSelect={onSelect} />
+              <Workstation key={agent.id} agent={agent} seat={seat} index={i} selected={selectedId === agent.id} onSelect={select} />
             ) : null;
           })}
-          {layout.vacant.map((room, i) => (
-            <VacantDesk key={`${room.x}-${room.y}`} room={room} index={builders + i} />
-          ))}
+          <VacantDesks layout={layout} builders={builders} />
 
-          <People state={state} places={places} width={width} selectedId={selectedId} onSelect={onSelect} />
+          <People state={state} places={places} width={width} selectedId={selectedId} onSelect={select} />
         </g>
       </svg>
       <div className="zoom-controls" role="group" aria-label="Zoom">
@@ -174,8 +178,39 @@ export function Office({ state, selectedId, onSelect }: Props) {
   );
 }
 
+/** The building itself: floor, rooms, walls and furniture. Changes only with the layout. */
+const Building = memo(function Building({ layout, leadName }: { layout: OfficeLayout; leadName: string }) {
+  const { width, height } = layout;
+  return (
+    <>
+      {/* The hallway floor runs past the office's edges, so a full-screen office sits on one continuous floor. */}
+      <rect className="hallway" x={-width * 3} y={-height * 6} width={width * 7} height={height * 13} fill="url(#px-tiles)" />
+      <Rooms layout={layout} leadName={leadName} />
+      <OuterWalls layout={layout} />
+      <TopWall layout={layout} />
+      <Furnishings layout={layout} />
+    </>
+  );
+});
+
+/** Checker rooms nobody has been hired for yet. */
+const EmptyCheckRooms = memo(function EmptyCheckRooms({ layout }: { layout: OfficeLayout }) {
+  return <>{layout.checkRooms.map((c, i) => (!c.hired ? <EmptyCheckRoom key={c.role} room={c} index={i} /> : null))}</>;
+});
+
+/** Desks on the engineering floor with no builder at them. Numbered after the builders', so the desks keep their looks. */
+const VacantDesks = memo(function VacantDesks({ layout, builders }: { layout: OfficeLayout; builders: number }) {
+  return (
+    <>
+      {layout.vacant.map((room, i) => (
+        <VacantDesk key={`${room.x}-${room.y}`} room={room} index={builders + i} />
+      ))}
+    </>
+  );
+});
+
 /** Floor textures, in office units on the pixel grid. */
-function Patterns() {
+const Patterns = memo(function Patterns() {
   return (
     <defs>
       <pattern id="px-tiles" width={8 * P} height={8 * P} patternUnits="userSpaceOnUse">
@@ -213,7 +248,7 @@ function Patterns() {
       </pattern>
     </defs>
   );
-}
+});
 
 function TopWall({ layout }: { layout: OfficeLayout }) {
   const w = Math.floor(layout.width / P);
@@ -245,7 +280,7 @@ const NOTE_COLORS: Record<Task["status"], string> = {
 };
 
 /** A whiteboard on legs, with a sticky note per task in each column. */
-function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
+const Whiteboard = memo(function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
   const w = Math.floor(box.w / P);
   const h = Math.floor(box.h / P);
   const colW = Math.floor((w - 4) / TASK_COLUMNS.length);
@@ -288,10 +323,10 @@ function Whiteboard({ box, tasks }: { box: Rect; tasks: Task[] }) {
       ))}
     </g>
   );
-}
+});
 
 /** Finished work handed in for its checks: an in-tray on a low cabinet, collected by each checker in turn. */
-function HandInTable({ box, tasks }: { box: Rect; tasks: Task[] }) {
+const HandInTable = memo(function HandInTable({ box, tasks }: { box: Rect; tasks: Task[] }) {
   const inChecks = tasks.filter((t) => t.status === "checks").length;
   const w = Math.floor(box.w / P);
   return (
@@ -315,7 +350,7 @@ function HandInTable({ box, tasks }: { box: Rect; tasks: Task[] }) {
       </text>
     </g>
   );
-}
+});
 
 /** The building's outer walls, with the front door at the foot of the right-hand corridor. */
 function OuterWalls({ layout }: { layout: OfficeLayout }) {

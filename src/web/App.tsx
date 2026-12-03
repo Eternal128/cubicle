@@ -2,11 +2,12 @@
 // on top of it). Only the caption line, the zoom buttons and short-lived notes
 // sit over the office, so the whole floor stays visible while the team works.
 // On a phone the office goes on top and the panel below it.
-import { Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions, readyToMerge } from "./data/reducer.js";
 import { useTeam } from "./data/useTeam.js";
+import { BlogSkeleton } from "./blog/BlogSkeleton.js";
 import { Caption } from "./office/Caption.js";
 import { Office } from "./office/Office.js";
 import {
@@ -22,9 +23,13 @@ import {
 } from "./panels/lazy.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
 import { Rail, type RailTab } from "./ui/Rail.js";
+import { REPO_URL, useRoute } from "./ui/site.js";
 import { useTheme } from "./ui/theme.js";
 import { Logo, TopBar } from "./ui/TopBar.js";
 import { Icon } from "./ui/Icon.js";
+
+// The blog is its own chunk: the office never pays for the posts.
+const Blog = lazy(() => import("./blog/Blog.js").then((m) => ({ default: m.Blog })));
 
 const WELCOME_KEY = "cubicle:welcomed";
 const welcomed = () => {
@@ -57,6 +62,11 @@ export function App() {
   agentsRef.current = state?.agents.map((a) => a.id) ?? [];
   const railRef = useRef({ open: railOpen, tab: railTab });
   railRef.current = { open: railOpen, tab: railTab };
+  // Only the hosted demo has pages besides the office.
+  const route = useRoute();
+  const blogOpen = HOSTED_DEMO && route.page !== "office";
+  const blogOpenRef = useRef(blogOpen);
+  blogOpenRef.current = blogOpen;
 
   /** Show a tab; asking for the tab that's already showing goes back to the chat (or hides the panel, for the chat). */
   const toggleTab = (tab: RailTab) => {
@@ -73,9 +83,10 @@ export function App() {
   const questionCount = state ? openQuestions(state).length : 0;
   const waiting = state ? questionCount + readyToMerge(state).length : 0;
   useEffect(() => {
+    if (blogOpen) return; // the blog names its own pages
     const base = state ? `${state.officeName || "Cubicle"} · ${state.repoName}` : "Cubicle";
     document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
-  }, [waiting, state?.repoName, state?.officeName]);
+  }, [waiting, state?.repoName, state?.officeName, blogOpen]);
 
   // A new question blocks work, so a hidden panel comes back to show it.
   const lastQuestions = useRef(questionCount);
@@ -111,6 +122,8 @@ export function App() {
         if (railRef.current.tab !== "chat") setRailTab("chat");
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      // Reading the blog, only theme and sound make sense: the rest act on the hidden office.
+      if (blogOpenRef.current && e.key !== "t" && e.key !== "m") return;
       if (e.key === "/") {
         e.preventDefault();
         setRailOpen(true);
@@ -157,9 +170,16 @@ export function App() {
         }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
+        site={HOSTED_DEMO ? { route } : undefined}
       />
-      {HOSTED_DEMO && bannerOpen && <DemoStrip onClose={() => setBannerOpen(false)} />}
-      <div className="body">
+      {blogOpen && (
+        <Suspense fallback={<BlogSkeleton />}>
+          <Blog route={route} />
+        </Suspense>
+      )}
+      {HOSTED_DEMO && bannerOpen && !blogOpen && <DemoStrip onClose={() => setBannerOpen(false)} />}
+      {/* Hidden, not unmounted, while the blog is open: the team keeps working and the office keeps its place. */}
+      <div className="body" hidden={blogOpen}>
         <main className="stage">
           <section className="office-wrap" aria-label="Office">
             <Office state={state} selectedId={selected} onSelect={select} />
@@ -207,7 +227,7 @@ export function App() {
           />
         </Suspense>
       )}
-      {selected && (
+      {selected && !blogOpen && (
         <Suspense fallback={<DrawerSkeleton />}>
           <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />
         </Suspense>
@@ -265,7 +285,7 @@ function DemoStrip({ onClose }: { onClose: () => void }) {
       <p>
         <strong>Live demo.</strong> A simulated team runs right here in your browser: no AI calls, nothing sent anywhere.
       </p>
-      <a href="https://github.com/Eternal128/cubicle#use-it-on-your-own-repo" target="_blank" rel="noreferrer">
+      <a href={`${REPO_URL}#use-it-on-your-own-repo`} target="_blank" rel="noreferrer">
         Run real agents on your repo <Icon name="arrow-up-right" />
       </a>
       <button className="icon-btn" onClick={onClose} aria-label="Hide this note">

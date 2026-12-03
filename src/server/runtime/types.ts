@@ -50,6 +50,8 @@ export interface TurnRequest {
   budgetUsd: number;
   /** The model and effort for this turn, from the cost profile. Left out: the agent's or team's model, Claude Code's default effort. */
   spend?: TurnSpend;
+  /** Whether the agent gets its skills this turn (ADR 024). Left out: it does. */
+  skills?: boolean;
   signal: AbortSignal;
 }
 
