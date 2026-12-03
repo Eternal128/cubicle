@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { agentSettings, claudeArgs, hostNpmCache, mcpConfig, sandboxEnv, SECRET_FOLDERS } from "../../src/server/runtime/claude-code.js";
+import { agentSettings, claudeArgs, hostNpmCache, mcpConfig, sandboxEnv, SECRET_FOLDERS, tempWriteFolders } from "../../src/server/runtime/claude-code.js";
 import { allows } from "../../src/server/core/tool-host.js";
 import { configSchema, DEFAULT_ALLOWED_DOMAINS, websiteDomain } from "../../src/shared/schemas.js";
 import type { Agent } from "../../src/shared/types.js";
@@ -27,7 +27,7 @@ describe("the sandbox", () => {
         failIfUnavailable: true,
         allowUnsandboxedCommands: false,
         network: { allowedDomains: ["registry.npmjs.org"] },
-        filesystem: { denyRead: SECRET_FOLDERS },
+        filesystem: { denyRead: SECRET_FOLDERS, allowWrite: tempWriteFolders() },
       },
     });
     expect(SECRET_FOLDERS).toEqual(expect.arrayContaining(["~/.ssh", "~/.aws", "~/.config/gh"]));

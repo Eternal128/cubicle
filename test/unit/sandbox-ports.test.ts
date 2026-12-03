@@ -2,7 +2,7 @@
 // Cubicle's local API has no login. Claude Code's only switch for ports,
 // allowLocalBinding, also allows 0.0.0.0 and every loopback service.
 import { describe, expect, it } from "vitest";
-import { agentSettings, claudeArgs } from "../../src/server/runtime/claude-code.js";
+import { agentSettings, claudeArgs, tempWriteFolders } from "../../src/server/runtime/claude-code.js";
 import type { Agent } from "../../src/shared/types.js";
 
 const on = { enabled: true, allowedDomains: ["registry.npmjs.org"] };
@@ -13,8 +13,8 @@ describe("local ports stay blocked in the sandbox", () => {
     expect(Object.keys(sandbox().network)).toEqual(["allowedDomains"]);
   });
 
-  it("adds no extra write folders: Claude Code's own temp folders are already writable", () => {
-    expect(sandbox().filesystem).not.toHaveProperty("allowWrite");
+  it("allows writes to the OS temp folder only, and no other write folder", () => {
+    expect(sandbox().filesystem.allowWrite).toEqual(tempWriteFolders());
   });
 
   it("gives the Agent SDK runtime and claude CLI the same settings", () => {

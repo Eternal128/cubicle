@@ -15,6 +15,7 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -87,10 +88,28 @@ export const AGENT_CONFIG_FILES = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)", 
 export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.azure", "~/.kube", "~/.docker", "~/.netrc"];
 
 /**
+ * The OS temp folder, as both the path Node reports and its real path. On macOS
+ * these differ (/var/folders/... is a link to /private/var/folders/...), and the
+ * sandbox matches real paths, so allowing only one leaves writes blocked.
+ * `tmpdir()` follows TMPDIR, so a TMPDIR set in the shell is covered.
+ */
+export function tempWriteFolders(): string[] {
+  const dir = tmpdir();
+  let real = dir;
+  try {
+    real = realpathSync(dir);
+  } catch {
+    // The folder doesn't exist yet: the plain path is all there is to allow.
+  }
+  return [...new Set([dir, real])];
+}
+
+/**
  * Claude Code's settings for one agent. Commits and PRs carry no AI
  * attribution (AGENTS.md). With the sandbox on, every command (and anything
- * it starts, like an npm script) can write only in the agent's folder and
- * reach only the allowed websites. It fails closed: if the sandbox can't
+ * it starts, like an npm script) can write only in the agent's folder and the
+ * OS temp folder, and reach only the allowed websites. Local ports stay
+ * blocked (ADR 020): `allowLocalBinding` would also allow 0.0.0.0. It fails closed: if the sandbox can't
  * start, the agent doesn't run, and it can't retry a command outside it.
  */
 export function agentSettings(sandbox?: SandboxSettings): string {
@@ -104,7 +123,7 @@ export function agentSettings(sandbox?: SandboxSettings): string {
             failIfUnavailable: true,
             allowUnsandboxedCommands: false,
             network: { allowedDomains: sandbox.allowedDomains },
-            filesystem: { denyRead: SECRET_FOLDERS },
+            filesystem: { denyRead: SECRET_FOLDERS, allowWrite: tempWriteFolders() },
           },
         }
       : {}),

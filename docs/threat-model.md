@@ -78,7 +78,13 @@ In `@anthropic-ai/sandbox-runtime` 0.0.83 (read from the npm package; the copy b
 
 The last rule matters most. Cubicle's own web server is on loopback and has no login. A command with no `Origin` header could call it to run a desk-console command (which runs outside the sandbox), change the sandbox settings or answer its own questions to you. This comes from reading `http/server.ts` and `console.ts`; it hasn't been tried. In short, the setting would let an agent leave its sandbox.
 
-So on macOS, tests that need a port can't run in a desk. They run in Cubicle's own test run and in CI. The local API still has no login; whether to add one is the owner's decision. Linux hasn't been tested.
+So on macOS, tests that need a port can't run in a desk. They run in Cubicle's own test run and in CI. The local API still has no login; whether to add one is the owner's decision. Linux hasn't been tested. The owner confirmed this on 2026-12-03: ports stay blocked, and only temp writes were added (next section).
+
+### Commands may write to the OS temp folder
+
+With the sandbox on, Cubicle sets `sandbox.filesystem.allowWrite` to the OS temp folder and its real path: `os.tmpdir()` and `realpath(os.tmpdir())`. On macOS these differ (`/var/folders/...` and `/private/var/folders/...`) and the sandbox checks the real path, so both are listed. `os.tmpdir()` follows `TMPDIR`, so a `TMPDIR` set in your shell is used. Nothing else is added: not the home folder, not `/tmp` when it isn't the temp folder, and no network setting. With the sandbox off, the settings are unchanged.
+
+The risk: that folder is shared. Every sandboxed command, from every agent, can write to it and read what's in it, so one agent could tamper with another's temp files or the npm cache above. It also holds other programs' temp files on a shared machine. Cubicle doesn't separate agents' temp folders.
 
 ### A new desk needs its own install
 
