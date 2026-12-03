@@ -10,7 +10,12 @@ Every coding agent working in this repo (Claude Code, Codex, Copilot, Cursor and
 | --- | --- |
 | `docs/plan.md` | What we build, how it works, the code structure, the phases |
 | `docs/decisions/` | Why the big choices were made. Don't reverse one without writing a new ADR. |
+| `docs/decisions/blog/` | The long story behind the hard decisions: what was tried, measured and ruled out |
 | `src/shared/types.ts` | The contract between server and UI |
+
+## Write up hard decisions
+
+When a change needs research or real weighing of options (comparing approaches, measuring, reading how other tools do it, a first design that failed), write a post in `docs/decisions/blog/` as well as the ADR. It's a deep technical blog post in James's voice, first person: the problem, the options, the real code, the evidence, and what it costs. `docs/decisions/blog/README.md` has the format. Small, obvious choices don't need one.
 
 ## Git rules
 
@@ -76,7 +81,7 @@ These are product rules. Code that breaks them is a bug.
 
 - Workers only ever write inside their own worktree under `.cubicle/desks/`.
 - The lead gets read-only file tools.
-- `open_pull_request` refuses a branch that isn't `feat/<slug>` or a commit with an AI co-author line.
+- `open_pull_request` refuses a branch that isn't `feat/<slug>` (or the ticket branch the human named, [ADR 023](docs/decisions/023-tickets.md)) or a commit with an AI co-author line. A ticket's parts are folded in by Cubicle, never pushed on their own.
 - There is no merge tool, and there never will be.
 - Every agent has a per-turn and a total budget. At the cap it stops and raises an action item.
 - Never put the contents of `.env` files or other secrets into a prompt.

@@ -1,0 +1,4 @@
+INVOICE 2024-002
+Customer 7
+Teapot x1  $34.00
+Total $34.00

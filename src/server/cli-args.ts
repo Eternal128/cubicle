@@ -39,6 +39,8 @@ export type CliCommand =
       open: boolean;
       /** A request for the lead, sent as soon as the office is up. */
       request: string | null;
+      /** --branch: the request is one ticket, built in parts and shipped on this branch. */
+      branch: string | null;
     };
 
 export function parseCli(argv: string[], cwd: string): CliCommand {
@@ -51,6 +53,7 @@ export function parseCli(argv: string[], cwd: string): CliCommand {
       port: { type: "string", default: "4747" },
       demo: { type: "boolean", default: false },
       "no-open": { type: "boolean", default: false },
+      branch: { type: "string" },
       since: { type: "string" },
       json: { type: "boolean", default: false },
       csv: { type: "string" },
@@ -96,7 +99,10 @@ export function parseCli(argv: string[], cwd: string): CliCommand {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("--port must be a number from 0 to 65535.");
   const workers = values.workers === undefined ? undefined : Number(values.workers); // .cubicle/config.json's schema checks it
 
-  return { kind: "start", repoDir, port, workers, demo: values.demo, open: !values["no-open"], request };
+  const branch = values.branch?.trim() || null;
+  if (branch && !request) throw new Error(`--branch names the branch for a ticket, so it needs one: cubicle --branch ${branch} "What the ticket asks for".`);
+
+  return { kind: "start", repoDir, port, workers, demo: values.demo, open: !values["no-open"], request, branch };
 }
 
 /** `--since 2026-11-01` (the start of that day, UTC) or a full time like `2026-11-01T09:00:00Z`. */
