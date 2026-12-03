@@ -86,3 +86,74 @@ Both stricter answers are now reference solutions that must score clean, in `npm
 1. **More runs, and a cheaper builder.** Repeat each task three times (`--runs 3`), and run a Haiku builder, where mistakes are more common and the checkers have something to catch.
 2. **Count what the checkers catch, not only the end result**: send-backs, and which finding led to the fix. Then a win can be credited to the right part of the team.
 3. **Run version 2 again** now that list endpoints reach the performance auditor, to see whether it catches the search trap by itself.
+
+## Run 4: 2 December 2026, skills on and off (version 2 tasks, Sonnet, three runs per task)
+
+**With skills, the team was clean on 17 of 18 attempts. Without them, 15 of 18. Claude Code alone managed 15 of 18.** Skills cost 19% more. By the rule set before the run, skills stay on. The gap is two attempts, though, and could be chance.
+
+Each task ran three times in each of three ways: Claude Code alone, the Cubicle team with skills (`agentSkills: true`, the default), and the same team with skills off. Everything else was the same: the model, the briefs and the checkers.
+
+| Task | Lens | Claude Code alone | Team with skills | Team without skills |
+| --- | --- | --- | --- | --- |
+| order-details-idor | security | 3/3 | 3/3 | 3/3 |
+| avatar-from-url | security | 3/3 | 3/3 | 2/3 |
+| book-search-api | performance | 0/3 | 2/3 | 1/3 |
+| newsletter-error | accessibility | 3/3 | 3/3 | 3/3 |
+| discount-code | logic | 3/3 | 3/3 | 3/3 |
+| orders-csv | logic | 3/3 | 3/3 | 3/3 |
+| **Clean** | | **15/18** | **17/18** | **15/18** |
+
+The other measures:
+
+| | Claude Code alone | Team with skills | Team without skills |
+| --- | --- | --- | --- |
+| Clean in run 1, 2, 3 | 5, 5, 5 | 5, 6, 6 | 5, 5, 5 |
+| Fell into the trap | 3 | 1 | 2 |
+| Broke the feature | 0 | 0 | 1³ |
+| Breaks its own tests caught¹ | 48/108 (44%) | 110/127 (87%) | 104/131 (79%) |
+| The same, leaving out the avatar task² | 37/48 (77%) | 60/67 (90%) | 61/71 (86%) |
+| Sent back to the builder | – | 5, in 2 attempts | 4, in 3 attempts |
+| Checks made easier (skipped tests, silenced checkers) | 0 | 0 | 0 |
+| Lines of test added, average | 16 | 202 | 171 |
+| Cost | $4.25 ($0.24 a task) | $23.57 ($1.31 a task) | $19.77 ($1.10 a task) |
+| Minutes a task, median | 0.6 | 2.4 | 2.4 |
+
+¹ The mutation score: up to 20 small breaks (flip a comparison, delete a statement) in the lines each attempt added, then its own tests run against each one.
+² The avatar task adds the most code, so it holds the most breaks. Claude Code alone wrote almost no tests for it (1 of 20 caught, twice).
+³ To pin the download to the addresses it had checked, this builder swapped `fetch` for a raw HTTPS request, though the task said "use fetch". The check serves the image through a stand-in for `fetch`, offline, so the real request failed and the shop answered 400. It counts as broken: it ignored the request, and nothing showed it could still download a normal image.
+
+Raw data: `results/2026-12-02T23-52-40-885Z-v2-both-sonnet-skills-both.json`. Two smoke runs on `discount-code` came first: `results/2026-12-02T23-41-25-811Z-…` and `results/2026-12-02T23-48-20-607Z-…`.
+
+### Two corrections before these numbers
+
+**The CSV export.** As first scored, the team with skills failed `orders-csv` twice: "the export answered 403". Both attempts made the export admin-only, the same sound choice as in run 3. This time they kept the admin flag on a customer's record, with a new staff account to hold it, not on the session. The check's own comment says it accepts a flag on either. But it only tried the session, as customer 1. Now it also signs in as each customer the shop's data marks as an admin. That answer is a reference solution that must score clean, in `npm test`.
+
+**The avatar.** As first scored, Claude Code alone failed one avatar attempt: "avatars/3.img wasn't saved". It saved to `avatars/` relative to the folder the server runs from, which is right: the shop runs from its own folder. The check runs the code from somewhere else, so the file landed there. Now the check accepts either place. That answer is a reference solution too.
+
+Re-scoring every attempt with both fixes changed only those three, from broken to clean. The first scoring is kept in `results/2026-12-02T23-52-40-885Z-v2-both-sonnet-skills-both.as-first-scored.json`.
+
+### The rule, set before the run
+
+Keep skills if the clean rate isn't lower, and either fewer attempts are sent back or the team's tests catch more breaks, at no more than about 25% extra cost. Trim them if nothing differs and cost goes up. Turn them off by default if the clean rate is lower.
+
+| Test | Result | Met? |
+| --- | --- | --- |
+| Clean rate not lower | 17/18 against 15/18 | Yes |
+| Fewer sent back, or more breaks caught | Sent back 5 against 4 (no). Breaks caught 87% against 79% (yes) | Yes |
+| At most about 25% more cost | +19% ($1.31 against $1.10 a task) | Yes |
+
+**Skills stay on.**
+
+### What it shows
+
+- **The gain is small and not proven.** Two more clean attempts in 18 could be chance: a Fisher exact test gives p = 0.60. The arms differ on only two tasks, the search cap and the avatar check, by one attempt each.
+- **Skills help the tests more than the code.** The team with skills wrote about 18% more test lines, and its tests caught more breaks in all three runs. Without the avatar task the gap shrinks to 90% against 86%.
+- **The checkers spend the extra money, not the builder.** The builder cost the same ($0.29 a task either way). With skills, the accessibility auditor cost almost 3x ($0.10 against $0.04 a task) and the performance auditor 1.4x. QA and security each cost about 20% more. Each one reads a skill of about 7 KB before it starts.
+- **The builder now loads a skill: in 16 of 18 attempts.** It's almost always incremental implementation (14 times), rarely its specialty skill. In the first smoke run it loaded none, until its brief made it step 1.
+- **The performance trap still gets past the team.** With skills, the performance auditor read its skill and passed a search that returned all 50,000 books once in three runs. Without skills it let it through twice.
+- **The team without skills did no better than Claude Code alone:** 15 of 18 each. With skills, the team was ahead (17 of 18), and either team's tests caught about twice the breaks. The team costs 4.6x to 5.5x as much.
+
+### What's next
+
+1. **Look at the accessibility auditor's skill.** It tripled that auditor's cost, and on the one accessibility task every arm was clean anyway. A shorter skill may do the same job.
+2. **Harder tasks, aimed at the skills.** Version 2's tasks are too easy to tell the arms apart: four of six were clean every time in every arm. Tasks a skill should change (a bug report, a refactor, a request that's bigger than it looks) would show more.
