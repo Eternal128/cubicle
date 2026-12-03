@@ -5,7 +5,7 @@
 //
 // One turn at a time per agent; agents run in parallel with each other.
 import { type CostProfile, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
-import type { Agent, Task } from "../../shared/types.js";
+import type { Agent, Task, TokenUsage } from "../../shared/types.js";
 import type { AgentEvent, AgentRuntime } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { briefFor, type InboxItem, turnPrompt } from "./prompts.js";
@@ -66,10 +66,12 @@ export class Orchestrator {
    * goes straight in and it sees it after its current step. Otherwise it waits
    * in the inbox and starts (or joins) the next turn. `messageId` is the chat
    * message, when there is one, so the UI can show Sent, Waiting and Seen.
+   * `nextTurn` always uses the inbox, for news a running turn can't act on;
+   * `wake: false` leaves it there without starting a turn.
    */
-  notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean } = {}) {
+  notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean; nextTurn?: boolean } = {}) {
     const agent = this.store.agent(agentId);
-    if (agent && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
+    if (agent && !options.nextTurn && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
       if (this.runtime.deliver(agentId, id, liveMessage(from, text))) {
         this.liveSent.set(id, { from, text });
@@ -490,8 +492,8 @@ export class Orchestrator {
           // A builder's or checker's turn counts toward the task it began on (or, if it began
           // on none, the one it holds now). The lead's turns are planning, not any one task.
           const taskId = this.turnTask.get(agentId) ?? agent.taskId;
-          store.updateAgent(agentId, spent);
-          if (taskId && agent.role !== "lead") store.addTaskCost(taskId, agent.role, turn);
+          store.updateAgent(agentId, { ...spent, ...turnTokens(agent, event) });
+          if (taskId && agent.role !== "lead") store.addTaskCost(taskId, agent.role, event.costUsd === null ? null : turn);
         }
         this.turnTask.delete(agentId);
         if (event.summary) store.log(agentId, "result", event.summary);
@@ -521,13 +523,44 @@ function needsTurn(inbox: InboxItem[]): boolean {
  * different or new session starts from zero), so resumed turns aren't
  * counted again and again.
  */
-export function turnCost(agent: Pick<Agent, "costUsd" | "sessionId" | "sessionCost">, done: { costUsd: number; sessionTotal?: true }): Pick<Agent, "costUsd" | "sessionCost"> {
+export function turnCost(
+  agent: Pick<Agent, "costUsd" | "sessionId" | "sessionCost">,
+  done: { costUsd: number | null; sessionTotal?: true },
+): Pick<Agent, "costUsd" | "sessionCost" | "costUnknown"> {
+  // No price reported (Codex): the dollars stay as they were, and the agent's cost is marked unknown rather than shown as $0.
+  if (done.costUsd === null) return { costUsd: agent.costUsd, sessionCost: agent.sessionCost, costUnknown: true };
   if (!done.sessionTotal) return { costUsd: round(agent.costUsd + done.costUsd), sessionCost: agent.sessionCost };
   const before = agent.sessionId && agent.sessionCost?.sessionId === agent.sessionId ? agent.sessionCost.usd : 0;
   const turn = Math.max(0, done.costUsd - before);
   return {
     costUsd: round(agent.costUsd + turn),
     sessionCost: agent.sessionId ? { sessionId: agent.sessionId, usd: done.costUsd } : agent.sessionCost,
+  };
+}
+
+const NO_TOKENS: TokenUsage = { input: 0, cachedInput: 0, output: 0, reasoningOutput: 0 };
+const TOKEN_KEYS = Object.keys(NO_TOKENS) as (keyof TokenUsage)[];
+
+/**
+ * What a finished turn adds to an agent's token count, counted like turnCost:
+ * a session's running total adds only what's new since the last total seen
+ * for that session. A total lower than the last one means the runtime started
+ * counting again, so it's all new.
+ */
+export function turnTokens(
+  agent: Pick<Agent, "sessionId" | "tokens" | "sessionTokens">,
+  done: { tokens?: TokenUsage; sessionTotal?: true },
+): Pick<Agent, "tokens" | "sessionTokens"> {
+  if (!done.tokens) return {};
+  const reported = done.tokens;
+  const sum = (a: TokenUsage, b: TokenUsage) => Object.fromEntries(TOKEN_KEYS.map((k) => [k, a[k] + b[k]])) as unknown as TokenUsage;
+  if (!done.sessionTotal) return { tokens: sum(agent.tokens ?? NO_TOKENS, reported), sessionTokens: agent.sessionTokens };
+  const last = agent.sessionId && agent.sessionTokens?.sessionId === agent.sessionId ? agent.sessionTokens.tokens : NO_TOKENS;
+  const restarted = TOKEN_KEYS.some((k) => reported[k] < last[k]);
+  const turn = restarted ? reported : (Object.fromEntries(TOKEN_KEYS.map((k) => [k, reported[k] - last[k]])) as unknown as TokenUsage);
+  return {
+    tokens: sum(agent.tokens ?? NO_TOKENS, turn),
+    sessionTokens: agent.sessionId ? { sessionId: agent.sessionId, tokens: reported } : agent.sessionTokens,
   };
 }
 

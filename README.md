@@ -137,12 +137,21 @@ Or put the first request right on the command line: `cubicle "Add a dark mode to
 | `--workers <n>` | How many builders, 1 to 8 (default 2) |
 | `--port <n>` | Port for the office (default 4747, or the next free one) |
 | `--repo <path>` | Work on another repo (default: the current folder) |
+| `--branch <name>` | Ship the request as one ticket on your branch (see below) |
 | `--demo` | The simulated team. No API key, no cost |
 | `--no-open` | Don't open the browser |
 
 Tell Dr. Deadline what you'd like built. The lead shows you its plan in **Needs you** first, like Claude Code does: click **Start** (or press <kbd>1</kbd>) to hand out the tasks, or type what to change. Nobody touches the code until you start. Questions from the team come with choices you can click.
 
 Everything else is in **Settings** in the app, and is saved to `.cubicle/config.json` in your repo.
+
+**One ticket, one branch, one pull request.** At work, a ticket often comes with a branch name you have to use. Give it with `--branch`:
+
+```bash
+cubicle --branch feature/PROJ-123-add-retry "PROJ-123: Retry failed uploads three times, and show the retry state"
+```
+
+The lead splits the ticket into parts, and the builders build them at the same time, each in their own copy. Cubicle folds each finished part into your branch, then checks the whole branch (QA, auditors, review) and opens **one** pull request for it. If two parts change the same lines, the builder of the second part resolves the conflict. Cubicle makes the branch from your base branch, or uses it if it's already on GitHub. Switch your own copy off it first: Cubicle never works in your copy. See [ADR 023](docs/decisions/023-tickets.md).
 
 **Or hand work to the team from your own Claude Code.** Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
 
@@ -162,7 +171,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 ```json
 {
   "workers": 2,
-  "costProfile": "balanced",
+  "costProfile": "economy",
   "turnBudgetUsd": 1,
   "agentBudgetUsd": 5,
   "workerAllowedTools": ["Bash(make test:*)"],
@@ -176,7 +185,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | --- | --- | --- |
 | `workers` | 2 | How many builders, 1 to 8 |
 | `team` | Ada (frontend), Linus (backend), Grace (testing), Alan (DevOps), Barbara (docs), … | Name, specialty and model for each builder. When set, its length is the team size |
-| `costProfile` | `balanced` | Which model and effort each role gets. `balanced`: Opus plans, does the last review and audits security; Sonnet builds, tests and does the other audits, at medium effort, and redoes sent-back work at high effort. `economy`: Sonnet for all but security, at low effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort |
+| `costProfile` | `economy` | Which model and effort each role gets. `economy`: Sonnet for every role but the security audit (Opus); builders start at low effort and step up when work is sent back. `balanced`: Opus also plans and does the last review, and builders start at medium effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort. Measured in [bench/gates/RESULTS.md](bench/gates/RESULTS.md) |
 | `model` | set by `costProfile` | One model for every agent, over the profile's choice (the profile still sets effort). A model set for a seat, `leadModel` or a checker wins over both |
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it |
@@ -191,6 +200,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `keepAgentsRunning` | true | When you close Cubicle, agents in the middle of a turn finish it, and Cubicle picks them back up next time |
 | `approvePlans` | true | Show you each plan and wait for Start before handing out tasks |
 | `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
+| `runtime` | `"claude"` | Which agent CLI runs the team: `"claude"` (Claude Code) or `"codex"` (OpenAI's Codex CLI, [experimental](#using-codex-instead-of-claude-code-experimental)) |
 
 Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends (languages, frameworks, and your test, lint and build commands) and tells every agent. It keeps its state in `.cubicle/` and hides that folder from `git status` without changing your `.gitignore`.
 
@@ -213,6 +223,30 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 | <kbd>?</kbd> | All shortcuts |
 
 </details>
+
+## Using Codex instead of Claude Code (experimental)
+
+Cubicle can run the team on [OpenAI's Codex CLI](https://github.com/openai/codex) instead of Claude Code. Same office, same roles, same tools and checks; a different brain.
+
+> **Experimental.** It's built from Codex's source and docs (version 0.173.0) and tested against a fake `codex`, but it hasn't been run against the real CLI yet. Try it on a repo you don't mind, and please [report](https://github.com/Eternal128/cubicle/issues) what happens.
+
+1. Install Codex and sign in: `npm install -g @openai/codex`, then `codex login` (or set `CODEX_API_KEY`).
+2. In `.cubicle/config.json`, add `"runtime": "codex"`. To pick a model, set `"model"` to a Codex model name. Claude names like `"sonnet"` are ignored, so Codex uses its default.
+3. Run `cubicle doctor`. It checks for `codex` and your sign-in instead of Claude Code.
+
+What's different from Claude Code:
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Cost | Dollars, with per-turn and per-agent caps | **Tokens only.** Cost shows as "Unknown", and the $ budgets can't stop an agent. Watch the token counts in each agent's panel |
+| Network for commands | The websites you allow | **None**, for every agent, even with the sandbox off. `npm install` and the like fail, so commit dependencies or install them before you start |
+| Files | Builders write in their desk | The same, with Codex's own sandbox. The lead, reviewer and auditors are read-only |
+| Your Codex config | n/a | `~/.codex/config.toml` and your rules files are ignored, so they can't widen an agent's limits |
+| Messages mid-turn | Delivered right away | Wait for the agent's next turn |
+| Closing Cubicle | Agents finish their turn | Turns stop with Cubicle |
+| Reading key folders (`~/.ssh`) | Blocked | Not blocked (no network to send them anywhere) |
+
+If your ChatGPT account adds "Co-authored-by: Codex" to commits, Cubicle refuses them at the pull request, as it does any AI attribution. Turn that off in your Codex settings, or sign in with an API key. The mapping, and everything that still needs checking against the real CLI, is in [ADR 022](docs/decisions/022-codex-runtime.md).
 
 ## Reports and audit export
 
@@ -266,20 +300,20 @@ The export holds task text and review findings, so treat it like your code: it s
 Cubicle is built so a confused or misbehaving agent can't do real damage:
 
 - **No keys in your history.** Before Cubicle pushes a branch, it scans every commit on it for private keys and API tokens (AWS, GitHub, Anthropic, OpenAI, Stripe, Slack, Google, npm), and refuses to push one, even if a later commit deleted it.
-- **Agents can't push or merge.** `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. Cubicle pushes a builder's own `feat/` branch only when it opens their PR.
+- **Agents can't push or merge.** `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied. Cubicle pushes a builder's own `feat/` branch only when it opens their PR, and your ticket branch only once every part is in and checked.
 - **Each builder works in its own worktree.** The lead can read your repo but can't edit it.
 - **Every command runs in a sandbox.** Agents' commands, and any script they start, use Claude Code's own sandbox: they write only in the agent's desk, can't read `~/.ssh`, `~/.aws` or other key folders, and reach only the websites you allow (package registries to start). An agent that needs another site asks you, and you allow it with one click. If the sandbox can't start, the agent doesn't run. Agents can't edit Claude Code's own config (`.claude/`, `.mcp.json`) to loosen their limits, and QA, the reviewer and the auditors ignore the settings in the branch they check. See [ADR 020](docs/decisions/020-sandboxed-commands.md).
 - **Your shell's secrets stay yours.** Agents don't get tokens, keys, passwords or URLs with passwords in them from your environment, unless you pass them on.
 - **Spending caps** apply per turn and per agent.
 - **It only runs on your own machine.** The server listens only on `127.0.0.1` and rejects requests from other sites. Each agent's tool access needs a secret that changes every run.
-- **No AI attribution in your history.** Cubicle refuses commits with AI co-author lines and branches not named `feat/…`.
+- **No AI attribution in your history.** Cubicle refuses commits with AI co-author lines. It pushes only `feat/…` branches, or a ticket branch you named yourself.
 
 What leaves your machine (no telemetry, ever), how each agent is contained, and the risks that are still yours are in the [threat model](docs/threat-model.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## FAQ
 
 **What does it cost?**
-Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The default `balanced` cost profile keeps Opus for planning, the last review and security, and puts building and testing on Sonnet; each builder and checker also starts every new task with a fresh session, so it doesn't pay to re-read old ones. Set `"costProfile": "max"` for every agent on the top model. The demo costs nothing.
+Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The default `economy` cost profile runs every role on Sonnet except the security audit, which stays on Opus. On Cubicle's benchmark it did every task the all-Opus team did, for about half the cost. Each builder and checker also starts every new task with a fresh session, so it doesn't pay to re-read old ones. Set `"costProfile": "max"` for every agent on the top model. The demo costs nothing.
 
 **Does my code leave my machine?**
 Cubicle runs locally and sends nothing anywhere: no account, no telemetry. The agents are Claude Code, which sends what it reads to Anthropic to do its work, just as when you use Claude Code yourself. Branches and pull requests go to your GitHub. The hosted demo runs entirely in your browser, and a test checks it makes no API calls.
@@ -337,7 +371,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [AGENTS.md](AGENTS.
 - [ ] **Cost per task:** what each task and merged PR cost
 - [ ] **Start from a GitHub issue,** and close it with the PR
 - [ ] **Docker sandboxes:** run each agent in its own container
-- [ ] **More brains:** other coding agents behind the same runtime interface
+- [ ] **More brains:** other coding agents behind the same runtime interface (Codex is in, [experimental](#using-codex-instead-of-claude-code-experimental))
 - [ ] **Windows support,** tested in CI
 
 ## License
