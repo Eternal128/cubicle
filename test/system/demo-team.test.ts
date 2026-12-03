@@ -223,6 +223,49 @@ describe("a demo team", () => {
     expect(store.task(task.id)!.pr).toMatchObject({ conflicts: false, ready: true });
   });
 
+  it("keeps a PR with its author when a check fails outside the code, and sends back only real failures", async () => {
+    const { store, tools, orchestrator } = app;
+    const ws = app.workspace as MemoryWorkspace;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+    const task = store.tasks().find((t) => t.assigneeId === "linus" && t.status === "review")!;
+    await tools.syncPullRequests();
+    const notify = vi.spyOn(orchestrator, "notify");
+    const leadTold = () => notify.mock.calls.filter(([to, , text]) => to === "lead" && text.includes("CI failed")).length;
+    const outside = [{ name: "Vercel", reason: "the service's deploy limit was reached" }];
+
+    ws.setHealth(task.prUrl!, { checks: "passing", failing: [], outside });
+    await tools.syncPullRequests();
+    expect(store.task(task.id)).toMatchObject({ status: "review", pr: { ready: true, failing: [], outside } });
+    expect(leadTold()).toBe(0);
+
+    // It clears.
+    ws.setHealth(task.prUrl!, { outside: undefined });
+    await tools.syncPullRequests();
+    expect(store.task(task.id)!.pr!.outside).toBeUndefined();
+
+    // Then it comes back beside a real failure: one send-back, naming the real one only.
+    ws.setHealth(task.prUrl!, { checks: "failing", failing: ["test (22)"], outside });
+    await tools.syncPullRequests();
+    expect(store.task(task.id)).toMatchObject({ status: "in_progress", note: "Fixing CI: test (22)" });
+    expect(leadTold()).toBeGreaterThan(0); // so the zero above means something
+    await orchestrator.whenIdle();
+    await tools.syncPullRequests();
+    expect(store.task(task.id)!.status).toBe("review");
+
+    // The same check flips from outside to real: sent back then.
+    ws.setHealth(task.prUrl!, { checks: "passing", failing: [], outside });
+    await tools.syncPullRequests();
+    expect(store.task(task.id)!.status).toBe("review");
+    ws.setHealth(task.prUrl!, { checks: "failing", failing: ["Vercel"], outside: undefined });
+    await tools.syncPullRequests();
+    expect(store.task(task.id)).toMatchObject({ status: "in_progress", note: "Fixing CI: Vercel" });
+    await orchestrator.whenIdle();
+  });
+
   it("tells you where a worker's uncommitted work went when their desk is cleared", async () => {
     // With no checkers, a builder keeps their desk until the PR merges. (A checker taking the branch is in qa.test.ts.)
     await app.close();

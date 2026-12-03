@@ -131,6 +131,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     ? new MemoryWorkspace(undefined, undefined, {
         autoMergeMs: options.demoAutoMergeMs,
         reviewFirstPrMs: options.demoReviewMs,
+        outsideFailureOnPr: 2,
         // Like a person: merge only once the task is ready for review (past its checks).
         readyToMerge: (url) => storeRef?.tasks().some((t) => t.prUrl === url && t.status === "review") ?? false,
       })

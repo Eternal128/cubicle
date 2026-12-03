@@ -27,6 +27,8 @@ export interface MemoryWorkspaceOptions {
   hasRemote?: boolean;
   /** Demo: a reviewer comments on the first PR this long after it opens. */
   reviewFirstPrMs?: number;
+  /** Demo: this PR number has a check that failed outside the code. */
+  outsideFailureOnPr?: number;
 }
 
 /** What the demo's pretend reviewer says. */
@@ -202,7 +204,7 @@ export class MemoryWorkspace implements Workspace {
       const [url, pr] = existing;
       // The author pushed again. Checks pass; a pending review waits for the author to answer it (see replyToPullRequest),
       // since a push for something else (a check's changes) doesn't answer the reviewer.
-      pr.health = { ...pr.health, checks: "passing", failing: [], conflicts: false };
+      pr.health = { ...pr.health, checks: "passing", failing: [], outside: undefined, conflicts: false };
       return { url, number: Number(url.split("/").pop()) };
     }
 
@@ -216,7 +218,13 @@ export class MemoryWorkspace implements Workspace {
       state: "open",
       feedback: [],
       awaitingFix: reviewed,
-      health: { review: reviewed ? "pending" : "approved", checks: "passing", failing: [], conflicts: false },
+      health: {
+        review: reviewed ? "pending" : "approved",
+        checks: "passing",
+        failing: [],
+        conflicts: false,
+        ...(number === this.options.outsideFailureOnPr ? { outside: [{ name: "Vercel", reason: "the service's deploy limit was reached" }] } : {}),
+      },
     });
     if (reviewed) {
       later(this.options.reviewFirstPrMs!, () =>

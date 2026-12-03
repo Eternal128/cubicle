@@ -238,6 +238,8 @@ export interface PrStatus {
   checks: "none" | "pending" | "passing" | "failing";
   /** Names of the failing checks. */
   failing: string[];
+  /** Checks that failed for a reason no code change can fix (a service's limit). They count as not run. */
+  outside?: { name: string; reason: string }[];
   conflicts: boolean;
   /** Nothing is blocking it: no conflicts, checks green, approved or no review needed. You can merge. */
   ready: boolean;

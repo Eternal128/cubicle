@@ -5,6 +5,8 @@ import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
+import { z } from "zod";
+import { checkOutsideReason } from "../core/pr-health.js";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
@@ -519,17 +521,20 @@ export function parseNameStatus(out: string): FileChange[] {
     });
 }
 
-interface GhCheck {
-  name?: string;
-  context?: string;
-  status?: string;
-  conclusion?: string;
-  state?: string;
-}
+// A field we can't read is left out, never the whole check: a failure stays a failure.
+const ghText = z.string().optional().catch(undefined);
+// A check run has name, status, conclusion; a commit status has context, state, description, targetUrl.
+const ghCheck = z
+  .object({ name: ghText, context: ghText, status: ghText, conclusion: ghText, state: ghText, description: ghText, targetUrl: ghText })
+  .catch({});
+const ghHealth = z
+  .object({ reviewDecision: ghText, mergeable: ghText, statusCheckRollup: z.array(ghCheck).optional().catch(undefined) })
+  .catch({});
+type GhCheck = z.infer<typeof ghCheck>;
 
 /** `gh pr view --json reviewDecision,mergeable,statusCheckRollup` → PR health. */
 export function parseHealth(json: unknown): PullRequestHealth {
-  const data = (json ?? {}) as { reviewDecision?: string; mergeable?: string; statusCheckRollup?: GhCheck[] | null };
+  const data = ghHealth.parse(json);
   const review =
     data.reviewDecision === "APPROVED"
       ? "approved"
@@ -538,16 +543,25 @@ export function parseHealth(json: unknown): PullRequestHealth {
         : data.reviewDecision === "REVIEW_REQUIRED"
           ? "pending"
           : "none";
-  const checks = Array.isArray(data.statusCheckRollup) ? data.statusCheckRollup : [];
+  const all = data.statusCheckRollup ?? [];
   const failed = (c: GhCheck) =>
     ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(c.conclusion ?? "") ||
     ["FAILURE", "ERROR"].includes(c.state ?? "");
   const running = (c: GhCheck) => (c.status !== undefined && c.status !== "COMPLETED") || c.state === "PENDING" || c.state === "EXPECTED";
-  const failing = checks.filter(failed).map((c) => c.name ?? c.context ?? "a check");
+  const nameOf = (c: GhCheck) => c.name ?? c.context ?? "a check";
+  // A check that failed outside the code counts as not run: the others decide.
+  const outside: NonNullable<PullRequestHealth["outside"]> = [];
+  const checks = all.filter((c) => {
+    const reason = failed(c) ? checkOutsideReason(c) : null;
+    if (reason) outside.push({ name: nameOf(c), reason });
+    return !reason;
+  });
+  const failing = checks.filter(failed).map(nameOf);
   return {
     review,
     checks: checks.length === 0 ? "none" : failing.length > 0 ? "failing" : checks.some(running) ? "pending" : "passing",
     failing: [...new Set(failing)],
+    ...(outside.length > 0 ? { outside } : {}),
     conflicts: data.mergeable === "CONFLICTING",
   };
 }
