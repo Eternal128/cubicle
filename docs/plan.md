@@ -242,6 +242,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 014 | **The debrief** | One card for what happened while you were away, worked out in the browser from existing state and a remembered visit. Opens by itself after 10+ minutes away if anything happened; <kbd>w</kbd> any time. |
 | 015 | **Session replay** | `events.jsonl` (or memory, in demos) served at `/api/history`; the browser rebuilds each moment with the live reducer, on a timeline with quiet stretches squeezed to 5 s. Read-only. |
 | 016 | **Cost per task** | A costs panel (top-bar spend, or $) shows what each task cost and who spent it, each agent against their budget, and the average per merged PR. Tasks record start and done times. (Bet) |
+| 017 | **Start from a GitHub issue** | Hand an open issue to the lead from the chat; Cubicle fetches and quotes it as untrusted text; `create_task` links it only if handed over; the PR body gets `Closes #N`. |
 | 018 | **A code reviewer whose verdict Cubicle checks** | After QA, a read-only reviewer judges the diff against the spec; Cubicle checks the verdict matches the findings and the branch didn't change. (Bet) |
 | 019 | **Auditors, and a room for every checker** | Security, accessibility and performance auditors share the reviewer's checked hand-back; tasks reach the ones they need, in a fixed order. Each checker gets a room; speech shows as one caption line. (Bet) |
 | 023 | **Tickets** | One branch you name, built in parts by every worker at once. Cubicle folds each finished part in, then checks the whole branch and opens one PR. (Proposed) |

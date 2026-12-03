@@ -1,8 +1,9 @@
-import { type FormEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type RefObject, Suspense, useEffect, useRef, useState } from "react";
 import type { Agent, Message, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { clock } from "../ui/time.js";
+import { IssuePicker, PanelSkeleton } from "./lazy.js";
 
 const DEMO_PROMPTS = ["Polish the store before launch: dark mode, a shipping estimate at checkout, and tests for the cart total."];
 const REAL_PROMPTS = [
@@ -29,6 +30,7 @@ export function ChatPanel({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [picking, setPicking] = useState(false);
   const listRef = useRef<HTMLOListElement>(null);
   const byId = new Map(state.agents.map((a) => [a.id, a]));
 
@@ -89,6 +91,11 @@ export function ChatPanel({
 
       {!readOnly && (
         <>
+          {picking && (
+            <Suspense fallback={<PanelSkeleton rows={3} />}>
+              <IssuePicker leadName={lead?.name ?? "the lead"} onClose={() => setPicking(false)} />
+            </Suspense>
+          )}
           <div className="composer-to">
             <label htmlFor="chat-to">To</label>
             <select id="chat-to" value={to?.id ?? ""} onChange={(e) => setToId(e.target.value)}>
@@ -99,6 +106,9 @@ export function ChatPanel({
                 </option>
               ))}
             </select>
+            <button className="btn small chat-issues" onClick={() => setPicking((p) => !p)} aria-expanded={picking}>
+              From an issue
+            </button>
             {to && <span className="composer-hint">{deliveryHint(to, state.running)}</span>}
           </div>
           <form className="composer" onSubmit={onSubmit}>

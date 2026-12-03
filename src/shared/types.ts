@@ -230,6 +230,17 @@ export interface Task {
   /** When work on it first started (in progress), and when it was done. */
   startedAt?: number;
   doneAt?: number;
+  /** The GitHub issue this task resolves: its pull request closes it. */
+  issue?: number;
+}
+
+/** An open GitHub issue you can hand to the team. */
+export interface Issue {
+  number: number;
+  title: string;
+  body: string;
+  labels: string[];
+  url: string;
 }
 
 /** How an open pull request is doing. */
@@ -316,6 +327,8 @@ export interface TeamState {
   stack?: ProjectStack | null;
   /** Agents that kept working while Cubicle was closed, picked back up at this start. */
   resumed?: { names: string[]; at: number } | null;
+  /** GitHub issues the human handed to the lead that no task has linked yet. */
+  handedIssues?: number[];
   running: boolean;
   demo: boolean;
   agents: Agent[];

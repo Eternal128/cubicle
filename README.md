@@ -143,6 +143,8 @@ Or put the first request right on the command line: `cubicle "Add a dark mode to
 
 Tell Dr. Deadline what you'd like built. The lead shows you its plan in **Needs you** first, like Claude Code does: click **Start** (or press <kbd>1</kbd>) to hand out the tasks, or type what to change. Nobody touches the code until you start. Questions from the team come with choices you can click.
 
+Or pick work from your backlog: **From an issue** in the chat lists your repo's open GitHub issues. Hand one to the lead, and the pull request that comes back closes it (`Closes #N`).
+
 Everything else is in **Settings** in the app, and is saved to `.cubicle/config.json` in your repo.
 
 **One ticket, one branch, one pull request.** At work, a ticket often comes with a branch name you have to use. Give it with `--branch`:

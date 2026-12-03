@@ -131,9 +131,14 @@ export function TopBar({
                 {spend(totalCost(state), costUnknown(state))}
               </span>
             )}
-            <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
+            <button
+              className={`btn run-btn ${state.running ? "" : "primary"}`}
+              onClick={toggleTeam}
+              disabled={busy}
+              aria-label={state.running ? "Stop team" : "Start team"}
+            >
               <Icon name={state.running ? "stop" : "play"} />
-              {state.running ? "Stop team" : "Start team"}
+              <span className="btn-label">{state.running ? "Stop team" : "Start team"}</span>
             </button>
             {onCatchUp && (
               <button className="icon-btn" onClick={onCatchUp} aria-haspopup="dialog" aria-label="Catch up: what happened since you last looked (w)" title="Catch up (w)">
@@ -167,7 +172,7 @@ export function TopBar({
               </button>
             )}
             {onOpenHelp && (
-              <button className="icon-btn" onClick={onOpenHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
+              <button className="icon-btn help-btn" onClick={onOpenHelp} aria-label="Keyboard shortcuts (?)" title="Keyboard shortcuts (?)">
                 <Icon name="question" />
               </button>
             )}

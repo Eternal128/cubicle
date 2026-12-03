@@ -11,7 +11,7 @@ import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
 import { CHECKERS } from "../../shared/checkers.js";
 import { configSchema, type Settings } from "../../shared/schemas.js";
-import type { HistoryEvent, ServerEvent, SetupCheck } from "../../shared/types.js";
+import type { HistoryEvent, Issue, ServerEvent, SetupCheck } from "../../shared/types.js";
 import { recordHistory } from "../../server/core/history.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
 import { DEMO_CHECKS } from "../../server/core/setup.js";
@@ -125,5 +125,15 @@ export const actions = {
   consoleRead: async (id: string, since: number): Promise<ConsoleRead | null> => consoles.read(id, since),
   consoleStop: (id: string) => attempt(() => consoles.stop()),
   syncPullRequests: () => attempt(() => host.syncPullRequests()),
+  issues: async (): Promise<{ issues: Issue[] | null }> => ({ issues: await host.listIssues() }),
+  startIssue: async (n: number): Promise<string | null> => {
+    try {
+      await host.startIssue(n);
+      ensureRunning();
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  },
   history: async (): Promise<HistoryEvent[]> => history(),
 };
