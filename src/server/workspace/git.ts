@@ -46,8 +46,23 @@ async function exec(cmd: string, args: string[], cwd: string, extraEnv: Record<s
  * For git commands Cubicle runs in (or into) a desk. A desk's branch is the
  * agents' work, hook scripts included (a tracked core.hooksPath like .husky),
  * and Cubicle's own git runs with your full environment: so no hooks there.
+ * Nor any git run inside a nested repo the desk holds: that git reads the
+ * nested repo's own config, which an agent wrote (a clean filter, a fetch
+ * command). Status and diff in a desk also pass --ignore-submodules=all,
+ * since a .gitmodules file outranks diff.ignoreSubmodules.
  */
-export const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "-c", "core.fsmonitor=false"];
+export const NO_HOOKS = [
+  "-c",
+  `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "submodule.recurse=false",
+  "-c",
+  "fetch.recurseSubmodules=false",
+  "-c",
+  "diff.ignoreSubmodules=all",
+];
 
 /**
  * Is `path` a git worktree of the repo at `root`, and really its own? An agent
@@ -173,10 +188,44 @@ export class GitWorkspace implements Workspace {
    */
   private async trustDesk(path: string, workerName: string): Promise<TrustedDesk> {
     const desk = await checkDesk(path, this.root, this.rootCommonDir);
-    if (desk) return desk;
+    if (desk) {
+      // An agent that can write its own git folder could point the desk's HEAD
+      // at the base branch; then Cubicle's own merges (catching up, folding)
+      // would land on it. Read from the file, so no git runs to tell.
+      const head = readFileSync(join(desk.gitDir, "HEAD"), "utf8").trim();
+      if (head === `ref: refs/heads/${this.baseBranch}`) {
+        throw new Error(
+          `${workerName}'s desk at ${path} is on ${this.baseBranch} (its HEAD was moved there), so Cubicle ran no git there: it would have merged into ${this.baseBranch}. The folder was left where it is. Move or delete it yourself, then try again.`,
+        );
+      }
+      await this.refuseNestedRepos(desk, workerName, await deskGit(desk, "ls-files", "--stage", "-z"));
+      return desk;
+    }
     throw new Error(
       `${workerName}'s desk at ${path} isn't a git worktree of this repo (its .git points somewhere else), so Cubicle ran no git there. The folder was left where it is. Move or delete it yourself, then try again.`,
     );
+  }
+
+  /**
+   * Throws if the desk records a nested repo (a submodule entry, mode 160000)
+   * that has a .git of its own on disk. Merge, stash and status look inside
+   * one by running git there, and that git reads the nested repo's config,
+   * which an agent wrote: a clean filter would run as Cubicle, with your
+   * environment. No flag turns that off for every command, so Cubicle runs no
+   * git in such a desk. `listing` is ls-files --stage -z or ls-tree -r -z
+   * output; neither looks inside a nested repo.
+   */
+  private async refuseNestedRepos(desk: TrustedDesk, workerName: string, listing: string): Promise<void> {
+    for (const entry of listing.split("\0")) {
+      const tab = entry.indexOf("\t");
+      if (tab < 0 || !entry.startsWith("160000 ")) continue;
+      const at = entry.slice(tab + 1);
+      if (existsSync(join(desk.workTree, at, ".git"))) {
+        throw new Error(
+          `${workerName}'s desk at ${desk.path} holds a nested git repo at ${at} (recorded as a submodule), so Cubicle ran no git there: git would run that repo's own config. The folder was left where it is. Remove ${at}/.git or the submodule entry, then try again.`,
+        );
+      }
+    }
   }
 
   private async branchExists(branch: string): Promise<boolean> {
@@ -296,7 +345,7 @@ export class GitWorkspace implements Workspace {
    * the desk, if something can't be saved.
    */
   private async saveUncommitted(desk: TrustedDesk, workerName: string): Promise<string | null> {
-    const status = await deskGit(desk, "status", "--porcelain", "--untracked-files=all").catch(() => null);
+    const status = await deskGit(desk, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all").catch(() => null);
     if (status === null) return null; // Not a working checkout any more: nothing git can save.
     const branch = await deskGit(desk, "symbolic-ref", "-q", "--short", "HEAD").catch(() => null);
     const notes: string[] = [];
@@ -422,16 +471,18 @@ export class GitWorkspace implements Workspace {
     const base = this.hasRemote ? `origin/${this.baseBranch}` : this.baseBranch;
     const desk = await this.trustDesk(path, workerName);
     if (this.hasRemote) await deskGit(desk, "fetch", "--quiet", "origin", this.baseBranch);
-    return this.mergeIn(desk, base);
+    return this.mergeIn(desk, base, workerName);
   }
 
   async mergeTicket(workerName: string, ticketBranch: string): Promise<{ conflicts: string[] }> {
     const path = this.deskPath(workerName);
-    return this.mergeIn(await this.trustDesk(path, workerName), ticketBranch);
+    return this.mergeIn(await this.trustDesk(path, workerName), ticketBranch, workerName);
   }
 
   /** Merges `ref` into the checkout at `path`, leaving conflicts in place for whoever works there. */
-  private async mergeIn(desk: TrustedDesk, ref: string): Promise<{ conflicts: string[] }> {
+  private async mergeIn(desk: TrustedDesk, ref: string, workerName: string): Promise<{ conflicts: string[] }> {
+    // What's merged in can add a submodule entry where the desk has a nested repo.
+    await this.refuseNestedRepos(desk, workerName, await deskGit(desk, "ls-tree", "-r", "-z", ref));
     try {
       await deskGit(desk, "merge", "--no-edit", ref);
       return { conflicts: [] };
@@ -443,7 +494,7 @@ export class GitWorkspace implements Workspace {
   }
 
   private async unmerged(desk: TrustedDesk): Promise<string[]> {
-    const out = await deskGit(desk, "diff", "--name-only", "--diff-filter=U").catch(() => "");
+    const out = await deskGit(desk, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=all").catch(() => "");
     return out.split("\n").filter(Boolean);
   }
 
@@ -605,7 +656,7 @@ export class GitWorkspace implements Workspace {
   async uncommitted(workerName: string): Promise<string[]> {
     const path = this.deskPath(workerName);
     const desk = await this.trustDesk(path, workerName);
-    const out = await deskGit(desk, "status", "--porcelain", "--untracked-files=all");
+    const out = await deskGit(desk, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all");
     // exec trims, so the first line may have lost its leading space: drop the status column by pattern.
     return out ? out.split("\n").map((l) => l.replace(/^\s*\S{1,2}\s+/, "")) : [];
   }
