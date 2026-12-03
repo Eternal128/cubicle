@@ -2,7 +2,7 @@
 // the gh CLI for pull requests. Every command runs with an argument list,
 // never through a shell, so task titles can't inject anything.
 import { execFile, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
@@ -110,6 +110,17 @@ export interface TrustedDesk {
   workTree: string;
 }
 
+/** The real path of the folder `path` would sit in, resolving symlinks in the part of it that exists. */
+function realParent(path: string): string {
+  let dir = dirname(path);
+  const rest: string[] = [];
+  while (!existsSync(dir) && dirname(dir) !== dir) {
+    rest.unshift(basename(dir));
+    dir = dirname(dir);
+  }
+  return join(realpathSync(dir), ...rest);
+}
+
 /** The real path of the root's shared git folder. It can't change while Cubicle runs. */
 async function commonDirOf(root: string): Promise<string> {
   return realpathSync(resolve(root, await exec("git", [...NO_HOOKS, "rev-parse", "--git-common-dir"], root)));
@@ -135,6 +146,7 @@ export class GitWorkspace implements Workspace {
     private readonly hasGh: boolean,
     private readonly commandEnv: () => Record<string, string>,
     private readonly rootCommonDir: string,
+    private readonly now: () => number = Date.now,
   ) {}
 
   /**
@@ -143,7 +155,7 @@ export class GitWorkspace implements Workspace {
    * shell minus its secrets, plus what you configured), since a desk holds
    * agent-written code. The caller builds it; this adapter can't import the runtime's.
    */
-  static async open(dir: string, baseBranch: string | undefined, commandEnv: () => Record<string, string>): Promise<GitWorkspace> {
+  static async open(dir: string, baseBranch: string | undefined, commandEnv: () => Record<string, string>, now: () => number = Date.now): Promise<GitWorkspace> {
     let root: string;
     try {
       root = await exec("git", ["rev-parse", "--show-toplevel"], dir);
@@ -162,7 +174,7 @@ export class GitWorkspace implements Workspace {
       () => false,
     );
     const rootCommonDir = await commonDirOf(root);
-    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv, rootCommonDir);
+    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv, rootCommonDir, now);
     await workspace.hideCubicleDir();
     return workspace;
   }
@@ -240,7 +252,9 @@ export class GitWorkspace implements Workspace {
   async createDesk(workerName: string, branch: string, from = this.baseBranch): Promise<Desk> {
     const path = this.deskPath(workerName);
     let saved: string | null = null;
-    if (existsSync(path)) {
+    // A folder a removal left half done (no working git link) is moved aside by
+    // removeDesk, so the worktree below can be made fresh. It runs no git there.
+    if (existsSync(path) && !this.halfRemoved(path)) {
       const desk = await this.trustDesk(path, workerName);
       const current = await deskGit(desk, "rev-parse", "--abbrev-ref", "HEAD").catch(() => null);
       if (current === branch) {
@@ -254,8 +268,8 @@ export class GitWorkspace implements Workspace {
         if (on === branch || on === null) return { path, branch };
         throw new Error(`${workerName}'s desk is in the middle of a merge or rebase on ${on}. Finish or abort it there first.`);
       }
-      saved = await this.removeDesk(workerName);
     }
+    if (existsSync(path)) saved = await this.removeDesk(workerName);
     mkdirSync(join(this.root, ".cubicle", "desks"), { recursive: true });
     const args = (await this.branchExists(branch))
       ? ["worktree", "add", path, branch]
@@ -309,16 +323,24 @@ export class GitWorkspace implements Workspace {
     const path = this.deskPath(workerName);
     let saved: string | null = null;
     if (existsSync(path)) {
-      const desk = await this.trustDesk(path, workerName);
-      // Never throw away work: anything the worker didn't commit is stashed
-      // first. If that fails, the desk stays, and so does the work.
-      saved = await this.saveUncommitted(desk, workerName);
-      const failed = await exec("git", ["worktree", "remove", "--force", path], this.root).then(
-        () => null,
-        (error: Error) => error.message,
-      );
-      // Said, not swallowed: a desk left behind (half removed, say) needs you.
-      if (failed && existsSync(path)) {
+      let failed: string | null = null;
+      if (!this.halfRemoved(path)) {
+        const desk = await this.trustDesk(path, workerName);
+        // Never throw away work: anything the worker didn't commit is stashed
+        // first. If that fails, the desk stays, and so does the work.
+        saved = await this.saveUncommitted(desk, workerName);
+        failed = await exec("git", ["worktree", "remove", "--force", path], this.root).then(
+          () => null,
+          (error: Error) => error.message,
+        );
+      }
+      // Still there with no working git link: a removal failed partway (or the
+      // folder was never a desk). Move it aside, since it may hold work.
+      if (existsSync(path) && this.halfRemoved(path)) {
+        const moved = this.moveAside(path, workerName);
+        saved = saved ? `${saved} ${moved}` : moved;
+      } else if (failed && existsSync(path)) {
+        // Said, not swallowed: a desk left behind needs you.
         throw new Error(`Couldn't remove ${workerName}'s desk at ${path}: ${failed}${saved ? ` (Before that: ${saved})` : ""}`);
       }
     }
@@ -331,6 +353,57 @@ export class GitWorkspace implements Workspace {
     if (!existsSync(path)) return;
     const desk = await this.trustDesk(path, workerName);
     await deskGit(desk, "checkout", "--quiet", "--detach");
+  }
+
+  /**
+   * Whether the desk folder at `path` was left half removed, told without
+   * running any git there: it has no .git at all, or its .git file points into
+   * this repo's worktrees folder at an entry git no longer has (pruned). Such a
+   * folder can't steer git anywhere, so it's safe to move aside. A .git that
+   * points anywhere else is not this: trustDesk refuses it and leaves it alone.
+   */
+  private halfRemoved(path: string): boolean {
+    const dotGit = join(path, ".git");
+    let isFile: boolean;
+    try {
+      isFile = lstatSync(dotGit).isFile();
+    } catch {
+      return true; // no .git at all
+    }
+    if (!isFile) return false;
+    const line = /^gitdir: (.+)$/m.exec(readFileSync(dotGit, "utf8"));
+    if (!line) return false;
+    const target = resolve(path, line[1]!.trim());
+    if (existsSync(target)) return false;
+    return realParent(target) === join(this.rootCommonDir, "worktrees");
+  }
+
+  /**
+   * Renames a desk folder to .cubicle/desks/.stale-<name>-<time>. Never deletes
+   * it. Its .git file is renamed too: it names the worktree folder git will
+   * give the next desk of the same name, so left as it was, the moved folder
+   * would turn into a second checkout of that new desk. Says where it went.
+   */
+  private moveAside(path: string, workerName: string): string {
+    const base = join(dirname(path), `.stale-${workerName.toLowerCase()}-${this.now()}`);
+    let target = base;
+    for (let n = 2; existsSync(target); n++) target = `${base}-${n}`;
+    try {
+      renameSync(path, target);
+    } catch (error) {
+      throw new Error(`${workerName}'s desk folder ${path} is half-removed and couldn't be moved aside (${(error as Error).message}). Move or delete that folder yourself, then try again.`);
+    }
+    const link = join(target, ".git");
+    let unlinked = false;
+    try {
+      if (lstatSync(link).isFile()) {
+        renameSync(link, join(target, ".git.cubicle-stale"));
+        unlinked = true;
+      }
+    } catch {
+      // No .git left in it: nothing to unlink.
+    }
+    return `${workerName}'s desk folder was left half-removed (it wasn't a working checkout), so Cubicle moved it to ${target} instead of deleting it.${unlinked ? " Its .git file is now .git.cubicle-stale, so git there won't touch any desk." : ""} Look there for unsaved work, and delete it when you're done.`;
   }
 
   /** The branch a rebase under way is rebasing, if git recorded it. */

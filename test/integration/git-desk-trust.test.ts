@@ -128,14 +128,17 @@ describe("a desk redirected at a git folder the agent controls", () => {
     expect(readFileSync(join(desk.path, "keep.txt"), "utf8")).toBe("mine\n");
   });
 
-  it("refuses a plain folder sitting where the desk should be, and leaves it alone", async () => {
+  it("moves a plain folder sitting where the desk should be aside, and keeps its files", async () => {
     const ws = await open(repo);
     const path = ws.deskPath("Ada");
     const { mkdirSync } = await import("node:fs");
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, "note.txt"), "hi\n");
-    await expect(ws.createDesk("Ada", "feat/plain")).rejects.toThrow(/left where it is/);
-    expect(existsSync(join(path, "note.txt"))).toBe(true);
+    const desk = await ws.createDesk("Ada", "feat/plain");
+    const moved = /moved it to (\S+) instead/.exec(desk.saved ?? "")?.[1];
+    expect(moved).toBeDefined();
+    expect(readFileSync(join(moved!, "note.txt"), "utf8")).toBe("hi\n");
+    expect(existsSync(join(path, "note.txt"))).toBe(false);
   });
 
   it("names the desk and its path in the error", async () => {

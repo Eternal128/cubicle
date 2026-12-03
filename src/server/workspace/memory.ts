@@ -91,7 +91,8 @@ export class MemoryWorkspace implements Workspace {
       }
     }
     const before = this.desks.get(workerName);
-    const saved = before && (before.branch !== branch || this.detached.has(workerName)) ? await this.removeDesk(workerName) : null;
+    // A half-removed desk folder is moved aside, whatever branch it was on, as the git workspace does.
+    const saved = this.halfRemoved.has(workerName) || (before && (before.branch !== branch || this.detached.has(workerName))) ? await this.removeDesk(workerName) : null;
     this.detached.delete(workerName);
     const desk: Desk = { path: `${this.root}/.cubicle/desks/${workerName.toLowerCase()}`, branch, ...(saved ? { saved } : {}) };
     this.desks.set(workerName, desk);
@@ -178,11 +179,24 @@ export class MemoryWorkspace implements Workspace {
     return { started: startedPromise, release: () => { this.removeGate = null; release(); } };
   }
 
+  /** Test and demo helper: workers whose desk folder is left half-removed (not a working checkout). */
+  readonly halfRemoved = new Set<string>();
+  /** Where half-removed desk folders were moved to, in order (tests). */
+  readonly movedAside: string[] = [];
+
   async removeDesk(workerName: string): Promise<string | null> {
     this.calls.push(`removeDesk ${workerName}`);
     if (this.removeGate) {
       this.removeGate.started();
       await this.removeGate.open;
+    }
+    if (this.halfRemoved.delete(workerName)) {
+      this.desks.delete(workerName);
+      this.detached.delete(workerName);
+      this.dirty.delete(workerName); // the folder went aside, files and all
+      const target = `${this.root}/.cubicle/desks/.stale-${workerName.toLowerCase()}-${this.movedAside.length + 1}`;
+      this.movedAside.push(target);
+      return `${workerName}'s desk folder was left half-removed (it wasn't a working checkout), so Cubicle moved it to ${target} instead of deleting it. Look there for unsaved work, and delete it when you're done.`;
     }
     const branch = this.desks.get(workerName)?.branch;
     this.desks.delete(workerName);
