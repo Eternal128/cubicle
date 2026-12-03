@@ -58,6 +58,16 @@ test("the hosted demo plans what you actually ask for, with a caption of who is 
   await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
 });
 
+test("Keep planning on the plan card sends the change you typed", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await expect(needsYou).toContainText("Here's my plan", { timeout: 30_000 });
+  await needsYou.getByLabel(/Your answer to/).fill("Do the cart tests first");
+  await needsYou.getByRole("button", { name: /^Keep planning/ }).click();
+  await expect(page.locator(".msg").filter({ hasText: 'Noted: "Do the cart tests first"' })).toBeVisible({ timeout: 30_000 });
+});
+
 test("the team can be changed in Settings, and the office follows", async ({ page }) => {
   await page.goto("/?speed=fast");
   await expect(page.locator(".pixel-person")).toHaveCount(8); // the lead, Ada, Linus, and five checkers in their rooms
@@ -177,6 +187,39 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   expect(box!.x + box!.width).toBeLessThanOrEqual(width);
   const send = await page.getByRole("button", { name: "Send" }).boundingBox();
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
+});
+
+test("people on the sofa share one row of names, and no two name tags overlap", async ({ page }) => {
+  // It waits for the whole demo to finish, so it needs more than the usual 60 seconds.
+  test.setTimeout(150_000);
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Add a worker" }).click();
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText(/Saved \(for this visit\)/)).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.locator(".suggestion").first().click();
+  const needsYou = page.getByRole("region", { name: /Needs you/ });
+  await needsYou.getByRole("button", { name: /^Start/ }).click({ timeout: 30_000 }); // the plan waits for a go-ahead
+  await needsYou.getByRole("list", { name: /business days/ }).getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
+  // Everyone done: the three workers end up on the sofa.
+  const lounge = page.locator(".tag-lounge");
+  await expect(lounge).toContainText(/Ada.*Grace.*Linus|Ada.*Linus.*Grace|Grace.*Ada.*Linus|Grace.*Linus.*Ada|Linus.*Ada.*Grace|Linus.*Grace.*Ada/, { timeout: 90_000 });
+
+  const tags = await page.locator("svg.office .tag").evaluateAll((els) =>
+    els.map((el) => {
+      const b = el.getBoundingClientRect();
+      return { name: el.textContent ?? "", l: b.left, t: b.top, r: b.right, b: b.bottom };
+    }),
+  );
+  const overlaps = tags.flatMap((a, i) => tags.slice(i + 1).filter((b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b).map((b) => `${a.name} × ${b.name}`));
+  expect(overlaps).toEqual([]);
+  // A name in the shared row still opens that person's desk, by mouse or keyboard.
+  await expect(lounge.getByRole("button", { name: "Open Grace's desk" })).toBeVisible();
+  await lounge.getByText("Grace").click();
+  await expect(page.getByRole("dialog", { name: /Grace/ })).toBeVisible();
 });
 
 test("a number key picks a choice without also opening an agent", async ({ page }) => {
