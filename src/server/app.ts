@@ -64,6 +64,8 @@ export interface AppOptions {
 
 export interface App {
   url: string;
+  /** The port the server listens on (the next free one if the one asked for was taken). */
+  port: number;
   /** A new id every run, served at /api/office and written to .cubicle/server.json, so `cubicle mcp` finds this office and not another. */
   instance: string;
   /** An agent's MCP secret (tests use it to act as an agent). */
@@ -269,6 +271,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   return {
     url: `http://localhost:${port}`,
+    port,
     instance,
     mcpToken: tokenFor,
     store,

@@ -111,6 +111,7 @@ describe("cubicle doctor", () => {
     const checks = await runChecks("/tmp", machine({ "git --version": "git version 2", "claude --version": "2" }), "v22.17.0", LINUX);
     expect(checks.find((c) => c.name === "Repository")).toMatchObject({ ok: false });
     expect(checks.some((c) => c.name === "Base branch")).toBe(false);
+    expect(checks.some((c) => c.name === "GitHub remote")).toBe(false); // there's no repo to have a remote
     expect(formatChecks(checks).ok).toBe(false);
   });
 });

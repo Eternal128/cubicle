@@ -139,7 +139,8 @@ async function main() {
   console.log(`\n  Cubicle ${pkg.version}${demo ? "  (demo: simulated team, no cost)" : ""}`);
   console.log(`  Repo:   ${app.workspace.repoName}${demo ? "" : `  (${app.workspace.root})`}`);
   console.log(`  Team:   ${team}`);
-  console.log(`  Office: ${app.url}`);
+  // The port the server really took (reading it back from the URL loses port 80).
+  console.log(`  Office: ${app.url}${port !== 0 && app.port !== port ? `  (port ${port} was busy)` : ""}`);
   if (app.tightened.length > 0) console.log(`\n  Made .cubicle/ private: it holds secrets, and others on this machine could read it.`);
   if (app.withheldEnv.length > 0) {
     const names = app.withheldEnv.length > 6 ? `${app.withheldEnv.slice(0, 6).join(", ")} and ${app.withheldEnv.length - 6} more` : app.withheldEnv.join(", ");

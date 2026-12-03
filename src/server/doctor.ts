@@ -93,15 +93,18 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     add(await sandboxCheck(run, repoDir, options));
   }
 
+  // Outside a repo there's no remote to look for; the Repository line already says what to do.
   const origin = root ? await attempt(run, "git", ["remote", "get-url", "origin"], root) : null;
   const slug = origin ? githubRepoPath(origin) : null;
-  add({
-    name: "GitHub remote",
-    ok: slug !== null,
-    detail: slug ?? (origin ? `origin is not on GitHub (${origin})` : "no origin remote"),
-    fix: "Optional. Without it, finished work waits on local branches for you to review.",
-    required: false,
-  });
+  if (root) {
+    add({
+      name: "GitHub remote",
+      ok: slug !== null,
+      detail: slug ?? (origin ? `origin is not on GitHub (${origin})` : "no origin remote"),
+      fix: "Optional. Without it, finished work waits on local branches for you to review.",
+      required: false,
+    });
+  }
 
   if (slug) {
     const gh = await attempt(run, "gh", ["auth", "status"], root ?? repoDir);
