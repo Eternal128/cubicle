@@ -363,6 +363,29 @@ describe("githubRepoPath", () => {
   });
 });
 
+describe("the event log", () => {
+  it("rotates past a size, keeps the newest few, and never loses the order", async () => {
+    const { FilePersistence } = await import("../../src/server/persistence.js");
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-events-")));
+    const persistence = new FilePersistence(dir, { rotateBytes: 400, keep: 2 });
+    for (let i = 0; i < 400; i++) persistence.append([JSON.stringify({ at: i, type: "team", running: true })]);
+
+    const rotated = persistence.rotated();
+    expect(rotated.length).toBe(2);
+    const current = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n");
+    // What's kept is the newest events, in order, across the rotated files and the current one.
+    const kept = [...rotated, join(dir, "events.jsonl")].flatMap((f) => readFileSync(f, "utf8").trim().split("\n")).map((l) => (JSON.parse(l) as { at: number }).at);
+    expect(kept).toEqual([...kept].sort((a, b) => a - b));
+    expect(kept.at(-1)).toBe(399);
+    expect(current.length).toBeLessThanOrEqual(40);
+    // Numbered, so a clock set back can't make the newest look oldest.
+    const numbers = rotated.map((f) => Number(/events-(\d{6})-/.exec(f)![1]));
+    expect(numbers[1]).toBe(numbers[0]! + 1);
+    expect(numbers[0]).toBeGreaterThan(1); // older ones were dropped
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
+
 describe("FilePersistence", () => {
   it("saves state and appends events, and the store restores agents' sessions from it", async () => {
     const { FilePersistence } = await import("../../src/server/persistence.js");

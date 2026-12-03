@@ -62,6 +62,9 @@
 - The branch name follows git's rules and your team's, never `main` or your base branch. If it's already on GitHub (made from your ticket tracker, say), Cubicle builds on it.
 - Also from your own Claude Code (`team_request` takes a `branch`) and the API (`POST /api/messages` with `branch`). See [ADR 023](docs/decisions/023-tickets.md).
 
+### The event log stays a sensible size
+- `.cubicle/events.jsonl` is rotated once it passes 32 MB (to `events-<time>.jsonl`), and only the 3 newest rotated logs are kept, so a long-running repo can't fill the disk. At most about 128 MB in all.
+
 ## 1.0.1
 
 Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
