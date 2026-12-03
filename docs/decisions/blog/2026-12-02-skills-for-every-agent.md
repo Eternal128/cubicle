@@ -1,6 +1,6 @@
 # Giving every agent a craft, without giving it contradictions
 
-*2 December 2026 · [ADR 024](../024-agent-skills.md)*
+*2026-12-02 · James William Hanzell · ADR [024](../024-agent-skills.md)*
 
 I asked a simple question about Cubicle: do the agents actually have different skills? The honest answer was "sort of". A frontend builder's brief said:
 
