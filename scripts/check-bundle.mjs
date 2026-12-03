@@ -14,7 +14,10 @@ import { gzipSync } from "node:zlib";
 // JS was 96 until the debrief: its top-bar button and the small note of when
 // you last looked have to load with the office (the summary and the card load
 // on demand). The one icon set had already taken the office to 95.8.
-const BUDGET_KB = { js: 97, css: 18 };
+// 98 since Ask mode: the chat's Ask or Build choice sits in the composer, which
+// shows with the office, and the diff and "Why merge?" actions added to the API
+// client came with it. Their panels load on demand.
+const BUDGET_KB = { js: 98, css: 18 };
 
 const dir = process.argv[2] ?? "dist/web";
 const assets = join(dir, "assets");

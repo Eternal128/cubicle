@@ -11,12 +11,18 @@ const text = (max: number) => z.string().trim().min(1, "Can't be empty").max(max
 
 // ---- REST (UI → server) ----
 
+/** "ask": just answer me. "build": go and get it built (what a message without a mode means). */
+export const messageMode = z.enum(["ask", "build"]);
+export type MessageMode = z.infer<typeof messageMode>;
+
 export const sendMessageBody = z.strictObject({
   /** An agent id. Defaults to the lead. */
   to: z.string().optional(),
   text: text(4000),
   /** Makes the message one ticket, built in parts and shipped on this branch (Cubicle checks the name). */
   branch: z.string().trim().min(1).max(120).optional(),
+  /** Left out: "build". A ticket (a message with a branch) is always built. */
+  mode: messageMode.optional(),
 });
 export type SendMessageBody = z.infer<typeof sendMessageBody>;
 
@@ -313,6 +319,8 @@ export const configSchema = z
     baseBranch: z.string().optional(),
     /** A name for the office, shown on the sign and in the tab. */
     officeName: z.string().trim().max(40).optional(),
+    /** An agent with no tool call on its task for this long gets one nudge, then an action item for you. */
+    nudgeAfterMinutes: z.number().positive().max(1440).default(10),
     /** Extra MCP servers agents can use, by name. */
     mcpServers: mcpServers.default({}),
     /** Environment variables for every agent's Claude Code process (API keys for tests, say). */

@@ -1,5 +1,5 @@
 // The UI's actions. Each returns null on success or a readable error.
-import type { CommentInput, Settings } from "../../shared/schemas.js";
+import type { CommentInput, MessageMode, Settings } from "../../shared/schemas.js";
 import type { HistoryEvent, Issue, SetupCheck, TaskDiff } from "../../shared/types.js";
 
 /** A desk-console command, as the server reports it. */
@@ -64,7 +64,7 @@ const server = {
   consoleStop: (id: string) => post(`/api/console/${id}/stop`),
   start: () => post("/api/team/start"),
   stop: () => post("/api/team/stop"),
-  send: (text: string, to?: string) => post("/api/messages", { text, ...(to ? { to } : {}) }),
+  send: (text: string, to?: string, mode?: MessageMode) => post("/api/messages", { text, ...(to ? { to } : {}), ...(mode === "ask" ? { mode } : {}) }),
   answer: (id: string, answer: string) => post(`/api/actions/${id}/answer`, { answer }),
   nudge: (agentId: string) => post(`/api/agents/${agentId}/nudge`),
   control: (agentId: string, action: "pause" | "resume" | "restart") => post(`/api/agents/${agentId}/${action}`),
@@ -104,7 +104,7 @@ const browser: typeof server = {
   consoleStop: async (id) => (await engine()).actions.consoleStop(id),
   start: async () => (await engine()).actions.start(),
   stop: async () => (await engine()).actions.stop(),
-  send: async (text, to) => (await engine()).actions.send(text, to),
+  send: async (text, to, mode) => (await engine()).actions.send(text, to, mode),
   answer: async (id, answer) => (await engine()).actions.answer(id, answer),
   nudge: async (agentId) => (await engine()).actions.nudge(agentId),
   control: async (agentId, action) => (await engine()).actions.control(agentId, action),
