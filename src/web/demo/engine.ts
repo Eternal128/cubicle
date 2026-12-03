@@ -33,6 +33,7 @@ const EVERY_CHECKER = Object.fromEntries(CHECKERS.map((c) => [c.role, { enabled:
 const workspace = new MemoryWorkspace(undefined, undefined, {
   autoMergeMs: AUTO_MERGE_MS,
   reviewFirstPrMs: REVIEW_MS,
+  outsideFailureOnPr: 2,
   readyToMerge: (url) => store.tasks().some((t) => t.prUrl === url && t.status === "review"),
 });
 const store = Store.load(initialState(workspace.repoName, 2, true, undefined, EVERY_CHECKER), null);
@@ -46,6 +47,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
   resumePlan: () => tools?.resumePlan(),
+  reground: (agentId) => tools!.reground(agentId),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
   costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),
 });
