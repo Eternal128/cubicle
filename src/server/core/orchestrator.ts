@@ -378,7 +378,7 @@ export class Orchestrator {
    */
   private async startPlace(agentId: string): Promise<{ agent: Agent; cwd: string }> {
     for (let attempt = 0; attempt < 3; attempt++) {
-      await this.options.deskSettled?.(agentId);
+      await this.options.deskSettled?.(agentId); // runTurn waited too; a removal may have started since
       const agent = this.store.agent(agentId);
       if (!agent) throw new Error(`Agent ${agentId} is gone`);
       const cwd = await this.cwdFor(agent);

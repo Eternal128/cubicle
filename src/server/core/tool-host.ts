@@ -438,7 +438,7 @@ export class ToolHost {
   private async dispatchQa(task: Task): Promise<void> {
     const qa = this.store.qa();
     if (!qa || !task.branch) return;
-    if (qa.taskId || qa.paused) {
+    if (qa.taskId || qa.paused || qa.status === "error") {
       const note = `Waiting for ${qa.name} (QA)`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
@@ -531,7 +531,7 @@ export class ToolHost {
   private async dispatchAudit(task: Task, gate: AuditGate): Promise<void> {
     const auditor = this.checkerFor(gate);
     if (!auditor || !task.branch) return;
-    if (auditor.taskId || auditor.paused) {
+    if (auditor.taskId || auditor.paused || auditor.status === "error") {
       const note = `Waiting for ${auditor.name} (${GATE_LABEL[gate]})`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
@@ -1493,6 +1493,7 @@ export class ToolHost {
       await this.releaseFailedCheck(agent);
       return;
     }
+    this.retriedAfterFailure.delete(agentId);
     if (agent?.role === "lead") {
       this.offerPlan(agent);
       const ticket = this.openTicket();
@@ -1504,22 +1505,37 @@ export class ToolHost {
     if (waiting) await this.reconcileChecks();
   }
 
+  /** Checker id → the task whose check was handed out again after their turn failed. A clean turn clears it. */
+  private readonly retriedAfterFailure = new Map<string, string>();
+
   /**
    * A checker's turn failed (it couldn't even start, say): it must not sit in
    * error holding a check marked running that nobody is doing. The check goes
-   * back in the queue, the checker is let go, and the check is handed out again.
+   * back in the queue and the checker is let go. The first failure hands the
+   * check out again at once. A check that already failed once this way is not
+   * handed out again: failures that repeat (credit, auth, spawn) would loop
+   * forever. It waits, and the checker stays in error so the human sees it.
    */
   private async releaseFailedCheck(checker: Agent): Promise<void> {
     const task = checker.taskId ? this.store.task(checker.taskId) : undefined;
     const stuck = task?.checks?.filter((c) => c.status === "running" && this.checkerFor(c.gate)?.id === checker.id) ?? [];
     if (!task || stuck.length === 0) return;
+    // Not read from the check's note: handing the check out again rewrites it.
+    const repeated = this.retriedAfterFailure.get(checker.id) === task.id;
+    if (repeated) this.retriedAfterFailure.delete(checker.id);
+    else this.retriedAfterFailure.set(checker.id, task.id);
+    const note = repeated ? `Waiting: ${checker.name}'s turns keep failing` : "Picked up again";
     this.store.updateTask(task.id, {
-      checks: task.checks!.map((c) => (stuck.includes(c) ? { ...c, status: "pending" as const, note: "Picked up again" } : c)),
+      checks: task.checks!.map((c) => (stuck.includes(c) ? { ...c, status: "pending" as const, note } : c)),
     });
-    this.store.updateAgent(checker.id, { taskId: null, branch: null, status: "idle", activity: null });
-    this.store.log(checker.id, "system", `${checker.name}'s turn failed, so ${task.id} goes back in the queue`);
+    this.store.updateAgent(checker.id, { taskId: null, branch: null, ...(repeated ? {} : { status: "idle" as const, activity: null }) });
+    this.store.log(
+      checker.id,
+      repeated ? "error" : "system",
+      repeated ? `${checker.name}'s turns keep failing, so ${task.id} waits until they're restarted` : `${checker.name}'s turn failed, so ${task.id} goes back in the queue`,
+    );
     await this.removeDesk(checker.name).catch(() => undefined);
-    await this.dispatchWaitingChecks();
+    if (!repeated) await this.dispatchWaitingChecks();
   }
 
   /**

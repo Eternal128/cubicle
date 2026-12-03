@@ -15,9 +15,12 @@ let ws: MemoryWorkspace;
 let requests: TurnRequest[];
 /** Turns by agent id wait here until the test opens the gate. */
 let gates: Map<string, Promise<void>>;
+/** Agents whose turns fail to start (the runtime throws before it yields anything). */
+let failing: Set<string>;
 
 beforeEach(() => {
   ws = new MemoryWorkspace();
+  failing = new Set();
   const store = Store.load(initialState("repo", 2, true, undefined, { qa: { enabled: true, name: "Margaret" } }), null);
   requests = [];
   gates = new Map();
@@ -26,6 +29,7 @@ beforeEach(() => {
     async *runTurn(request: TurnRequest) {
       requests.push({ ...request, agent: { ...request.agent } });
       await gates.get(request.agent.id);
+      if (failing.has(request.agent.id)) throw new Error("spawn failed (test)");
       yield { type: "done", costUsd: 0, summary: null };
     },
   };
@@ -168,9 +172,42 @@ describe("a turn that fails to start", () => {
     const margaret = app.store.agent("margaret")!;
     const check = app.store.task(task.id)!.checks!.find((c) => c.gate === "qa")!;
     expect(margaret.status).not.toBe("error");
-    // Either she has been handed the check again, or it waits in the queue: never "running" with nobody on it.
-    if (check.status === "running") expect(margaret.taskId).toBe(task.id);
-    else expect(check.status).toBe("pending");
+    // One failure: the check is handed to her again and she holds it.
+    expect(check.status).toBe("running");
+    expect(margaret.taskId).toBe(task.id);
     expect(app.store.snapshot().log.some((l) => l.agentId === "margaret" && l.kind === "error")).toBe(true);
+  });
+
+  it("stops handing a check to a checker whose turns keep failing, and leaves her in error", async () => {
+    failing.add("margaret"); // her runtime can't start, every time
+    const task = await inQa();
+    await app.orchestrator.whenIdle();
+
+    const margaret = app.store.agent("margaret")!;
+    const check = app.store.task(task.id)!.checks!.find((c) => c.gate === "qa")!;
+    expect(turnsOf("margaret")).toHaveLength(2); // the first, one retry, then it stops
+    expect(check).toMatchObject({ status: "pending", note: "Waiting: Margaret's turns keep failing" });
+    expect(margaret).toMatchObject({ status: "error", taskId: null, branch: null });
+
+    // A later sync doesn't hand it to her while she's in error.
+    await app.tools.reconcileChecks();
+    await app.orchestrator.whenIdle();
+    expect(turnsOf("margaret")).toHaveLength(2);
+    expect(app.store.task(task.id)!.checks!.find((c) => c.gate === "qa")!.status).toBe("pending");
+  });
+
+  it("stays bounded when her desk can never be made", async () => {
+    await app.tools.createTask("lead", { ...spec, title: "Add theme switch" });
+    const task = app.store.tasks()[0]!;
+    await app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
+    ws.commit(app.store.task(task.id)!.branch!, "Add theme switch", ["src/theme.ts"]);
+    ws.failCreateDesk = 1000; // every desk Margaret asks for fails
+    await app.tools.openPullRequest("ada", handoff);
+    await app.orchestrator.whenIdle();
+
+    const check = app.store.task(task.id)!.checks!.find((c) => c.gate === "qa")!;
+    expect(turnsOf("margaret")).toHaveLength(0); // she never got the check, so she never started a turn
+    expect(check.status).toBe("pending"); // never "running" with nobody on it
+    expect(app.store.agent("margaret")!.taskId).toBeNull();
   });
 });
