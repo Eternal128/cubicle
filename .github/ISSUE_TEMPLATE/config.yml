@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/Eternal128/cubicle/security/advisories/new
+    about: Privately, so it can be fixed before anyone else knows. See SECURITY.md.
+  - name: Try the live demo
+    url: https://cubicle-rho.vercel.app
+    about: The whole office, running in your browser, before you install anything.

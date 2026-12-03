@@ -10,7 +10,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const PREPARE = fileURLToPath(new URL("../../scripts/prepare.mjs", import.meta.url));
 
 describe("the published package", () => {
-  it("ships the CLI, the server, the runner and the UI, but not the hosted demo or the source", () => {
+  it("ships the CLI, the server, the runner, the UI and the agents' skills, but not the hosted demo or the source", () => {
     const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" });
     // npm 10 runs prepare even with --ignore-scripts and prints the build first: read from the JSON on.
     const start = out.search(/^\[$/m);
@@ -21,6 +21,8 @@ describe("the published package", () => {
       expect(files, needed).toContain(needed);
     }
     expect(files.some((f) => f.startsWith("dist/web/"))).toBe(true);
+    // The agents' skills (Cubicle's editions of agent-skills) and their licence.
+    expect(files).toEqual(expect.arrayContaining(["agent-skills/LICENSE", "agent-skills/code-review-and-quality/SKILL.md"]));
     expect(files.filter((f) => f.startsWith("dist/demo/") || f.startsWith("src/") || f.startsWith("test/"))).toEqual([]);
   }, 60_000);
 

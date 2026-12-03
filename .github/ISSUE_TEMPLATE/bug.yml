@@ -1,0 +1,45 @@
+name: Bug
+description: Something in Cubicle doesn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. For a security problem, please don't open an issue: use **Security → Report a vulnerability** instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps, starting from `cubicle` (or the demo). Screenshots help, especially of the office.
+      placeholder: |
+        1. Run `cubicle` in a repo with …
+        2. Ask Dr. Deadline to …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `cubicle doctor`
+      description: Run it in the same repo and paste the result.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Cubicle version
+      description: "`cubicle --version`, or \"hosted demo\""
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Anything in `.cubicle/cubicle.log`
+      description: Cubicle's own errors are logged there. Take out anything private first.
+      render: text

@@ -1,11 +1,14 @@
-// What the work cost: total, per merged PR, per task (with turns and time
-// taken) and per agent against their budget.
+// What the work cost: total, per merged PR, per task (with turns, time taken
+// and who spent it) and per agent against their budget. Loaded on demand,
+// with its own styles, so the office never pays for it up front.
 import { useEffect, useState } from "react";
 import { TASK_COLUMNS, type TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
-import { costSummary, took } from "../data/costs.js";
+import { costSummary, splitByRole, took } from "../data/costs.js";
 import { agentColor } from "../office/colors.js";
-import { usd } from "../ui/time.js";
+import { Icon } from "../ui/Icon.js";
+import { spend, usd } from "../ui/time.js";
+import "./costs.css";
 
 const statusLabel = (status: string) => TASK_COLUMNS.find((c) => c.status === status)?.label ?? status;
 
@@ -21,18 +24,18 @@ export function CostsPanel({ state, onClose }: { state: TeamState; onClose: () =
       <header className="section-head">
         <h2 id="costs-title">Costs</h2>
         <button className="icon-btn" onClick={onClose} aria-label="Close costs (Esc)">
-          ×
+          <Icon name="x" />
         </button>
       </header>
 
       <dl className="costs-stats">
         <div>
           <dt>Total</dt>
-          <dd>{usd(c.totalUsd)}</dd>
+          <dd>{spend(c.totalUsd, c.unknown)}</dd>
         </div>
         <div>
           <dt>Per merged PR</dt>
-          <dd>{c.perMergedUsd === null ? "–" : usd(c.perMergedUsd)}</dd>
+          <dd>{c.perMergedUsd === null ? "–" : spend(c.perMergedUsd, c.perMergedUnknown)}</dd>
           <span className="muted small">{c.merged === 1 ? "1 merged" : `${c.merged} merged`}</span>
         </div>
         <div>
@@ -65,18 +68,23 @@ export function CostsPanel({ state, onClose }: { state: TeamState; onClose: () =
                 </tr>
               </thead>
               <tbody>
-                {c.tasks.map((t) => (
-                  <tr key={t.id}>
-                    <th scope="row">
-                      {t.title}
-                      <span className="muted small"> · {statusLabel(t.status)}</span>
-                    </th>
-                    <td>{t.who ?? "–"}</td>
-                    <td className="num">{t.turns}</td>
-                    <td className="num">{t.tookMs === null ? "–" : took(t.tookMs)}</td>
-                    <td className="num">{usd(t.costUsd)}</td>
-                  </tr>
-                ))}
+                {c.tasks.map((t) => {
+                  const split = splitByRole(t.byRole, usd);
+                  return (
+                    <tr key={t.id}>
+                      <th scope="row">
+                        {t.title}
+                        <span className="muted small"> · {statusLabel(t.status)}</span>
+                      </th>
+                      <td>{t.who ?? "–"}</td>
+                      <td className="num">{t.turns}</td>
+                      <td className="num">{t.tookMs === null ? "–" : took(t.tookMs)}</td>
+                      <td className="num" title={split || undefined}>
+                        {spend(t.costUsd, t.unknown)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
@@ -94,7 +102,7 @@ export function CostsPanel({ state, onClose }: { state: TeamState; onClose: () =
                     {a.name}
                     {a.lead && <span className="muted small"> lead</span>}
                   </span>
-                  <span className="num">{usd(a.costUsd)}</span>
+                  <span className="num">{spend(a.costUsd, a.unknown)}</span>
                   {budget !== null && (
                     <span
                       className={`costs-bar${share >= 0.8 ? " near" : ""}`}
@@ -113,7 +121,7 @@ export function CostsPanel({ state, onClose }: { state: TeamState; onClose: () =
           </ul>
         </section>
       </div>
-      <p className="muted small costs-note">From Claude Code's own report after each turn. A turn counts toward the task its agent was working on.</p>
+      <p className="muted small costs-note">From each runtime's own report after every turn. A turn counts toward the task its agent was working on; hover a task's cost to see who spent it.</p>
     </section>
   );
 }

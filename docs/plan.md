@@ -144,6 +144,7 @@ cubicle/
 ├── docs/
 │   ├── plan.md                  This file
 │   ├── decisions/               Architecture decision records (ADRs), one per big choice
+│   │   └── blog/                Long-form posts on the hard decisions: options, evidence, costs
 │   └── screenshots/
 ├── .githooks/                   commit-msg + pre-push: feat/ branches, no AI trailers
 ├── .github/workflows/ci.yml     typecheck · test · build · e2e on every PR
@@ -238,9 +239,11 @@ Each gets a short ADR in `docs/decisions/`.
 | 011 | **Turns outlive Cubicle** | A detached runner owns each turn and writes to `.cubicle/runs/`; Cubicle reads on from its cursor after a restart. No tmux. |
 | 012 | **Checked handoffs** | Spec and build reports with fixed shapes; Cubicle verifies files, rules, criteria, risk and tests itself. One task path; checks per risk tier. |
 | 013 | **A QA tester whose work Cubicle checks** | QA writes tests against the spec; Cubicle checks test-only changes, runs the tests itself, and guards QA's tests from builders. (Bet) |
-| 016 | **Cost per task** | Each worker turn's reported cost counts toward the task it began on; tasks record start and done times. A costs panel (top-bar spend, or $) shows per task, per agent and per merged PR. |
+| 016 | **Cost per task** | A costs panel (top-bar spend, or $) shows what each task cost and who spent it, each agent against their budget, and the average per merged PR. Tasks record start and done times. (Bet) |
 | 018 | **A code reviewer whose verdict Cubicle checks** | After QA, a read-only reviewer judges the diff against the spec; Cubicle checks the verdict matches the findings and the branch didn't change. (Bet) |
 | 019 | **Auditors, and a room for every checker** | Security, accessibility and performance auditors share the reviewer's checked hand-back; tasks reach the ones they need, in a fixed order. Each checker gets a room; speech shows as one caption line. (Bet) |
+| 023 | **Tickets** | One branch you name, built in parts by every worker at once. Cubicle folds each finished part in, then checks the whole branch and opens one PR. (Proposed) |
+| 024 | **Skills for every agent** | Each role gets Cubicle's editions of agent-skills: a method for how it works, loaded only when needed. The brief wins where a skill disagrees. (Proposed) |
 
 ---
 

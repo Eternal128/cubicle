@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/core/team.js";
 import type { Task } from "../../src/shared/types.js";
-import { costSummary, took } from "../../src/web/data/costs.js";
+import { costSummary, splitByRole, took } from "../../src/web/data/costs.js";
+import { usd } from "../../src/web/ui/time.js";
 
 const task = (id: string, status: Task["status"], extra: Partial<Task>): Task => ({
   id,
@@ -61,5 +62,18 @@ describe("what the work cost", () => {
     expect(c.otherUsd).toBe(0.35);
     expect(c.tasks.find((t) => t.id === linus.id)!.who).toBe("linus");
   });
-});
 
+  it("says when part of the spend has no price, rather than showing it as free", () => {
+    expect(costSummary(state, 160_000).unknown).toBe(false);
+    const codex = { ...state, tasks: state.tasks.map((t) => (t.id === "t1" ? { ...t, costUnknown: true as const } : t)) };
+    const c = costSummary(codex, 160_000);
+    expect(c.unknown).toBe(true);
+    expect(c.perMergedUnknown).toBe(true);
+    expect(c.tasks.find((t) => t.id === "t1")!.unknown).toBe(true);
+  });
+
+  it("splits a task's cost by who spent it, biggest first", () => {
+    expect(splitByRole({ qa: 0.1, worker: 0.42, reviewer: 0.05, security: 0 }, usd)).toBe("Builder $0.42 · QA tester $0.10 · Code reviewer $0.05");
+    expect(splitByRole({}, usd)).toBe("");
+  });
+});
