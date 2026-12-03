@@ -108,6 +108,15 @@
 - CI fails if the JavaScript or CSS loaded before the office appears grows past its budget (`npm run check:bundle`), and lists every file's size in the job summary.
 - Every PR's CI run uploads a `ui-report`: screenshots of the office idle, with a plan waiting and with the team working, in light and dark, at phone, laptop and desktop widths; an accessibility scan (critical issues fail the build, the rest are listed); and a rendering probe (frame rate and DOM changes while the team works).
 
+### The office keeps the whole screen
+- Chat, the task board, the activity feed and the team now live in a side panel beside the office instead of floating over it. Questions and plans waiting on you sit at the top of the panel whenever there are any, so they're never behind a tab. On a phone the office goes on top and the panel below it.
+- The top bar says what the team is doing in words ("2 building, 1 in checks"). The "1 question for you" pill is gone: Needs you shows the question, and the tab title still counts it.
+- The colour legend is replaced by a Team tab: everyone with what they're doing in words. The keyboard-shortcut button moves to the top bar.
+- The hosted demo's note is a strip under the top bar, so it never covers the office.
+- This replaces the shared floating column from #53: with nothing floating beside the office, the caption, the dock and Needs you can't collide at any width. A browser test checks six widths from 375 to 1440px.
+- Same shortcuts as before: c shows or hides the chat (and the panel), b the board, a the activity, Esc goes back to the chat. Hiding the panel leaves a Panel button in the top bar, and a new question brings the panel back.
+- The browser tests can run on other ports (`CUBICLE_E2E_PORT`), so two copies can run on one machine.
+
 ### Less work to watch the office
 - People walk without re-rendering the whole team every frame: each step moves their drawing directly, and React redraws someone only when they turn, change pose or the draw order changes. About 70% fewer page changes while the team works, at the same 60 fps.
 - Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
