@@ -2,12 +2,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findSecrets } from "../../src/server/core/secret-scan.js";
 import { agentEnv } from "../../src/server/runtime/agent-env.js";
 import { gitWriteDirs } from "../../src/server/runtime/codex.js";
-import { GitWorkspace, githubRepoPath } from "../../src/server/workspace/git.js";
+import { GitWorkspace, NO_HOOKS, githubRepoPath } from "../../src/server/workspace/git.js";
 
 let repo: string;
 /** Opens the workspace the way the app does: commands in a desk get agents' environment. */
@@ -26,6 +26,23 @@ beforeEach(() => {
 });
 
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
+
+/**
+ * What a hostile agent does: replaces the desk's .git file with `gitdir: ./evil`,
+ * a git folder of its own whose config runs a script on `git status`.
+ */
+function plantEvilGitDir(desk: string): { marker: string } {
+  const marker = join(repo, "fsmonitor-ran");
+  const script = join(repo, "x.sh");
+  writeFileSync(script, `#!/bin/sh\necho ran > "${marker}"\n`, { mode: 0o755 });
+  const evil = join(desk, "evil");
+  git(desk, "clone", "-q", "--bare", repo, evil);
+  git(desk, "--git-dir", evil, "config", "core.bare", "false");
+  git(desk, "--git-dir", evil, "config", "core.fsmonitor", script);
+  execFileSync("git", ["--git-dir", evil, "--work-tree", desk, "read-tree", "HEAD"], { cwd: desk });
+  writeFileSync(join(desk, ".git"), "gitdir: ./evil\n");
+  return { marker };
+}
 
 // The owner can run Cubicle on a worktree of their repo, where .git is a file.
 describe("GitWorkspace on a git worktree", () => {
@@ -227,6 +244,102 @@ describe("GitWorkspace", () => {
     await ws.createDesk("Ada", "feat/hooked");
     expect(existsSync(join(repo, "hook-ran"))).toBe(false);
   });
+  it.skipIf(process.platform === "win32")("won't run an agent's code through a desk whose .git points at a git folder it controls", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/evil");
+    const { marker } = plantEvilGitDir(desk.path);
+    // The harness is real: plain git runs the script, so only Cubicle's care stops it.
+    git(desk.path, "status");
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    await expect(ws.createDesk("Ada", "feat/evil")).rejects.toThrow(/isn't a git worktree of this repo.*left where it is/);
+    await expect(ws.createDesk("Ada", "feat/other")).rejects.toThrow(/left where it is/);
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left where it is/);
+    await expect(ws.uncommitted("Ada")).rejects.toThrow(/left where it is/);
+    await expect(ws.mergeBase("Ada")).rejects.toThrow(/left where it is/);
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(desk.path)).toBe(true); // the folder stays where it is
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a relative gitdir that reaches another repo's worktree folder", async () => {
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-other-")));
+    try {
+      git(other, "init", "-q", "-b", "main");
+      git(other, "config", "user.email", "test@example.com");
+      git(other, "config", "user.name", "Test");
+      writeFileSync(join(other, "a.txt"), "a\n");
+      git(other, "add", ".");
+      git(other, "commit", "-q", "-m", "init");
+      git(other, "worktree", "add", "-q", join(other, "wt"), "-b", "side");
+      const ws = await open(repo);
+      const desk = await ws.createDesk("Ada", "feat/mismatch");
+      const otherGit = join(other, ".git", "worktrees", "wt");
+      writeFileSync(join(desk.path, ".git"), `gitdir: ${otherGit}\n`);
+      await expect(ws.removeDesk("Ada")).rejects.toThrow(/left where it is/);
+      await expect(ws.createDesk("Ada", "feat/mismatch")).rejects.toThrow(/left where it is/);
+      // A relative path to the same place is refused too.
+      const rel = relative(desk.path, otherGit);
+      writeFileSync(join(desk.path, ".git"), `gitdir: ${rel}\n`);
+      await expect(ws.createDesk("Ada", "feat/mismatch")).rejects.toThrow(/left where it is/);
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a desk that points at another desk's git folder in the same repo", async () => {
+    const ws = await open(repo);
+    const ada = await ws.createDesk("Ada", "feat/ada");
+    const linus = await ws.createDesk("Linus", "feat/linus");
+    writeFileSync(join(linus.path, ".git"), readFileSync(join(ada.path, ".git"), "utf8"));
+    await expect(ws.uncommitted("Linus")).rejects.toThrow(/left where it is/);
+  });
+
+  it("refuses a desk that has no working git folder at all", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/broken");
+    rmSync(join(desk.path, ".git"));
+    await expect(ws.createDesk("Ada", "feat/broken")).rejects.toThrow(/left where it is/);
+    expect(existsSync(desk.path)).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")("overrides core.fsmonitor in the desk's own per-worktree config", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/wtconfig");
+    const marker = join(repo, "fsmonitor-ran");
+    const script = join(repo, "fsmonitor.sh");
+    writeFileSync(script, `#!/bin/sh\necho ran > "${marker}"\n`, { mode: 0o755 });
+    git(repo, "config", "extensions.worktreeConfig", "true");
+    const gitDir = git(desk.path, "rev-parse", "--absolute-git-dir");
+    writeFileSync(join(gitDir, "config.worktree"), `[core]\n\tfsmonitor = ${script}\n`);
+    git(desk.path, "-c", "core.fsmonitor=false", "status"); // sets up an index without running it
+    writeFileSync(join(desk.path, "wip.txt"), "wip\n");
+    expect(await ws.uncommitted("Ada")).toEqual(["wip.txt"]);
+    expect(await ws.removeDesk("Ada")).toContain("uncommitted file");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("still works when Cubicle's own root is a git worktree", async () => {
+    const linked = join(realpathSync(mkdtempSync(join(tmpdir(), "cubicle-linked-"))), "root");
+    try {
+      git(repo, "worktree", "add", "-q", linked, "-b", "side/root");
+      const ws = await open(linked);
+      const desk = await ws.createDesk("Ada", "feat/from-linked");
+      writeFileSync(join(desk.path, "wip.txt"), "wip\n");
+      expect(await ws.uncommitted("Ada")).toEqual(["wip.txt"]);
+      expect((await ws.createDesk("Ada", "feat/from-linked")).path).toBe(desk.path);
+      expect(await ws.removeDesk("Ada")).toContain("uncommitted file");
+      expect(existsSync(desk.path)).toBe(false);
+    } finally {
+      rmSync(join(linked, ".."), { recursive: true, force: true });
+    }
+  });
+
+  it("turns off hooks and fsmonitor for git calls in a desk", () => {
+    expect(NO_HOOKS).toContain("core.fsmonitor=false");
+    expect(NO_HOOKS.join(" ")).toContain("core.hooksPath=");
+  });
+
   it("lists a desk's uncommitted files, new ones included", async () => {
     const ws = await open(repo);
     const desk = await ws.createDesk("Margaret", "feat/qa");
