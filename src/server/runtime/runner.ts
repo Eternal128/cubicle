@@ -12,7 +12,7 @@
 // Self-contained (Node built-ins only), so it runs from the built JavaScript or
 // straight from this TypeScript file.
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 interface RunSpec {
@@ -128,7 +128,9 @@ function finish(code: number | null, error?: string) {
   closed = true;
   readInput(); // anything that came in after the input closed is too late for this turn
   if (!wasClosed) writeFileSync(file("closed"), "");
-  writeFileSync(file("exit.json"), JSON.stringify({ code, undelivered, at: Date.now() }));
+  // Write then rename: Cubicle polls for exit.json and must never read it half-written.
+  writeFileSync(file("exit.json.tmp"), JSON.stringify({ code, undelivered, at: Date.now() }));
+  renameSync(file("exit.json.tmp"), file("exit.json"));
   process.exit(0);
 }
 
