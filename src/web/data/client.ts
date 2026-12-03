@@ -1,6 +1,6 @@
 // The UI's actions. Each returns null on success or a readable error.
 import type { Settings } from "../../shared/schemas.js";
-import type { SetupCheck } from "../../shared/types.js";
+import type { Issue, SetupCheck } from "../../shared/types.js";
 
 /** A desk-console command, as the server reports it. */
 export interface ConsoleRun {
@@ -71,6 +71,9 @@ const server = {
   dismiss: (id: string) => post(`/api/actions/${id}/dismiss`),
   markDone: (taskId: string) => post(`/api/tasks/${taskId}/done`),
   syncPullRequests: () => post("/api/tasks/sync"),
+  /** Open GitHub issues (null: the repo isn't on GitHub), or null if Cubicle can't be reached. */
+  issues: () => getJson<{ issues: Issue[] | null }>("/api/issues"),
+  startIssue: (n: number) => post(`/api/issues/${n}/start`),
 };
 
 /** True in the hosted demo build (`npm run build:demo`): the team runs in the browser. */
@@ -95,6 +98,8 @@ const browser: typeof server = {
   dismiss: async (id) => (await engine()).actions.dismiss(id),
   markDone: async (taskId) => (await engine()).actions.markDone(taskId),
   syncPullRequests: async () => (await engine()).actions.syncPullRequests(),
+  issues: async () => (await engine()).actions.issues(),
+  startIssue: async (n) => (await engine()).actions.startIssue(n),
 };
 
 export const api = HOSTED_DEMO ? browser : server;

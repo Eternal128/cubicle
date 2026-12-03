@@ -221,6 +221,21 @@ export function createHttpServer(deps: HttpDeps): Server {
         send(res, 200, { ok: true });
       },
     },
+    { method: "GET", pattern: /^\/api\/issues$/, handle: async (_req, res) => send(res, 200, { issues: await tools.listIssues() }) },
+    {
+      method: "POST",
+      pattern: /^\/api\/issues\/(\d{1,9})\/start$/,
+      handle: async (_req, res, [n]) => {
+        try {
+          await tools.startIssue(Number(n));
+        } catch (error) {
+          throw new HttpError(409, (error as Error).message);
+        }
+        // Only once it's handed over: a refused issue mustn't start a stopped team.
+        if (!store.running) orchestrator.start();
+        send(res, 200, { ok: true });
+      },
+    },
     {
       method: "POST",
       pattern: /^\/api\/actions\/([\w-]+)\/answer$/,

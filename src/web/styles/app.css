@@ -460,6 +460,8 @@ code,
 /* ---------- Side panel ---------- */
 
 .rail {
+  /* Holds its screen-reader-only labels, so on a phone they scroll with it instead of stretching the page. */
+  position: relative;
   min-height: 0;
   min-width: 0;
   display: flex;
@@ -2371,6 +2373,17 @@ kbd {
 .lounge-more {
   font-weight: 500;
   opacity: 0.85;
+}
+
+/* Start from a GitHub issue: the chat's button, and the line on a task card. The picker's own styles load with it. */
+.chat-issues {
+  margin-left: auto;
+}
+.card-issue {
+  margin: 2px 0 0;
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--ink-3);
 }
 
 /* QA */

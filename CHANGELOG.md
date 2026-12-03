@@ -62,6 +62,7 @@
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 - A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
+- On a phone, the page no longer scrolls past the end of the app. The message box's hidden label sat outside the side panel's scroll area, so the page grew as the chat did.
 
 ### The website: a way to the repo, and the blog
 
@@ -100,7 +101,7 @@
 
 ### A lighter office UI
 - The office loads about 30% less JavaScript before it appears (93 KB gzipped, down from 131 KB). zod no longer ships to the browser: the UI imported one constant from the schemas file, which pulled in every schema. A unit test now fails if a UI file imports a value from `shared/schemas.ts`. Based on #31.
-- Settings, the task board, an agent's drawer, the activity feed and the shortcut list load in their own small files, fetched in the background once the office is on screen, so opening them is still instant. A placeholder in the panel's shape shows if one is opened before it arrives.
+- Settings, the task board, an agent's drawer, the activity feed, the team list, the question and plan cards, and the shortcut list load in their own small files, fetched in the background once the office is on screen, so opening them is still instant. A placeholder in the panel's shape shows if one is opened before it arrives.
 - The "kept working while Cubicle was closed" note sets one timer for when it expires, instead of a clock that ran for the page's whole life.
 - The UI no longer names fonts it never downloads (Inter, JetBrains Mono), so every visitor gets the same system faces.
 
@@ -135,6 +136,11 @@
 ### What the work cost (bet)
 - Click the spend in the top bar (or press <kbd>$</kbd>) for the costs: the total, the **average per merged PR**, planning and coordination, each task's cost, turns and time taken (hover a cost to see the builder's and each check's share), and each agent's spend against their budget. A cost with an unpriced (Codex) share says so.
 - Tasks now record when work started and when they were done, so the costs show how long each one took.
+
+### Start from a GitHub issue (bet)
+- **From an issue** in the chat lists your repo's open issues. Hand one to the lead, and the task it becomes opens a PR with `Closes #N`, so merging it closes the issue.
+- Cubicle fetches the issue itself and quotes it to the lead as someone else's words. A task can only link an issue you handed over.
+- While a ticket is open, issues wait: a ticket's parts ship in its one PR, so none of them could close an issue. The picker loads only when you open it.
 
 ## 1.0.1
 

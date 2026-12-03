@@ -190,6 +190,21 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
 
+test("you can hand the lead a GitHub issue, and its task closes it", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  await page.getByRole("button", { name: "From an issue" }).click();
+  const picker = page.getByRole("dialog", { name: "Start from a GitHub issue" });
+  await expect(picker).toContainText("#14");
+  await expect(picker).toContainText("good first issue");
+  await picker.getByRole("button", { name: "Hand issue #11 to Dr. Deadline" }).click();
+  await expect(picker).toBeHidden();
+  await expect(page.locator(".msg.mine")).toContainText("GitHub issue #11.");
+  await expect(page.locator(".msg.mine")).toContainText("> Title: Add a Back to top button on long product lists");
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 1 task, one PR, for issue #11" })).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("b");
+  await expect(page.locator("li.card", { hasText: "Add a Back to top button" })).toContainText("Closes issue #11");
+});
+
 test("you can catch up on what the team did, and it starts over once you have", async ({ page }) => {
   await page.goto("/?speed=fast");
   const catchUp = page.getByRole("button", { name: /Catch up/ });
@@ -344,6 +359,10 @@ for (const [width, height] of [
     const zoom = (await page.locator(".zoom-controls").boundingBox())!;
     const touching = caption.x < zoom.x + zoom.width && zoom.x < caption.x + caption.width && caption.y < zoom.y + zoom.height && zoom.y < caption.y + caption.height;
     expect(touching, "the caption covers the zoom buttons").toBe(false);
+
+    // The app fills the window exactly: the side panel scrolls inside itself, the page never does.
+    const pageHeight = await page.evaluate(() => document.scrollingElement!.scrollHeight);
+    expect(pageHeight, "something spills out below the app").toBeLessThanOrEqual(height);
   });
 }
 

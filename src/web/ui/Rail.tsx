@@ -6,10 +6,8 @@
 import { type KeyboardEvent, type RefObject, Suspense } from "react";
 import type { TeamState } from "../../shared/types.js";
 import { openQuestions } from "../data/reducer.js";
-import { ActionItems } from "../panels/ActionItems.js";
 import { ChatPanel } from "../panels/ChatPanel.js";
-import { ActivityFeed, PanelSkeleton, TaskBoard } from "../panels/lazy.js";
-import { TeamList } from "../panels/TeamList.js";
+import { ActionItems, ActivityFeed, PanelSkeleton, TaskBoard, TeamList } from "../panels/lazy.js";
 import { Icon } from "./Icon.js";
 
 export type RailTab = "chat" | "board" | "activity" | "team";
@@ -52,7 +50,9 @@ export function Rail({
     <aside className="rail" aria-label="Side panel">
       {questions.length > 0 && (
         <div className="rail-needs">
-          <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />
+          <Suspense fallback={<PanelSkeleton rows={3} />}>
+            <ActionItems items={questions} agents={state.agents} tasks={state.tasks} />
+          </Suspense>
         </div>
       )}
       <div className="rail-head">
@@ -91,7 +91,11 @@ export function Rail({
             <ActivityFeed state={state} />
           </Suspense>
         )}
-        {tab === "team" && <TeamList agents={state.agents} onSelect={onSelectAgent} />}
+        {tab === "team" && (
+          <Suspense fallback={<PanelSkeleton rows={4} />}>
+            <TeamList agents={state.agents} onSelect={onSelectAgent} />
+          </Suspense>
+        )}
       </div>
     </aside>
   );
