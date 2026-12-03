@@ -22,6 +22,16 @@ const TABS: [Tab, string][] = [
 ];
 const MODELS = ["", "haiku", "sonnet", "opus"];
 
+/**
+ * The websites to save: your edits to the list, applied to the list as it is
+ * now. A site an agent got allowed (Needs you, or your own Claude Code) after
+ * this window opened stays, unless you removed it here yourself.
+ */
+export function mergeSites(loaded: string[], edited: string[], latest: string[]): string[] {
+  const removed = new Set(loaded.filter((d) => !edited.includes(d)));
+  return [...new Set([...edited, ...latest.filter((d) => !removed.has(d))])];
+}
+
 export function SettingsModal({
   onClose,
   stack,
@@ -33,13 +43,21 @@ export function SettingsModal({
 }) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [form, setForm] = useState<Settings | null>(null);
+  /** The settings as this window loaded them (or last saved them): what the form's edits are measured from. */
+  const [loaded, setLoaded] = useState<Settings | null>(null);
+  /** Bumped when Save brings in websites allowed elsewhere, so the list shows them. */
+  const [sitesVersion, setSitesVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    void api.getSettings().then((s) => (s ? setForm(s) : setError("Couldn't load the settings.")));
+    void api.getSettings().then((s) => {
+      if (!s) return setError("Couldn't load the settings.");
+      setForm(s);
+      setLoaded(s);
+    });
     closeRef.current?.focus();
   }, []);
 
@@ -51,10 +69,18 @@ export function SettingsModal({
     e.preventDefault();
     if (!form) return;
     setBusy(true);
-    const problem = await api.saveSettings(form);
+    // Websites can be allowed while this window is open; the form's list would otherwise drop them.
+    const latest = await api.getSettings();
+    const sites = latest && loaded ? mergeSites(loaded.sandbox.allowedDomains, form.sandbox.allowedDomains, latest.sandbox.allowedDomains) : form.sandbox.allowedDomains;
+    const toSave = { ...form, sandbox: { ...form.sandbox, allowedDomains: sites } };
+    const problem = await api.saveSettings(toSave);
     setBusy(false);
     setError(problem);
     setSaved(!problem);
+    if (problem) return;
+    setForm(toSave);
+    setLoaded(toSave);
+    if (sites.join("\n") !== form.sandbox.allowedDomains.join("\n")) setSitesVersion((v) => v + 1);
   };
 
   return (
@@ -187,7 +213,7 @@ export function SettingsModal({
                   />
                   <small>One Claude Code permission rule per line, like your project's test command.</small>
                 </label>
-                <SandboxFields sandbox={form.sandbox} onChange={(sandbox) => update({ sandbox })} />
+                <SandboxFields key={sitesVersion} sandbox={form.sandbox} onChange={(sandbox) => update({ sandbox })} />
                 <label className="field field-check">
                   <input type="checkbox" checked={form.approvePlans} onChange={(e) => update({ approvePlans: e.target.checked })} />
                   <span>Ask me before starting a plan</span>
