@@ -11,11 +11,13 @@ export function TaskBoard({
   tasks,
   agents,
   onSelectAgent,
+  onWhyMerge,
   onClose,
 }: {
   tasks: Task[];
   agents: Agent[];
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
   onClose?: () => void;
 }) {
   return (
@@ -54,6 +56,7 @@ export function TaskBoard({
                     tasks={tasks}
                     agent={agents.find((a) => a.id === task.assigneeId)}
                     onSelectAgent={onSelectAgent}
+                    onWhyMerge={onWhyMerge}
                   />
                 ))}
                 {items.length === 0 && <li className="empty-col">Nothing here</li>}
@@ -90,11 +93,13 @@ function TaskCard({
   tasks,
   agent,
   onSelectAgent,
+  onWhyMerge,
 }: {
   task: Task;
   tasks: Task[];
   agent: Agent | undefined;
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const prNumber = task.prUrl ? /\/pull\/(\d+)/.exec(task.prUrl)?.[1] : null;
@@ -116,6 +121,13 @@ function TaskCard({
       {task.spec && <SpecSummary task={task} />}
       {task.checks && task.checks.length > 0 && <Checks checks={task.checks} />}
       {task.status === "review" && task.pr && <PrBadges pr={task.pr} />}
+      {task.status === "review" && task.prUrl && (
+        <p className="card-why">
+          <button className="btn small" aria-haspopup="dialog" aria-label={`Why merge? ${task.title}`} onClick={() => onWhyMerge(task.id)}>
+            Why merge?
+          </button>
+        </p>
+      )}
       <div className="card-meta">
         {agent ? (
           <button className="chip" onClick={() => onSelectAgent(agent.id)} title={`Open ${agent.name}'s activity`}>

@@ -17,6 +17,7 @@ import {
   DebriefCard,
   DebugPanel,
   DrawerSkeleton,
+  MergeCase,
   ModalSkeleton,
   PanelSkeleton,
   preloadPanels,
@@ -50,6 +51,8 @@ export function App() {
   const catchUpRef = useRef(catchUp);
   catchUpRef.current = catchUp;
   const [selected, setSelected] = useState<string | null>(null);
+  // The task whose "Why merge?" panel is open.
+  const [mergeTaskId, setMergeTaskId] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [railTab, setRailTab] = useState<RailTab>("chat");
   const [debugOpen, setDebugOpen] = useState(false);
@@ -171,6 +174,7 @@ export function App() {
   }
 
   const select = (id: string) => setSelected((current) => (current === id ? null : id));
+  const mergeTask = state.tasks.find((t) => t.id === mergeTaskId);
 
   return (
     <div className={`app${railOpen ? " rail-open" : ""}`}>
@@ -231,9 +235,15 @@ export function App() {
             unread={unread}
             chatInput={chatInput}
             onSelectAgent={select}
+            onWhyMerge={setMergeTaskId}
           />
         )}
       </div>
+      {mergeTask && !blogOpen && (
+        <Suspense fallback={<ModalSkeleton className="merge-case" />}>
+          <MergeCase task={mergeTask} actionItems={state.actionItems} onClose={() => setMergeTaskId(null)} />
+        </Suspense>
+      )}
       {helpOpen && (
         <Suspense fallback={<ModalSkeleton />}>
           <ShortcutHelp onClose={() => setHelpOpen(false)} />

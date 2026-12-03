@@ -12,6 +12,7 @@ const load = {
   extras: () => import("./Extras.js"),
   settings: () => import("./SettingsModal.js"),
   drawer: () => import("./AgentDrawer.js"),
+  mergeCase: () => import("./MergeCase.js"),
 };
 
 export const TaskBoard = lazy(() => load.board().then((m) => ({ default: m.TaskBoard })));
@@ -22,6 +23,7 @@ export const DebugPanel = lazy(() => load.extras().then((m) => ({ default: m.Deb
 export const ShortcutHelp = lazy(() => load.extras().then((m) => ({ default: m.ShortcutHelp })));
 export const SettingsModal = lazy(() => load.settings().then((m) => ({ default: m.SettingsModal })));
 export const Welcome = lazy(() => load.settings().then((m) => ({ default: m.Welcome })));
+export const MergeCase = lazy(() => load.mergeCase().then((m) => ({ default: m.MergeCase })));
 export const AgentDrawer = lazy(() => load.drawer().then((m) => ({ default: m.AgentDrawer })));
 
 let preloaded = false;

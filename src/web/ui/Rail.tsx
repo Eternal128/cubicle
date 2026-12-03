@@ -26,6 +26,7 @@ export function Rail({
   unread,
   chatInput,
   onSelectAgent,
+  onWhyMerge,
 }: {
   state: TeamState;
   tab: RailTab;
@@ -34,6 +35,7 @@ export function Rail({
   unread: number;
   chatInput: RefObject<HTMLTextAreaElement | null>;
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
 }) {
   const questions = openQuestions(state);
   const counts: Partial<Record<RailTab, number>> = { board: state.tasks.length, chat: unread };
@@ -83,7 +85,7 @@ export function Rail({
         {tab === "chat" && <ChatPanel state={state} inputRef={chatInput} />}
         {tab === "board" && (
           <Suspense fallback={<PanelSkeleton rows={5} />}>
-            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={onSelectAgent} />
+            <TaskBoard tasks={state.tasks} agents={state.agents} onSelectAgent={onSelectAgent} onWhyMerge={onWhyMerge} />
           </Suspense>
         )}
         {tab === "activity" && (
