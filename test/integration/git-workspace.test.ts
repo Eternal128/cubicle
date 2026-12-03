@@ -292,6 +292,16 @@ describe("GitWorkspace", () => {
     });
   });
 
+  it("lists only tracked changes when asked to leave untracked files out", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/tracked");
+    writeFileSync(join(desk.path, "README.md"), "changed\n");
+    mkdirSync(join(desk.path, "coverage"));
+    writeFileSync(join(desk.path, "coverage", "lcov.info"), "x\n");
+    expect(await ws.uncommitted("Ada")).toEqual(["README.md", "coverage/lcov.info"]);
+    expect(await ws.uncommitted("Ada", { untracked: false })).toEqual(["README.md"]);
+  });
+
   it("frees a desk's branch for another desk, keeping its files and uncommitted changes", async () => {
     const ws = await open(repo);
     const qa = await ws.createDesk("Margaret", "feat/shared");

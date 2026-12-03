@@ -194,6 +194,7 @@ export class MemoryWorkspace implements Workspace {
       this.desks.delete(workerName);
       this.detached.delete(workerName);
       this.dirty.delete(workerName); // the folder went aside, files and all
+      this.untracked.delete(workerName);
       const target = `${this.root}/.cubicle/desks/.stale-${workerName.toLowerCase()}-${this.movedAside.length + 1}`;
       this.movedAside.push(target);
       return `${workerName}'s desk folder was left half-removed (it wasn't a working checkout), so Cubicle moved it to ${target} instead of deleting it. Look there for unsaved work, and delete it when you're done.`;
@@ -202,8 +203,9 @@ export class MemoryWorkspace implements Workspace {
     this.desks.delete(workerName);
     this.detached.delete(workerName);
     // Uncommitted files (see `dirty`) are saved before the desk is cleared, as the git workspace does.
-    const files = this.dirty.get(workerName)?.length ?? 0;
+    const files = (this.dirty.get(workerName)?.length ?? 0) + (this.untracked.get(workerName)?.length ?? 0);
     this.dirty.delete(workerName);
+    this.untracked.delete(workerName);
     return files > 0 && branch ? `${workerName} left ${files} uncommitted files on ${branch}. Cubicle saved them before clearing the desk.` : null;
   }
 
@@ -234,9 +236,12 @@ export class MemoryWorkspace implements Workspace {
   /** Test helper: files left uncommitted in a worker's desk. */
   readonly dirty = new Map<string, string[]>();
 
-  async uncommitted(workerName: string): Promise<string[]> {
-    return [...(this.dirty.get(workerName) ?? [])];
+  async uncommitted(workerName: string, options: { untracked?: boolean } = {}): Promise<string[]> {
+    return [...(this.dirty.get(workerName) ?? []), ...(options.untracked === false ? [] : (this.untracked.get(workerName) ?? []))];
   }
+
+  /** Test helper: new files in a worker's desk that git doesn't track (a test run's coverage output, say). */
+  readonly untracked = new Map<string, string[]>();
 
   async branchHead(branch: string): Promise<string> {
     return `${branch}@${this.commits.get(branch)?.length ?? 0}`;

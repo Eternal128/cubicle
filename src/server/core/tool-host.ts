@@ -119,6 +119,8 @@ export interface ToolHostOptions {
 
 /** How long Cubicle lets QA's test run go on. */
 const TEST_LIMIT_MS = 10 * 60_000;
+/** Past the limit, how long QA's desk is kept while the run's processes are stopped. */
+const STOP_GRACE_MS = 30_000;
 
 /** What a background test run needs to finish the report once the tests end. */
 interface QaReport {
@@ -835,6 +837,16 @@ export class ToolHost {
       .catch((error: unknown) => ({ exitCode: null, output: `Couldn't run the tests: ${(error as Error).message}` }));
     const outcome = await Promise.race([started, limit]);
     stop();
+    if (outcome === "timeout") {
+      // The run is being stopped (runInDesk has the same limit). Its processes still write in QA's desk,
+      // so the desk stays until they've gone, or a short grace has passed.
+      let stopGrace = () => {};
+      const grace = new Promise<void>((resolve) => {
+        stopGrace = this.startTimer(STOP_GRACE_MS, resolve);
+      });
+      await Promise.race([started.then(() => undefined), grace]);
+      stopGrace();
+    }
     this.testRuns.delete(report.taskId); // the desk can go from here
     const run = outcome === "timeout" ? { exitCode: null, output: "", timedOut: true } : outcome;
     try {
@@ -863,13 +875,17 @@ export class ToolHost {
         await this.releaseChecker(still); // its desk was kept for the run
         await this.dispatchWaitingChecks();
       }
-      return `${taskId} moved on while the tests ran (it's ${label(still?.status ?? "done")}), so there's nothing to record. You're free.`;
+      const moved = `${taskId} moved on while the tests ran (it's ${label(still?.status ?? "done")}), so there's nothing to record. You're free.`;
+      if (run) this.notify(agentId, "Cubicle", moved, undefined, { wake: false }); // QA was told they'd hear when the run ended
+      return moved;
     }
     const task = still;
 
     // QA's turn goes on during the run. Every gate judged `head`, so a commit or an edit made since
     // would skip them: record nothing, push nothing, and have QA report again so the gates run on the new head.
-    if ((await this.workspace.branchHead(branch)) !== head || (await this.workspace.uncommitted(report.agentName)).length > 0) {
+    // New untracked files don't count: the run itself writes them (coverage, test reports), and they'd
+    // refuse every report. Nothing was uncommitted when the run started.
+    if ((await this.workspace.branchHead(branch)) !== head || (await this.workspace.uncommitted(report.agentName, { untracked: false })).length > 0) {
       throw new ToolError("Your branch changed while the tests ran (a new commit or uncommitted edits), so nothing was recorded or pushed. Commit only tests, leave nothing uncommitted, then report_tests again.");
     }
 
@@ -930,7 +946,7 @@ export class ToolHost {
       const checks = live ? (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, note: `Cubicle restarted during the test run: ${holder.name} reports again` } : c)) : task.checks;
       this.store.updateTask(task.id, { qaRun: undefined, ...(checks ? { checks } : {}), ...(live ? { note: `Cubicle restarted during the test run: ${holder.name} reports again` } : {}) });
       if (live) this.notify(holder.id, "Cubicle", `Cubicle was restarted while it ran the tests for ${task.id}, so that run was lost and nothing was recorded. Report your result again with report_tests.`);
-      else if (holder) void this.releaseChecker(task); // the task moved on during the run: QA is free
+      else if (holder) void this.releaseChecker(task).then(() => this.dispatchWaitingChecks()); // the task moved on during the run: QA is free
     }
   }
 
@@ -1812,6 +1828,7 @@ export class ToolHost {
     const task = checker.taskId ? this.store.task(checker.taskId) : undefined;
     const stuck = task?.checks?.filter((c) => c.status === "running" && this.checkerFor(c.gate)?.id === checker.id) ?? [];
     if (!task || stuck.length === 0) return;
+    if (this.testRuns.has(task.id)) return; // Cubicle is running QA's tests in that desk: the run records the check when it ends
     // Not read from the check's note: handing the check out again rewrites it.
     const repeated = this.retriedAfterFailure.get(checker.id) === task.id;
     if (repeated) {

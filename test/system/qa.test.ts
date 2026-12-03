@@ -235,6 +235,7 @@ describe("the demo team with QA", () => {
       return null;
     };
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     expect(app.store.agent("margaret")!.taskId).toBeNull();
     const told = app.store.snapshot().messages.filter((m) => m.to === "human").map((m) => m.text);
     expect(told).toContain("Couldn't clear Margaret's desk: git worktree remove failed. It's in .cubicle/desks/margaret.");

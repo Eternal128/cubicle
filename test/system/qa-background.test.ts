@@ -39,6 +39,9 @@ function team(options: { workers?: number; startTimer?: (ms: number, fn: () => v
   return { ws, store, notify, tools, make, built };
 }
 
+/** Lets promise callbacks run; nothing waits on a clock. */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
 describe("Cubicle's background test run", () => {
   it("returns before the tests end, keeps QA's desk, then records the verdict and moves on", async () => {
     const t = team({ workers: 2 });
@@ -139,26 +142,84 @@ describe("Cubicle's background test run", () => {
   });
 
   it("records a run past the time limit as failed, with a clear note, using an injected timer", async () => {
-    let fire = () => {};
-    let waited = 0;
+    const timers = new Map<number, () => void>();
     const t = team({
       startTimer: (ms, fn) => {
-        waited = ms;
-        fire = fn;
+        timers.set(ms, fn);
         return () => {};
       },
     });
     const built = await t.built("Add theme switch");
     t.ws.nextRuns.set("Margaret", held().run); // never ends
     await t.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
-    expect(waited).toBe(10 * 60_000);
-    fire(); // the ten minutes pass
+    expect([...timers.keys()]).toEqual([10 * 60_000]);
+    timers.get(10 * 60_000)!(); // the ten minutes pass
+    await settle();
+    expect([...timers.keys()]).toEqual([10 * 60_000, 30_000]); // the run is being stopped: a short grace
+    expect(t.ws.desks.has("Margaret")).toBe(true); // her desk stays while its processes go
+    timers.get(30_000)!(); // they never ended: the grace passes
     await t.tools.whenTestsDone();
     const task = t.store.task(built.id)!;
     expect(task.qa).toMatchObject({ passed: false, verified: false, exitCode: null });
     expect(task.qa!.failures[0]).toEqual({ test: "npm test", reason: "didn't finish in 10 minutes, so Cubicle stopped it" });
     expect(task.checks![0]).toMatchObject({ status: "failed", note: "Failed: `npm test` didn't finish in 10 minutes" });
     expect(task.status).toBe("in_progress"); // back to the builder
+  });
+
+  it("records the verdict when the run itself leaves new untracked files (coverage, reports)", async () => {
+    const t = team();
+    const built = await t.built("Add theme switch");
+    const run = held();
+    t.ws.nextRuns.set("Margaret", run.run);
+    await t.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    t.ws.untracked.set("Margaret", ["coverage/lcov.info", "junit.xml"]); // what the test command wrote
+    run.finish({ exitCode: 0, output: "ok" });
+    await t.tools.whenTestsDone();
+    expect(t.store.task(built.id)!.qa).toMatchObject({ passed: true, verified: true });
+  });
+
+  it("still records nothing when a tracked file changed during the run", async () => {
+    const t = team();
+    const built = await t.built("Add theme switch");
+    const run = held();
+    t.ws.nextRuns.set("Margaret", run.run);
+    await t.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    t.ws.dirty.set("Margaret", ["src/theme.ts"]);
+    run.finish({ exitCode: 0, output: "ok" });
+    await t.tools.whenTestsDone();
+    expect(t.store.task(built.id)!.qa).toBeUndefined();
+    expect(t.notify).toHaveBeenCalledWith("margaret", "Cubicle", expect.stringContaining("nothing was recorded"));
+  });
+
+  it("tells QA when the task moved on while the tests ran", async () => {
+    const t = team();
+    const built = await t.built("Add theme switch");
+    const run = held();
+    t.ws.nextRuns.set("Margaret", run.run);
+    await t.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    t.ws.merge(built.prUrl!);
+    await t.tools.syncPullRequests();
+    run.finish({ exitCode: 0, output: "ok" });
+    await t.tools.whenTestsDone();
+    expect(t.notify).toHaveBeenCalledWith("margaret", "Cubicle", expect.stringContaining("moved on while the tests ran"), undefined, { wake: false });
+  });
+
+  it("doesn't hand QA's check back when her turn fails while Cubicle runs her tests", async () => {
+    const t = team();
+    const built = await t.built("Add theme switch");
+    const run = held();
+    t.ws.nextRuns.set("Margaret", run.run);
+    await t.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    t.store.updateAgent("margaret", { status: "error" }); // her turn goes on after report_tests, and fails
+    const from = t.ws.calls.length;
+    await t.tools.afterTurn("margaret");
+    expect(t.ws.calls.slice(from)).toEqual([]); // her desk isn't removed (or made again) under the running tests
+    expect(t.store.agent("margaret")!.taskId).toBe(built.id);
+    expect(t.store.task(built.id)!.checks!.find((c) => c.gate === "qa")!.status).toBe("running");
+    expect(t.ws.desks.has("Margaret")).toBe(true); // the run is still in her desk
+    run.finish({ exitCode: 0, output: "ok" });
+    await t.tools.whenTestsDone();
+    expect(t.store.task(built.id)!.qa).toMatchObject({ passed: true, verified: true });
   });
 
   it("puts the check back to QA to report again after a restart mid-run", async () => {

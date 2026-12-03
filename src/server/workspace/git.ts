@@ -742,10 +742,10 @@ export class GitWorkspace implements Workspace {
     });
   }
 
-  async uncommitted(workerName: string): Promise<string[]> {
+  async uncommitted(workerName: string, options: { untracked?: boolean } = {}): Promise<string[]> {
     const path = this.deskPath(workerName);
     const desk = await this.trustDesk(path, workerName);
-    const out = await deskGit(desk, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all");
+    const out = await deskGit(desk, "status", "--porcelain", `--untracked-files=${options.untracked === false ? "no" : "all"}`, "--ignore-submodules=all");
     // exec trims, so the first line may have lost its leading space: drop the status column by pattern.
     return out ? out.split("\n").map((l) => l.replace(/^\s*\S{1,2}\s+/, "")) : [];
   }

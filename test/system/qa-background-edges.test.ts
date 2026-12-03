@@ -217,7 +217,10 @@ describe("the background test run: edges (QA)", () => {
     await t.tools.reconcileChecks();
     expect(t.store.agent("margaret")!.taskId).toBe(task.id);
     fire();
-    fire();
+    fire(); // the limit firing twice still records it once
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(t.store.agent("margaret")!.taskId).toBe(task.id); // still kept while the run is stopped
+    fire(); // the stop grace passes
     await t.tools.whenTestsDone();
     expect(t.store.task(task.id)!.qa!.failures.filter((f) => f.reason.includes("10 minutes"))).toHaveLength(1);
   });
