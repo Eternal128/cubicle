@@ -83,6 +83,10 @@ export class ScriptedRuntime implements AgentRuntime {
     try {
       yield* turn;
       yield* this.checkMail(request.signal); // anything that arrived during the last step
+      // A made-up but steady figure, so the demo shows context filling up. After the turn, once its session is known.
+      const used = Math.min(160_000, 24_000 + request.agent.turns * 12_000);
+      yield { type: "context", used, model: "demo" };
+      yield { type: "context_window", model: "demo", window: 200_000 };
     } finally {
       this.mail.delete(request.agent.id);
     }

@@ -20,9 +20,20 @@ const contentBlock = z.looseObject({
   content: z.unknown().optional(),
 });
 
+// Checked apart from the line itself, so odd usage never drops what the agent said or did.
+const count = z.number().int().nonnegative();
+const requestUsage = z.looseObject({ input_tokens: count, cache_read_input_tokens: count, cache_creation_input_tokens: count });
+const modelUsages = z.record(z.string(), z.unknown());
+const windowUsage = z.looseObject({ contextWindow: z.number().int().positive() });
+
 const line = z.discriminatedUnion("type", [
   z.looseObject({ type: z.literal("system"), subtype: z.string().optional(), session_id: z.string().optional() }),
-  z.looseObject({ type: z.literal("assistant"), message: z.looseObject({ content: z.array(contentBlock) }) }),
+  z.looseObject({
+    type: z.literal("assistant"),
+    /** Set on a subagent's messages. */
+    parent_tool_use_id: z.unknown().optional(),
+    message: z.looseObject({ content: z.array(contentBlock), model: z.string().optional(), usage: z.unknown().optional() }),
+  }),
   z.looseObject({
     type: z.literal("user"),
     isReplay: z.boolean().optional(),
@@ -35,11 +46,15 @@ const line = z.discriminatedUnion("type", [
     total_cost_usd: z.number().optional(),
     result: z.string().optional(),
     session_id: z.string().optional(),
+    modelUsage: z.unknown().optional(),
   }),
 ]);
 
 export class StreamParser {
   private toolNames = new Map<string, string>();
+
+  /** The model of the main agent's latest request, to pick its window size from the result. */
+  private model: string | null = null;
 
   /** `cwd` makes file paths in summaries relative to where the agent works. */
   constructor(private readonly cwd?: string) {}
@@ -72,6 +87,7 @@ export class StreamParser {
             events.push({ type: "tool", name: block.name, summary: summarizeTool(block.name, block.input, this.cwd) });
           }
         }
+        if (!msg.parent_tool_use_id) events.push(...this.context(msg.message));
         return events;
       }
 
@@ -90,6 +106,7 @@ export class StreamParser {
       }
 
       case "result": {
+        const size = this.windowSize(msg.modelUsage);
         if (msg.is_error || (msg.subtype && msg.subtype !== "success")) {
           const reason =
             msg.subtype === "error_max_budget_usd"
@@ -97,12 +114,34 @@ export class StreamParser {
               : msg.subtype === "error_max_turns"
                 ? "Hit the turn limit"
                 : firstLine(msg.result ?? msg.subtype ?? "The turn failed");
-          return [{ type: "error", message: reason }, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: null }];
+          return [...size, { type: "error", message: reason }, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: null }];
         }
         // total_cost_usd is the session's running total, not this turn's: a resumed turn reports every earlier turn too.
-        return [{ type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: msg.result?.trim() || null }];
+        return [...size, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: msg.result?.trim() || null }];
       }
     }
+  }
+
+  /** What the latest request held: new input plus what was read from and written to the cache. */
+  private context(message: { model?: string; usage?: unknown }): AgentEvent[] {
+    if (message.usage === undefined) return [];
+    const parsed = requestUsage.safeParse(message.usage);
+    const used = parsed.success
+      ? parsed.data.input_tokens + parsed.data.cache_read_input_tokens + parsed.data.cache_creation_input_tokens
+      : null;
+    if (used === 0) return []; // a placeholder message (an API error, say): no request was made
+    this.model = message.model ?? null;
+    return [{ type: "context", used, model: this.model }];
+  }
+
+  private windowSize(modelUsage: unknown): AgentEvent[] {
+    const model = this.model;
+    const models = modelUsages.safeParse(modelUsage);
+    if (!model || !models.success) return [];
+    // Keys can carry a variant the message doesn't, like "[1m]". Two matches would be a guess.
+    const matches = Object.keys(models.data).filter((key) => key.replace(/\[.*\]$/, "") === model);
+    const usage = matches.length === 1 ? windowUsage.safeParse(models.data[matches[0]!]) : null;
+    return usage?.success ? [{ type: "context_window", model, window: usage.data.contextWindow }] : [];
   }
 }
 
