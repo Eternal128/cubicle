@@ -17,9 +17,11 @@ import {
   DebriefCard,
   DebugPanel,
   DrawerSkeleton,
+  MergeCase,
   ModalSkeleton,
   PanelSkeleton,
   preloadPanels,
+  ReplayPlayer,
   SettingsModal,
   ShortcutHelp,
   Welcome,
@@ -30,6 +32,7 @@ import { REPO_URL, useRoute } from "./ui/site.js";
 import { useTheme } from "./ui/theme.js";
 import { Logo, TopBar } from "./ui/TopBar.js";
 import { Icon } from "./ui/Icon.js";
+import type { ReplayFrame } from "./panels/ReplayPlayer.js";
 
 // The blog is its own chunk: the office never pays for the posts.
 const Blog = lazy(() => import("./blog/Blog.js").then((m) => ({ default: m.Blog })));
@@ -44,12 +47,20 @@ const welcomed = () => {
 };
 
 export function App() {
-  const { state, connection } = useTeam();
-  useSounds(state);
-  const catchUp = useDebrief(state);
+  const { state: live, connection } = useTeam();
+  useSounds(live);
+  const catchUp = useDebrief(live);
+  // Replay shows the team as it was; the top bar, the tab title and the panels that act stay live.
+  const [replaying, setReplaying] = useState(false);
+  const [frame, setFrame] = useState<ReplayFrame | null>(null);
+  const replayingRef = useRef(replaying);
+  replayingRef.current = replaying;
+  const state = replaying && frame ? frame.state : live;
   const catchUpRef = useRef(catchUp);
   catchUpRef.current = catchUp;
   const [selected, setSelected] = useState<string | null>(null);
+  // The task whose "Why merge?" panel is open.
+  const [mergeTaskId, setMergeTaskId] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [railTab, setRailTab] = useState<RailTab>("chat");
   const [debugOpen, setDebugOpen] = useState(false);
@@ -87,36 +98,36 @@ export function App() {
   };
 
   // The tab title counts what's waiting for you, so you notice from another tab.
-  const questionCount = state ? openQuestions(state).length : 0;
-  const waiting = state ? questionCount + readyToMerge(state).length : 0;
+  const questionCount = live ? openQuestions(live).length : 0;
+  const waiting = live ? questionCount + readyToMerge(live).length : 0;
   useEffect(() => {
     if (blogOpen) return; // the blog names its own pages
-    const base = state ? `${state.officeName || "Cubicle"} · ${state.repoName}` : "Cubicle";
+    const base = live ? `${live.officeName || "Cubicle"} · ${live.repoName}` : "Cubicle";
     document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
-  }, [waiting, state?.repoName, state?.officeName, blogOpen]);
+  }, [waiting, live?.repoName, live?.officeName, blogOpen]);
 
   // A new question blocks work, so a hidden panel comes back to show it.
   const lastQuestions = useRef(questionCount);
   useEffect(() => {
-    if (questionCount > lastQuestions.current) setRailOpen(true);
+    if (questionCount > lastQuestions.current && !replayingRef.current) setRailOpen(true);
     lastQuestions.current = questionCount;
   }, [questionCount]);
 
   // Once the office is on screen, fetch the on-demand panels in the background.
-  const ready = state !== null;
+  const ready = live !== null;
   useEffect(() => {
     if (ready) preloadPanels();
   }, [ready]);
   const [bannerOpen, setBannerOpen] = useState(true);
-  const unread = useUnread(state, railOpen && railTab === "chat");
+  const unread = useUnread(live, railOpen && railTab === "chat" && !replaying);
   const chatInput = useRef<HTMLTextAreaElement>(null);
   const [, toggleTheme] = useTheme();
   const [, toggleSound] = useMuted();
 
   // Shortcuts: "/" focuses the chat, "c" shows or hides the chat, "b" the task
   // board, "a" the activity feed, 1-9 open an agent, "t" theme, "m" mute,
-  // "w" what happened while you were away, "$" what it cost, "d" the debug
-  // view, "?" the list. Esc closes whatever is open.
+  // "w" what happened while you were away, "$" what it cost, "r" replay (Space
+  // plays or pauses), "d" the debug view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A key a panel already used (a number picking a question's choice) isn't also a shortcut.
@@ -129,6 +140,7 @@ export function App() {
         setHelpOpen(false);
         setSettingsOpen(false);
         if (catchUpRef.current.open) catchUpRef.current.close();
+        setReplaying(false);
         if (railRef.current.tab !== "chat") setRailTab("chat");
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -143,6 +155,10 @@ export function App() {
       else if (e.key === "b") toggleTab("board");
       else if (e.key === "a") toggleTab("activity");
       else if (e.key === "w") catchUpRef.current.show();
+      else if (e.key === "r") {
+        setSelected(null);
+        setReplaying((on) => !on);
+      }
       else if (e.key === "$") {
         setDebugOpen(false);
         setCostsOpen((open) => !open);
@@ -151,7 +167,7 @@ export function App() {
         setDebugOpen((open) => !open);
       } else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
-      else if (/^[1-9]$/.test(e.key)) {
+      else if (/^[1-9]$/.test(e.key) && !replayingRef.current) {
         const id = agentsRef.current[Number(e.key) - 1];
         if (id) setSelected((current) => (current === id ? null : id));
       } else if (e.key === "t") toggleTheme();
@@ -161,7 +177,14 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleTheme, toggleSound]);
 
-  if (!state) {
+  // Once the "Why merge?" panel is gone (its task left the board, or the blog opened), it stays
+  // gone: it never reopens by itself.
+  const mergeTaskGone = mergeTaskId !== null && (blogOpen || (state !== null && !state.tasks.some((t) => t.id === mergeTaskId)));
+  useEffect(() => {
+    if (mergeTaskGone) setMergeTaskId(null);
+  }, [mergeTaskGone]);
+
+  if (!state || !live) {
     return (
       <div className="loading">
         <Logo />
@@ -170,12 +193,17 @@ export function App() {
     );
   }
 
-  const select = (id: string) => setSelected((current) => (current === id ? null : id));
+  // An agent's desk acts on the live team, so it doesn't open from a replay.
+  const select = (id: string) => {
+    if (!replaying) setSelected((current) => (current === id ? null : id));
+  };
+  const clock = replaying && frame ? frame.clock : undefined;
+  const mergeTask = state.tasks.find((t) => t.id === mergeTaskId);
 
   return (
     <div className={`app${railOpen ? " rail-open" : ""}`}>
       <TopBar
-        state={state}
+        state={live}
         connection={connection}
         panelHidden={!railOpen}
         panelBadge={questionCount + unread}
@@ -191,6 +219,11 @@ export function App() {
         }}
         onOpenHelp={() => setHelpOpen(true)}
         onCatchUp={catchUp.show}
+        onReplay={() => {
+          setSelected(null);
+          setReplaying((on) => !on);
+        }}
+        replaying={replaying}
         site={HOSTED_DEMO ? { route } : undefined}
       />
       {blogOpen && (
@@ -198,26 +231,31 @@ export function App() {
           <Blog route={route} />
         </Suspense>
       )}
-      {HOSTED_DEMO && bannerOpen && !blogOpen && <DemoStrip onClose={() => setBannerOpen(false)} />}
+      {HOSTED_DEMO && bannerOpen && !blogOpen && !replaying && <DemoStrip onClose={() => setBannerOpen(false)} />}
+      {replaying && !blogOpen && (
+        <Suspense fallback={<div className="replay-bar" aria-busy="true" />}>
+          <ReplayPlayer live={live} waiting={waiting} onFrame={setFrame} onClose={() => setReplaying(false)} />
+        </Suspense>
+      )}
       {/* Hidden, not unmounted, while the blog is open: the team keeps working and the office keeps its place. */}
       <div className="body" hidden={blogOpen}>
         <main className="stage">
           <section className="office-wrap" aria-label="Office">
-            <Office state={state} selectedId={selected} onSelect={select} />
+            <Office state={state} selectedId={selected} onSelect={select} clock={clock} />
           </section>
-          <ResumedToast resumed={state.resumed ?? null} />
-          <Caption state={state} onSelect={select} />
+          {!replaying && <ResumedToast resumed={state.resumed ?? null} />}
+          <Caption state={state} onSelect={select} clock={clock} />
           {costsOpen && (
             <div className="overlay board-sheet">
               <Suspense fallback={<PanelSkeleton rows={6} />}>
-                <CostsPanel state={state} onClose={() => setCostsOpen(false)} />
+                <CostsPanel state={live} onClose={() => setCostsOpen(false)} />
               </Suspense>
             </div>
           )}
           {debugOpen && (
             <div className="overlay board-sheet">
               <Suspense fallback={<PanelSkeleton rows={6} />}>
-                <DebugPanel state={state} onClose={() => setDebugOpen(false)} />
+                <DebugPanel state={live} onClose={() => setDebugOpen(false)} />
               </Suspense>
             </div>
           )}
@@ -231,9 +269,16 @@ export function App() {
             unread={unread}
             chatInput={chatInput}
             onSelectAgent={select}
+            onWhyMerge={setMergeTaskId}
+            readOnly={replaying}
           />
         )}
       </div>
+      {mergeTask && !blogOpen && (
+        <Suspense fallback={<ModalSkeleton className="merge-case" />}>
+          <MergeCase task={mergeTask} actionItems={state.actionItems} onClose={() => setMergeTaskId(null)} />
+        </Suspense>
+      )}
       {helpOpen && (
         <Suspense fallback={<ModalSkeleton />}>
           <ShortcutHelp onClose={() => setHelpOpen(false)} />
@@ -247,7 +292,7 @@ export function App() {
       {catchUp.open && !welcomeOpen && !blogOpen && (
         <Suspense fallback={<ModalSkeleton className="debrief" />}>
           <DebriefCard
-            state={state}
+            state={live}
             visit={catchUp.open.visit}
             automatic={catchUp.open.automatic}
             onClose={catchUp.close}
@@ -270,7 +315,7 @@ export function App() {
           />
         </Suspense>
       )}
-      {selected && !blogOpen && (
+      {selected && !blogOpen && !replaying && (
         <Suspense fallback={<DrawerSkeleton />}>
           <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />
         </Suspense>

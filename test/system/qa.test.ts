@@ -179,6 +179,61 @@ describe("the demo team with QA", () => {
     expect(store.qa()!.taskId).toBeNull();
   }, 30_000);
 
+  it("removes QA's desk only after their turn ends, then hands the next check a new one", async () => {
+    const { store, tools, orchestrator } = app;
+    const log: string[] = [];
+    const remove = ws.removeDesk.bind(ws);
+    const create = ws.createDesk.bind(ws);
+    ws.removeDesk = async (name) => {
+      if (name === "Margaret") log.push("removeDesk");
+      return remove(name);
+    };
+    ws.createDesk = async (name, branch, from) => {
+      if (name === "Margaret") log.push("createDesk");
+      return create(name, branch, from);
+    };
+    const report = tools.reportTests.bind(tools);
+    tools.reportTests = async (agentId, input) => {
+      const reply = await report(agentId, input);
+      if (agentId === "margaret") log.push("report_tests");
+      return reply;
+    };
+    const after = tools.afterTurn.bind(tools);
+    tools.afterTurn = async (agentId) => {
+      if (agentId === "margaret") log.push("turnEnded");
+      return after(agentId);
+    };
+
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+
+    // Every report is followed by the end of the turn, then the desk going, and only then the next check's desk.
+    const reports = log.flatMap((e, i) => (e === "report_tests" ? [i] : []));
+    expect(reports.length).toBeGreaterThan(1);
+    for (const at of reports) {
+      const tail = log.slice(at, reports.find((r) => r > at) ?? log.length);
+      expect(tail.slice(0, 3)).toEqual(["report_tests", "turnEnded", "removeDesk"]);
+      // A later createDesk (the next check) never comes before the turn's end.
+      expect(tail.indexOf("createDesk") === -1 || tail.indexOf("createDesk") > tail.indexOf("turnEnded")).toBe(true);
+    }
+    expect(ws.desks.has("Margaret")).toBe(false);
+  });
+
+  it("tells you, and doesn't swallow it, when a checker's desk can't be removed", async () => {
+    await builtBy("Ada", "Add theme switch");
+    ws.removeDesk = async (name) => {
+      if (name === "Margaret") throw new Error("git worktree remove failed.");
+      return null;
+    };
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    expect(app.store.agent("margaret")!.taskId).toBeNull();
+    const told = app.store.snapshot().messages.filter((m) => m.to === "human").map((m) => m.text);
+    expect(told).toContain("Couldn't clear Margaret's desk: git worktree remove failed. It's in .cubicle/desks/margaret.");
+  });
+
   // ---- found in review ----
 
   it("won't record a result while QA has uncommitted changes (they'd be tested, then thrown away)", async () => {

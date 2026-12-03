@@ -95,7 +95,12 @@ export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "
  * start, the agent doesn't run, and it can't retry a command outside it.
  */
 export function agentSettings(sandbox?: SandboxSettings): string {
-  return JSON.stringify({
+  return JSON.stringify(agentSettingsObject(sandbox));
+}
+
+/** agentSettings() as an object, for the Agent SDK, which takes settings in-process. */
+export function agentSettingsObject(sandbox?: SandboxSettings): Record<string, unknown> {
+  return {
     includeCoAuthoredBy: false,
     attribution: { commit: "", pr: "" },
     ...(sandbox?.enabled
@@ -109,7 +114,7 @@ export function agentSettings(sandbox?: SandboxSettings): string {
           },
         }
       : {}),
-  });
+  };
 }
 
 /** Newer Claude Code flags Cubicle uses when the installed version has them. */
@@ -186,13 +191,17 @@ export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { 
  * mcpConfig(): the secret goes in a private file, never on the command line
  * where other users on the machine could read it with `ps`.
  */
-export function claudeArgs(
-  request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">,
-  mcpConfigPath: string,
-  options: ClaudeCodeOptions = {},
-  /** This agent's skill pack, from skillPack(). */
-  pluginDir: string | null = null,
-): string[] {
+/** What one agent may do in a turn: its tools, its permission mode, whose settings apply and its model. */
+export interface TurnRules {
+  readOnly: boolean;
+  allowed: string[];
+  denied: string[];
+  userSettingsOnly: boolean;
+  model: string | undefined;
+}
+
+/** The rules for one turn, shared by the CLI (claudeArgs) and the Agent SDK runtime. */
+export function turnRules(request: Pick<TurnRequest, "agent" | "spend">, options: Pick<ClaudeCodeOptions, "mcpServers" | "workerAllowedTools" | "model"> = {}): TurnRules {
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
   // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
@@ -205,6 +214,17 @@ export function claudeArgs(
   const userSettingsOnly = role === "qa" || isAuditor(role);
   // The cost profile decides when it's given (an agent's or the team's model still wins inside it).
   const model = request.spend ? request.spend.model : request.agent.model || options.model;
+  return { readOnly, allowed, denied, userSettingsOnly, model: model || undefined };
+}
+
+export function claudeArgs(
+  request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">,
+  mcpConfigPath: string,
+  options: ClaudeCodeOptions = {},
+  /** This agent's skill pack, from skillPack(). */
+  pluginDir: string | null = null,
+): string[] {
+  const { readOnly, allowed, denied, userSettingsOnly, model } = turnRules(request, options);
 
   return [
     "-p",
@@ -390,7 +410,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     let offset = 0;
     let echoes = 0;
     let last: Extract<AgentEvent, { type: "done" }> | null = null;
-    let failed: string | null = null;
+    let failed: Extract<AgentEvent, { type: "error" }> | null = null;
     const started = Date.now();
     try {
       for (;;) {
@@ -415,7 +435,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
                 } else if (event.type === "done") {
                   last = event; // only the last result ends the turn
                 } else if (event.type === "error") {
-                  failed = event.message;
+                  failed = event;
                 } else if (!replay) {
                   yield event;
                 }
@@ -431,7 +451,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         const pid = readPid(dir);
         if (pid && !isAlive(pid)) break;
         if (!pid && Date.now() - started > 15_000) {
-          failed = "The turn's runner didn't start.";
+          failed = { type: "error", message: "The turn's runner didn't start." };
           break;
         }
         await wait(POLL_MS);
@@ -445,9 +465,11 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         const stderr = existsSync(join(dir, "err.log")) ? readFileSync(join(dir, "err.log"), "utf8") : "";
         const message = signal.aborted
           ? "Stopped"
-          : (failed ?? (/ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${exit.code}`));
-        yield { type: "error", message };
-        yield { type: "done", costUsd: last?.costUsd ?? 0, summary: null };
+          : (failed?.message ?? (/ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${exit.code}`));
+        yield { type: "error", message, ...(!signal.aborted && failed?.rateLimit ? { rateLimit: failed.rateLimit } : {}) };
+        // A result's cost is the session's running total, so it must say so: added as this
+        // turn's cost, every earlier turn would count again on each failed (or rate-limited) turn.
+        yield last ? { ...last, summary: null } : { type: "done", costUsd: 0, summary: null };
       }
       writeFileSync(join(dir, "consumed"), "");
       rmSync(join(dir, "mcp.json"), { force: true }); // the secret isn't needed once the turn is over

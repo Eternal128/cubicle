@@ -5,23 +5,34 @@
 import { lazy } from "react";
 
 const load = {
+  // Questions and plans: on the way to the first plan, so preloading has them ready well before it's asked.
+  needs: () => import("./ActionItems.js"),
+  team: () => import("./TeamList.js"),
   board: () => import("../board/TaskBoard.js"),
   activity: () => import("./ActivityFeed.js"),
   debrief: () => import("./Debrief.js"),
   costs: () => import("./CostsPanel.js"),
+  replay: () => import("./ReplayPlayer.js"),
+  issues: () => import("./IssuePicker.js"),
   extras: () => import("./Extras.js"),
   settings: () => import("./SettingsModal.js"),
   drawer: () => import("./AgentDrawer.js"),
+  mergeCase: () => import("./MergeCase.js"),
 };
 
+export const ActionItems = lazy(() => load.needs().then((m) => ({ default: m.ActionItems })));
+export const TeamList = lazy(() => load.team().then((m) => ({ default: m.TeamList })));
 export const TaskBoard = lazy(() => load.board().then((m) => ({ default: m.TaskBoard })));
 export const ActivityFeed = lazy(() => load.activity().then((m) => ({ default: m.ActivityFeed })));
 export const DebriefCard = lazy(() => load.debrief().then((m) => ({ default: m.DebriefCard })));
+export const ReplayPlayer = lazy(() => load.replay().then((m) => ({ default: m.ReplayPlayer })));
 export const CostsPanel = lazy(() => load.costs().then((m) => ({ default: m.CostsPanel })));
+export const IssuePicker = lazy(() => load.issues().then((m) => ({ default: m.IssuePicker })));
 export const DebugPanel = lazy(() => load.extras().then((m) => ({ default: m.DebugPanel })));
 export const ShortcutHelp = lazy(() => load.extras().then((m) => ({ default: m.ShortcutHelp })));
 export const SettingsModal = lazy(() => load.settings().then((m) => ({ default: m.SettingsModal })));
 export const Welcome = lazy(() => load.settings().then((m) => ({ default: m.Welcome })));
+export const MergeCase = lazy(() => load.mergeCase().then((m) => ({ default: m.MergeCase })));
 export const AgentDrawer = lazy(() => load.drawer().then((m) => ({ default: m.AgentDrawer })));
 
 let preloaded = false;

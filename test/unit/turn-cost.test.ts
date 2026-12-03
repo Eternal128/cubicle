@@ -71,11 +71,12 @@ describe("turnTokens", () => {
 });
 
 describe("the runtime setting", () => {
-  it("defaults to Claude Code, accepts codex, and refuses anything else with a plain message", () => {
+  it("defaults to Claude Code, accepts agent-sdk and codex, and refuses anything else with a plain message", () => {
     expect(configSchema.parse({}).runtime).toBe("claude");
+    expect(configSchema.parse({ runtime: "agent-sdk" }).runtime).toBe("agent-sdk");
     expect(configSchema.parse({ runtime: "codex" }).runtime).toBe("codex");
     const bad = configSchema.safeParse({ runtime: "gemini" });
     expect(bad.success).toBe(false);
-    expect(bad.error?.issues[0]?.message).toBe('runtime is "claude" or "codex".');
+    expect(bad.error?.issues[0]?.message).toBe('runtime is "claude", "agent-sdk" or "codex".');
   });
 });

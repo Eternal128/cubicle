@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { GATE_ORDER } from "../../shared/checkers.js";
 import type { Agent, CheckGate, CodeReview, Task } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
@@ -7,24 +7,34 @@ import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
 import { Icon } from "../ui/Icon.js";
 
+const DiffViewer = lazy(() => import("./DiffViewer.js").then((m) => ({ default: m.DiffViewer })));
+
 export function TaskBoard({
   tasks,
   agents,
   onSelectAgent,
+  onWhyMerge,
   onClose,
+  readOnly = false,
 }: {
   tasks: Task[];
   agents: Agent[];
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
   onClose?: () => void;
+  /** Replay: the board as it was, with nothing that acts on the live team. */
+  readOnly?: boolean;
 }) {
+  // Held here, not on the card: a comment moves the card to another column while the diff is open.
+  const [diffId, setDiffId] = useState<string | null>(null);
+  const diffTask = tasks.find((t) => t.id === diffId);
   return (
     <section className="board" aria-labelledby="board-title">
       <header className="section-head">
         <h2 id="board-title">Task board</h2>
         <span className="board-actions">
           <span className="muted">Spec → build → checks → you</span>
-          {tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton />}
+          {!readOnly && tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton />}
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="Close the task board (Esc)">
               <Icon name="x" />
@@ -54,6 +64,9 @@ export function TaskBoard({
                     tasks={tasks}
                     agent={agents.find((a) => a.id === task.assigneeId)}
                     onSelectAgent={onSelectAgent}
+                    onWhyMerge={onWhyMerge}
+                    onDiff={setDiffId}
+                    readOnly={readOnly}
                   />
                 ))}
                 {items.length === 0 && <li className="empty-col">Nothing here</li>}
@@ -62,6 +75,11 @@ export function TaskBoard({
           );
         })}
       </div>
+      {diffTask && (
+        <Suspense fallback={null}>
+          <DiffViewer task={diffTask} onClose={() => setDiffId(null)} />
+        </Suspense>
+      )}
     </section>
   );
 }
@@ -90,11 +108,17 @@ function TaskCard({
   tasks,
   agent,
   onSelectAgent,
+  onWhyMerge,
+  onDiff,
+  readOnly = false,
 }: {
   task: Task;
   tasks: Task[];
   agent: Agent | undefined;
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
+  onDiff: (taskId: string) => void;
+  readOnly?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   const prNumber = task.prUrl ? /\/pull\/(\d+)/.exec(task.prUrl)?.[1] : null;
@@ -111,11 +135,25 @@ function TaskCard({
         </p>
       )}
       {ticket && <p className="card-ticket">Part of "{ticket.title}"</p>}
+      {task.issue && <p className="card-issue">Closes issue #{task.issue}</p>}
       {task.note && <p className="card-note">{task.note}</p>}
       {waitsFor.length > 0 && <p className="card-waits">Waits for {waitsFor.map((t) => `"${t!.title}"`).join(", ")}</p>}
       {task.spec && <SpecSummary task={task} />}
       {task.checks && task.checks.length > 0 && <Checks checks={task.checks} />}
       {task.status === "review" && task.pr && <PrBadges pr={task.pr} />}
+      {task.status === "review" &&
+        task.pr?.outside?.map((c) => (
+          <p key={c.name} className="card-waits">
+            {c.name} check failed for a reason outside the code: {c.reason}
+          </p>
+        ))}
+      {task.status === "review" && task.prUrl && (
+        <p className="card-why">
+          <button className="btn small" aria-haspopup="dialog" aria-label={`Why merge? ${task.title}`} onClick={() => onWhyMerge(task.id)}>
+            Why merge?
+          </button>
+        </p>
+      )}
       <div className="card-meta">
         {agent ? (
           <button className="chip" onClick={() => onSelectAgent(agent.id)} title={`Open ${agent.name}'s activity`}>
@@ -134,7 +172,13 @@ function TaskCard({
             {prNumber ? `PR #${prNumber}` : "Open PR"} <Icon name="arrow-up-right" />
           </a>
         )}
-        {task.status === "review" && !prNumber && (
+        {/* Not while replaying: the diff and its comments are the live branch's, not this moment's. */}
+        {!readOnly && task.branch && (task.status === "review" || task.status === "checks") && (
+          <button className="btn small" onClick={() => onDiff(task.id)} aria-label={`Diff of ${task.title}`}>
+            Diff
+          </button>
+        )}
+        {!readOnly && task.status === "review" && !prNumber && (
           <button
             className="btn small"
             onClick={async () => setError(await api.markDone(task.id))}
