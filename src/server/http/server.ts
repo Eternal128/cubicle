@@ -10,7 +10,7 @@ import { extname, join, normalize, resolve } from "node:path";
 import type { z } from "zod";
 import { answerBody, consoleBody, type OfficeIdentity, sendMessageBody, type Settings, settingsBody } from "../../shared/schemas.js";
 import type { ConsoleHost } from "../core/console-text.js";
-import type { ServerEvent, SetupCheck } from "../../shared/types.js";
+import type { HistoryEvent, ServerEvent, SetupCheck } from "../../shared/types.js";
 import type { Orchestrator } from "../core/orchestrator.js";
 import type { Store } from "../core/store.js";
 import { ToolError, type ToolHost } from "../core/tool-host.js";
@@ -50,6 +50,8 @@ export interface HttpDeps {
   /** The desk console, and where each agent's commands run. */
   consoles?: ConsoleHost;
   consoleCwd?: (agentId: string) => string;
+  /** Recorded events, for replay. */
+  history?: () => HistoryEvent[];
   /** This run's id, so `cubicle mcp` can tell this office from another repo's (or an older run's) on the same port. */
   instance?: string;
 }
@@ -190,6 +192,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       handle: async (_req, res) => send(res, 200, deps.setup ? await deps.setup() : []),
     },
     { method: "GET", pattern: /^\/api\/events$/, handle: (req, res) => streamEvents(req, res, store) },
+    { method: "GET", pattern: /^\/api\/history$/, handle: (_req, res) => send(res, 200, deps.history?.() ?? []) },
     {
       method: "POST",
       pattern: /^\/api\/team\/start$/,
@@ -219,6 +222,21 @@ export function createHttpServer(deps: HttpDeps): Server {
           return send(res, 200, { ok: true, ticketId: ticket.id });
         }
         tools.humanMessage(body.text, body.to, body.mode);
+        send(res, 200, { ok: true });
+      },
+    },
+    { method: "GET", pattern: /^\/api\/issues$/, handle: async (_req, res) => send(res, 200, { issues: await tools.listIssues() }) },
+    {
+      method: "POST",
+      pattern: /^\/api\/issues\/(\d{1,9})\/start$/,
+      handle: async (_req, res, [n]) => {
+        try {
+          await tools.startIssue(Number(n));
+        } catch (error) {
+          throw new HttpError(409, (error as Error).message);
+        }
+        // Only once it's handed over: a refused issue mustn't start a stopped team.
+        if (!store.running) orchestrator.start();
         send(res, 200, { ok: true });
       },
     },

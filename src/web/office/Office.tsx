@@ -26,9 +26,11 @@ interface Props {
   state: TeamState;
   selectedId: string | null;
   onSelect: (agentId: string) => void;
+  /** Replay: the moment being shown, so speech follows it instead of the real clock. */
+  clock?: number;
 }
 
-export function Office({ state, selectedId, onSelect }: Props) {
+export function Office({ state, selectedId, onSelect, clock }: Props) {
   const lead = state.agents.find((a) => a.role === "lead");
   const workers = deskAgents(state.agents); // builders, then each checker
   const builders = workers.filter((a) => a.role === "worker").length;
@@ -154,7 +156,7 @@ export function Office({ state, selectedId, onSelect }: Props) {
           })}
           <VacantDesks layout={layout} builders={builders} />
 
-          <People state={state} places={places} width={width} selectedId={selectedId} onSelect={select} />
+          <People state={state} places={places} width={width} selectedId={selectedId} onSelect={select} clock={clock} />
         </g>
       </svg>
       <div className="zoom-controls" role="group" aria-label="Zoom">
