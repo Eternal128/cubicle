@@ -23,3 +23,4 @@ Every task shows what it cost and how long it took, and "per merged PR" is a num
 - A turn spanning two tasks counts wholly toward the first.
 - Tasks created before costs were recorded show $0.00, and tasks started before this change show no time.
 - Time counts from first In progress, so waiting in the backlog isn't included.
+- Below 1024px the top bar has no room for the spend, so the costs open only with <kbd>$</kbd>.

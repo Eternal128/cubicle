@@ -283,7 +283,8 @@ for (const [width, height] of [
     expect(apart, "the side panel overlaps the office").toBe(true);
 
     // Every top-bar control is on screen (none pushed off the right edge), and so is Start.
-    for (const button of await page.locator(".topbar button").all()) {
+    // Controls hidden on purpose at this width (the spend, below 1024px) take no space at all.
+    for (const button of await page.locator(".topbar button:visible").all()) {
       const box = (await button.boundingBox())!;
       expect(box.x + box.width, "a top-bar button runs off the screen").toBeLessThanOrEqual(width);
     }
