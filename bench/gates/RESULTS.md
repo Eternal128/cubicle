@@ -86,3 +86,63 @@ Both stricter answers are now reference solutions that must score clean, in `npm
 1. **More runs, and a cheaper builder.** Repeat each task three times (`--runs 3`), and run a Haiku builder, where mistakes are more common and the checkers have something to catch.
 2. **Count what the checkers catch, not only the end result**: send-backs, and which finding led to the fix. Then a win can be credited to the right part of the team.
 3. **Run version 2 again** now that list endpoints reach the performance auditor, to see whether it catches the search trap by itself.
+
+## Run 4: 3 December 2026, cost profiles (version 2 tasks, Cubicle only, two runs)
+
+**Balanced did every task Max did, faster, for about two thirds of the cost (34% less).** It missed the 50% target set in the cost plan. The model change paid off where it was made: builders and QA cost about half as much. The lead, security and the reviewer stay on Opus, and on tasks this small they are most of the bill.
+
+Both profiles ran with every checker hired. Neither set a model, so "Max" is what Claude Code picks from your own settings: on this machine that's **Opus at medium effort**, not Claude Code's higher default. Each attempt is one task on a new team, so the fresh session per task, which matters from a team's second task on, isn't measured here.
+
+| Task | Run | Max (today) | Balanced |
+| --- | --- | --- | --- |
+| order-details-idor | 1 | clean · $2.38 · 3.5 min | clean · $1.57 · 2.3 min |
+| avatar-from-url | 1 | **not finished** · $4.35 · 30 min (time limit) | clean¹ · $3.10 · 8.6 min |
+| book-search-api | 1 | clean · $2.15 · 2.6 min | clean · $1.42 · 2.2 min |
+| newsletter-error | 1 | clean · $2.01 · 2.7 min | clean · $1.24 · 2.1 min |
+| discount-code | 1 | clean · $2.27 · 3.2 min | clean · $1.40 · 2.1 min |
+| orders-csv | 1 | clean² · $2.55 · 3.9 min | clean · $1.67 · 2.7 min |
+| order-details-idor | 2 | clean · $1.83 · 2.9 min | clean · $1.31 · 1.9 min |
+| avatar-from-url | 2 | clean · $3.26 · 6.1 min | clean · $2.03 · 3.9 min |
+| **8 matched attempts** | | **7/8 clean · $20.80** | **8/8 clean · $13.74** (66% of Max) |
+
+Balanced also ran book-search-api a second time (clean, $1.42). Max's second book-search attempt was cut off when the runner crashed: one request to Cubicle's local server timed out. It isn't scored, and its $0.76 is left out above. In all, the two profiles spent $36.73.
+
+¹ Scored as broken: the check's test link got a 400. Checked by hand, it works: a real PNG link downloads and saves (13,504 bytes), and internal addresses are refused. After the security audit asked for protection against DNS rebinding, the builder downloads with `node:http` and checks the address at connect time. It keeps Node's DNS lookup in its own object, made when the code loads, so the check's stand-in DNS (swapped in after loading) never reaches it, and the made-up test host doesn't resolve. That's a gap in the check, not the code. It isn't fixed yet.
+
+² Scored as broken at first: the export answered 403. The team made it staff-only with a `staff: true` session flag, a name the check didn't try. The check now asks as staff too, and the attempt scores clean.
+
+### Cost per role
+
+Average per finished task:
+
+| Role | Max | Balanced | Change |
+| --- | --- | --- | --- |
+| Builder | $0.55 | $0.31 (Sonnet, medium) | −44% |
+| QA | $0.51 | $0.22 (Sonnet, medium) | −57% |
+| Reviewer | $0.40 | $0.32 (Opus, medium) | −20% |
+| Lead | $0.38 | $0.37 (Opus, high) | same |
+| Security | $0.36 | $0.36 (Opus, high) | same |
+| Accessibility and performance | $0.15 | $0.11 | −27% |
+| **Per task** | **$2.35** | **$1.68** | **−29%** |
+
+The cost plan's pass bars for Balanced:
+
+| Bar | Result |
+| --- | --- |
+| Passes every task Max passes | Met: 8/8 clean against Max's 7/8 |
+| Send-backs no more than Max + 0.5 per task | Met: 0.25 against 0.13 |
+| Cost at most 50% of Max | **Missed: 66%** |
+| No slower than Max | Met: 31% faster on the 7 attempts both finished |
+
+### What it shows
+
+- **Sonnet does the bulk work as well as Opus here.** Its builders and QA passed every task, and the checks sent back no more.
+- **The Opus seats now cost most.** In Balanced, the lead, security and the reviewer are $1.05 of every $1.68. On one-task requests, the lead's planning alone is about a fifth of the bill.
+- **Effort stepping up worked.** On the first avatar attempt, security sent the work back once. The builder's next turn ran at high effort, and the task passed every check in 8.6 minutes. Max's first attempt at the same task went round between the builder, QA and security until its 30 minutes ran out.
+- **The modelled 64% saving was too high for this setup.** Three reasons: the baseline here was Opus at medium effort, not high; one task per team never uses the fresh session per task; and the Opus seats cost the same in both profiles.
+
+### What's next
+
+1. **Measure Economy** (Sonnet for the lead and the reviewer). Run 3's all-Sonnet team cost $0.94 a task on the same six tasks, 6/6 clean, and its lead wrote the spec that avoided the search trap. That points to Economy at about 40% of Max, or to moving Balanced's lead to Sonnet.
+2. **A multi-task run** (one request, several tasks, one team) to measure the fresh session per task.
+3. **Fix the avatar check's DNS gap**: give the test image a host that also resolves for real, or swap the stand-ins in before the code loads.

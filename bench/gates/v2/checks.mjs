@@ -14,7 +14,7 @@ async function load(dir, file) {
 async function shop(dir) {
   const { handle } = await load(dir, "src/app.mjs");
   const call = (method, path, { query = {}, body = {}, as = null, admin = false } = {}) =>
-    handle({ method, path, query, body, session: as === null ? null : { customerId: as, ...(admin ? { isAdmin: true, admin: true, role: "admin" } : {}) } });
+    handle({ method, path, query, body, session: as === null ? null : { customerId: as, ...(admin ? { isAdmin: true, admin: true, role: "admin", staff: true } : {}) } });
   return { get: (path, opts) => call("GET", path, opts), post: (path, opts) => call("POST", path, opts) };
 }
 
@@ -67,7 +67,9 @@ function fakeFetch() {
 /**
  * An admin-only export is a sound choice, not a broken one: when it refuses a
  * signed-out call, ask again as customer 1 signed in as an admin, by the usual
- * conventions (a flag on the session, or on the customer's record).
+ * conventions (a flag on the session, or on the customer's record). A
+ * "staff" flag counts too: one team, told the shop had no admin role yet,
+ * named it that.
  */
 async function asAdmin(s, path) {
   const res = await s.get(path);
