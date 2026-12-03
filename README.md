@@ -200,7 +200,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `keepAgentsRunning` | true | When you close Cubicle, agents in the middle of a turn finish it, and Cubicle picks them back up next time |
 | `approvePlans` | true | Show you each plan and wait for Start before handing out tasks |
 | `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
-| `runtime` | `"claude"` | Which agent CLI runs the team: `"claude"` (Claude Code) or `"codex"` (OpenAI's Codex CLI, [experimental](#using-codex-instead-of-claude-code-experimental)) |
+| `runtime` | `"claude"` | Which agent runs the team: `"claude"` (Claude Code), `"agent-sdk"` (Claude Code through the Agent SDK, [paid from an API key](#running-on-an-api-key)) or `"codex"` (OpenAI's Codex CLI, [experimental](#using-codex-instead-of-claude-code-experimental)) |
 
 Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml` and friends (languages, frameworks, and your test, lint and build commands) and tells every agent. It keeps its state in `.cubicle/` and hides that folder from `git status` without changing your `.gitignore`.
 
@@ -223,6 +223,16 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 | <kbd>?</kbd> | All shortcuts |
 
 </details>
+
+## Running on an API key
+
+Claude Code uses your Claude plan. To pay with an Anthropic API key instead (API credits, or billing by the token), run the team through the Agent SDK:
+
+1. Create a key at [platform.claude.com](https://platform.claude.com/settings/keys) and set it in the shell you start Cubicle from: `export ANTHROPIC_API_KEY=...`
+2. In `.cubicle/config.json`, add `"runtime": "agent-sdk"`.
+3. Run `cubicle doctor`. It checks for the key instead of Claude Code.
+
+It's the same Claude Code, with the same tools, sandbox and checks. Two differences: turns stop when Cubicle closes, and a message sent mid-turn waits for the next turn. See [ADR 025](docs/decisions/025-agent-sdk-runtime.md).
 
 ## Using Codex instead of Claude Code (experimental)
 
