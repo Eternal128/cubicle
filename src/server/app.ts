@@ -28,6 +28,7 @@ import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
 import { recordHistory } from "./core/history.js";
+import { AgentSdkRuntime } from "./runtime/agent-sdk.js";
 import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
 import { CodexRuntime } from "./runtime/codex.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
@@ -133,6 +134,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     ? new MemoryWorkspace(undefined, undefined, {
         autoMergeMs: options.demoAutoMergeMs,
         reviewFirstPrMs: options.demoReviewMs,
+        outsideFailureOnPr: 2,
         // Like a person: merge only once the task is ready for review (past its checks).
         readyToMerge: (url) => storeRef?.tasks().some((t) => t.prUrl === url && t.status === "review") ?? false,
       })
@@ -175,7 +177,16 @@ export async function createApp(options: AppOptions): Promise<App> {
           env: config.env,
           passEnv: config.passEnv,
         })
-      : new ClaudeCodeRuntime({
+      : config.runtime === "agent-sdk"
+        ? new AgentSdkRuntime({
+            model: config.model,
+            workerAllowedTools: config.workerAllowedTools,
+            mcpServers: config.mcpServers,
+            env: config.env,
+            sandbox: config.sandbox,
+            passEnv: config.passEnv,
+          })
+        : new ClaudeCodeRuntime({
           runsDir: join(workspace.root, ".cubicle", "runs"),
           command: options.claudeCommand,
           model: config.model,
@@ -215,6 +226,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
     resumePlan: () => tools?.resumePlan(),
+    reground: (agentId) => tools!.reground(agentId),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
     // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
     agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
@@ -312,8 +324,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     resumed,
     tightened,
     withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
-    // A Codex turn is a child of this process and can't be picked up again, so it stops with Cubicle.
-    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime !== "codex",
+    // Codex and Agent SDK turns run inside this process and can't be picked up again, so they stop with Cubicle.
+    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime === "claude",
     async ask(request, branch) {
       if (!store.running) orchestrator.start();
       if (branch) await tools.startTicket(request, branch);
