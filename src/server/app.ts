@@ -2,6 +2,7 @@
 // together. Demo mode = scripted runtime + in-memory workspace; real mode =
 // Claude Code + git worktrees. Everything else is the same code.
 import { makePrivate } from "./private.js";
+import { lockOffice } from "./office-lock.js";
 import { CHECKERS } from "../shared/checkers.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Consoles } from "./console.js";
@@ -135,6 +136,9 @@ export async function createApp(options: AppOptions): Promise<App> {
       })
     : await GitWorkspace.open(options.repoDir, config.baseBranch, deskEnv);
 
+  // One office per repo, checked before anything else: a second would run the same team again on the same desks and state.
+  const lock = demo ? null : lockOffice(join(workspace.root, ".cubicle"));
+
   // .cubicle/ holds state, logs and secrets: private to you before anything is written to it.
   const tightened = demo ? [] : makePrivate(join(workspace.root, ".cubicle"));
   const persistence = options.persistence ?? (demo ? null : new FilePersistence(join(workspace.root, ".cubicle")));
@@ -259,7 +263,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     consoles,
     consoleCwd,
   });
-  await listenOnFreePort(server, options.port);
+  await listenOnFreePort(server, options.port).catch((error: unknown) => {
+    lock?.release(); // this office never opened: the next try may take the lock
+    throw error;
+  });
   const { port } = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;
 
@@ -305,6 +312,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       store.saveNow();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      lock?.release();
     },
   };
 }
