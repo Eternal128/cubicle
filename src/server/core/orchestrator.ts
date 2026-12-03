@@ -9,7 +9,7 @@ import type { Agent, Task, TokenUsage } from "../../shared/types.js";
 import type { AgentEvent, AgentRuntime, RateLimit } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { briefFor, type InboxItem, turnPrompt } from "./prompts.js";
-import { planRateLimit, type RateLimitPlan, resumesAt, waitingOnRateLimit } from "./rate-limit.js";
+import { planRateLimit, type RateLimitPlan, restingActivity, resumesAt, waitingOnRateLimit } from "./rate-limit.js";
 import type { Store } from "./store.js";
 
 export interface OrchestratorOptions {
@@ -178,7 +178,7 @@ export class Orchestrator {
     this.store.updateAgent(agent.id, {
       paused: false,
       status: this.store.running ? (this.hasOpenQuestion(agent.id) ? "waiting" : "idle") : "off",
-      activity: agent.rateLimitedUntil != null ? limitedActivity(agent.rateLimitedUntil) : null,
+      activity: restingActivity(agent),
     });
     this.store.log(agent.id, "system", "Resumed");
     this.schedule(agent.id);
@@ -501,7 +501,7 @@ export class Orchestrator {
       return false;
     }
     store.updateAgent(agentId, { status: "idle", rateLimitedUntil: plan.until, turns });
-    store.log(agentId, "system", limitedActivity(plan.until));
+    store.log(agentId, "system", restingActivity({ rateLimitedUntil: plan.until })!);
     this.waitUntil(agentId, plan.until);
     return true;
   }
@@ -512,7 +512,7 @@ export class Orchestrator {
 
   private waitUntil(agentId: string, until: number) {
     this.limitTimers.get(agentId)?.();
-    if (!this.store.agent(agentId)?.paused) this.store.updateAgent(agentId, { activity: limitedActivity(until) });
+    if (!this.store.agent(agentId)?.paused) this.store.updateAgent(agentId, { activity: restingActivity({ rateLimitedUntil: until }) });
     this.limitTimers.set(agentId, this.clock.setTimer(() => this.rateLimitOver(agentId), Math.max(0, until - this.clock.now())));
   }
 
@@ -604,10 +604,6 @@ export class Orchestrator {
         return true;
     }
   }
-}
-
-function limitedActivity(until: number): string {
-  return `Rate limited: resumes ${resumesAt(until)}`;
 }
 
 function rateLimitQuestion(name: string, plan: Extract<RateLimitPlan, { kind: "ask" }>, capHours: number): string {

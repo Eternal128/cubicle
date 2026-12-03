@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type Clock, Orchestrator } from "../../src/server/core/orchestrator.js";
 import { Store } from "../../src/server/core/store.js";
 import { initialState } from "../../src/server/core/team.js";
+import { ToolHost } from "../../src/server/core/tool-host.js";
 import type { AgentRuntime, RateLimit, TurnRequest } from "../../src/server/runtime/types.js";
 import { ScriptedRuntime } from "../../src/server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../src/server/workspace/memory.js";
@@ -156,6 +157,17 @@ describe("rate limits", () => {
     expect(t.lead().status).toBe("error");
     expect(t.pending()).toBe(0);
     expect(t.items()).toEqual([]);
+  });
+
+  it("keeps saying when it resumes after a waiting plan card is closed", async () => {
+    const t = setup([inAnHour]);
+    await t.say("Plan it");
+    const task = t.store.addTask("Add dark mode", "A dark theme", []);
+    t.store.updateTask(task.id, { awaitingApproval: true });
+    t.store.updateAgent("lead", { status: "waiting" }); // as when the plan card is up
+    new ToolHost(t.store, new MemoryWorkspace(), () => undefined).startWaitingPlan();
+    expect(t.lead().status).toBe("idle");
+    expect(t.lead().activity).toMatch(/^Rate limited: resumes /);
   });
 
   it("can be reported by the scripted team", async () => {

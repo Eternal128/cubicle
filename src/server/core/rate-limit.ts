@@ -40,3 +40,8 @@ export function waitingOnRateLimit(agent: Pick<Agent, "rateLimitedUntil">): bool
 export function resumesAt(until: number): string {
   return new Date(until).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
 }
+
+/** What a desk says between turns: when it will resume if rate limited, else nothing. Use it instead of null. */
+export function restingActivity(agent: Pick<Agent, "rateLimitedUntil">): string | null {
+  return agent.rateLimitedUntil != null ? `Rate limited: resumes ${resumesAt(agent.rateLimitedUntil)}` : null;
+}
