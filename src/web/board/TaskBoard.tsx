@@ -128,6 +128,12 @@ function TaskCard({
       {task.spec && <SpecSummary task={task} />}
       {task.checks && task.checks.length > 0 && <Checks checks={task.checks} />}
       {task.status === "review" && task.pr && <PrBadges pr={task.pr} />}
+      {task.status === "review" &&
+        task.pr?.outside?.map((c) => (
+          <p key={c.name} className="card-waits">
+            {c.name} check failed for a reason outside the code: {c.reason}
+          </p>
+        ))}
       {task.status === "review" && task.prUrl && (
         <p className="card-why">
           <button className="btn small" aria-haspopup="dialog" aria-label={`Why merge? ${task.title}`} onClick={() => onWhyMerge(task.id)}>

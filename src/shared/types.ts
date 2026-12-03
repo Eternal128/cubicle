@@ -29,6 +29,8 @@ export interface Agent {
   status: AgentStatus;
   /** One short line for the speech bubble: "Editing src/app.ts". */
   activity: string | null;
+  /** This session's context window use. Absent: not reported yet. */
+  context?: ContextUsage;
   /** The task this agent is on (workers only). */
   taskId: string | null;
   /** Git branch of the agent's worktree (workers only). */
@@ -41,6 +43,11 @@ export interface Agent {
    * re-read, and paid for, on every step of the next one.
    */
   sessionTaskId?: string | null;
+  /**
+   * The lead's current turn was started only by Ask messages, so the planning
+   * tools refuse. Saved, so it still holds for a turn kept running over a restart.
+   */
+  askOnly?: boolean;
   /** The last running cost total Claude Code reported for this agent's session, to count only what each turn adds. */
   sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
@@ -50,11 +57,22 @@ export interface Agent {
    * tokens but no price. The UI shows the cost as unknown, never as $0.
    */
   costUnknown?: true;
+  /** Cubicle stopped this agent at its budget. Stays true after its card is closed, until it can take turns again. */
+  outOfBudget?: boolean;
   /** Tokens used so far, for runtimes that report them (Codex). */
   tokens?: TokenUsage;
   /** The last running token total the runtime reported for this agent's session, to count only what each turn adds. */
   sessionTokens?: { sessionId: string; tokens: TokenUsage };
   turns: number;
+  /** Waiting out a rate limit until this time (epoch ms). */
+  rateLimitedUntil?: number | null;
+}
+
+/** How full the agent's context window was at its latest request. A null is something the runtime didn't report. */
+export interface ContextUsage {
+  used: number | null;
+  model: string | null;
+  window: number | null;
 }
 
 /** Tokens a model used. Cached input is part of input, and reasoning output part of output, as Codex reports them. */
@@ -249,6 +267,8 @@ export interface PrStatus {
   checks: "none" | "pending" | "passing" | "failing";
   /** Names of the failing checks. */
   failing: string[];
+  /** Checks that failed for a reason no code change can fix (a service's limit). They count as not run. */
+  outside?: { name: string; reason: string }[];
   conflicts: boolean;
   /** Nothing is blocking it: no conflicts, checks green, approved or no review needed. You can merge. */
   ready: boolean;

@@ -7,12 +7,18 @@ import type { Agent, TokenUsage } from "../../shared/types.js";
 export type AgentEvent =
   /** The runtime knows the session id (resume it next turn). */
   | { type: "session"; sessionId: string }
+  /** The runtime compacted the agent's context: details of its task may be gone. */
+  | { type: "compaction" }
   /** The model is generating text or thinking. */
   | { type: "thinking" }
   /** Text the agent wrote. */
   | { type: "text"; text: string }
   /** The agent called a tool. `summary` is human: "Editing src/app.ts". */
   | { type: "tool"; name: string; summary: string }
+  /** Tokens in the context window as of the main agent's latest request. `used` is null when the usage reported is incomplete. */
+  | { type: "context"; used: number | null; model: string | null }
+  /** The size of that model's context window, as the runtime reports it. */
+  | { type: "context_window"; model: string; window: number }
   /** A tool call failed or was refused. */
   | { type: "tool_error"; name: string; message: string }
   /**
@@ -25,14 +31,19 @@ export type AgentEvent =
    * counted the same way as the cost (a session total if `sessionTotal`).
    */
   | { type: "done"; costUsd: number | null; sessionTotal?: true; tokens?: TokenUsage; summary: string | null }
-  /** The turn failed. */
-  | { type: "error"; message: string }
+  /** The turn failed. `rateLimit` is set when a rate limit ended it. */
+  | { type: "error"; message: string; rateLimit?: RateLimit }
   /** The agent picked up a message delivered during this turn (see AgentRuntime.deliver). */
   | { type: "seen"; messageId: string }
   /** Claude Code echoed back an input message: the parser's raw signal, turned into "seen" by the runtime. */
   | { type: "input_echo" }
   /** A message delivered as the turn was ending, too late for it: it should start the next turn instead. */
   | { type: "undelivered"; messageId: string };
+
+/** What the runtime knows about the limit that ended a turn. `resetsAt` is as reported: Unix seconds or milliseconds. */
+export interface RateLimit {
+  resetsAt?: number;
+}
 
 export interface TurnRequest {
   agent: Agent;
