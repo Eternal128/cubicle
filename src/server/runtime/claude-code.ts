@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
+import { z } from "zod";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
 import { agentEnv } from "./agent-env.js";
@@ -393,7 +394,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     const started = Date.now();
     try {
       for (;;) {
-        const exited = existsSync(join(dir, "exit.json"));
+        const exited = readExit(dir) !== null; // a half-written file counts as not yet
         const size = existsSync(out) ? statSync(out).size : 0;
         if (size > offset) {
           const fd = openSync(out, "r");
@@ -427,7 +428,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         if (exited) break;
         if (this.detached) return; // the turn carries on; the next start reads the rest
         // A runner killed outright never writes exit.json.
-        const pid = existsSync(join(dir, "runner.pid")) ? Number(readFileSync(join(dir, "runner.pid"), "utf8")) : 0;
+        const pid = readPid(dir);
         if (pid && !isAlive(pid)) break;
         if (!pid && Date.now() - started > 15_000) {
           failed = "The turn's runner didn't start.";
@@ -436,9 +437,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         await wait(POLL_MS);
       }
 
-      const exit = existsSync(join(dir, "exit.json"))
-        ? (JSON.parse(readFileSync(join(dir, "exit.json"), "utf8")) as { code: number | null; undelivered: string[] })
-        : { code: null, undelivered: [] };
+      const exit = readExit(dir) ?? { code: null, undelivered: [] };
       for (const id of exit.undelivered) yield { type: "undelivered", messageId: id };
       if (last && !failed) {
         yield last;
@@ -462,8 +461,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
 
   /** Stops a turn: the runner and Claude Code share a process group. */
   private stopRun(dir: string) {
-    const pidFile = join(dir, "runner.pid");
-    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
+    const pid = readPid(dir);
     if (!pid) return;
     try {
       process.kill(-pid, "SIGTERM");
@@ -486,6 +484,28 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         // In use or unreadable: leave it.
       }
     }
+  }
+}
+
+const exitFileSchema = z.object({ code: z.number().nullable(), undelivered: z.array(z.string()) });
+
+/** The runner's exit.json, or null if it isn't there yet or doesn't parse and validate: the next poll tries again. */
+export function readExit(dir: string): { code: number | null; undelivered: string[] } | null {
+  try {
+    const parsed = exitFileSchema.safeParse(JSON.parse(readFileSync(join(dir, "exit.json"), "utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null; // missing, or not valid JSON yet
+  }
+}
+
+/** The runner's pid, or 0 (no pid) if runner.pid is missing, empty or not a positive whole number. */
+export function readPid(dir: string): number {
+  try {
+    const text = readFileSync(join(dir, "runner.pid"), "utf8").trim();
+    return /^\d+$/.test(text) ? Number(text) : 0;
+  } catch {
+    return 0;
   }
 }
 
