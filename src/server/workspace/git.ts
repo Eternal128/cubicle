@@ -60,7 +60,7 @@ export const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? 
  * which an agent could swap .git between the check and the next command. The
  * two paths come from one rev-parse call, so they can't come from two different .git files.
  */
-export async function isOwnWorktree(path: string, root: string, rootCommonDir?: string): Promise<TrustedDesk | null> {
+export async function checkDesk(path: string, root: string, rootCommonDir?: string): Promise<TrustedDesk | null> {
   try {
     const rootCommon = rootCommonDir ?? (await commonDirOf(root));
     const [commonOut, gitOut] = (await exec("git", [...NO_HOOKS, "rev-parse", "--git-common-dir", "--git-dir"], path)).split("\n");
@@ -79,7 +79,12 @@ export async function isOwnWorktree(path: string, root: string, rootCommonDir?: 
   }
 }
 
-/** A desk that passed isOwnWorktree, with the git folders it was checked against. */
+/** Just the yes or no of checkDesk. Anything that goes on to run git in the desk wants checkDesk and deskGit instead. */
+export async function isOwnWorktree(path: string, root: string): Promise<boolean> {
+  return (await checkDesk(path, root)) !== null;
+}
+
+/** A desk that passed checkDesk, with the git folders it was checked against. */
 export interface TrustedDesk {
   path: string;
   gitDir: string;
@@ -163,10 +168,10 @@ export class GitWorkspace implements Workspace {
    * through deskGit with them, never with a bare path.
    */
   private async trustDesk(path: string, workerName: string): Promise<TrustedDesk> {
-    const desk = await isOwnWorktree(path, this.root, this.rootCommonDir);
+    const desk = await checkDesk(path, this.root, this.rootCommonDir);
     if (desk) return desk;
     throw new Error(
-      `${workerName}'s desk at ${path} isn't a git worktree of this repo (its .git points somewhere else), so Cubicle ran no git there and left it where it is. Move or delete the folder yourself, then try again.`,
+      `${workerName}'s desk at ${path} isn't a git worktree of this repo (its .git points somewhere else), so Cubicle ran no git there. The folder was left where it is. Move or delete it yourself, then try again.`,
     );
   }
 
@@ -458,7 +463,7 @@ export class GitWorkspace implements Workspace {
     await exec("git", ["worktree", "remove", "--force", path], this.root).catch(() => undefined);
     await exec("git", ["worktree", "prune"], this.root).catch(() => undefined);
     await exec("git", [...NO_HOOKS, "worktree", "add", path, into], this.root);
-    const fold = await isOwnWorktree(path, this.root, this.rootCommonDir);
+    const fold = await checkDesk(path, this.root, this.rootCommonDir);
     try {
       if (!fold) throw new Error(`The fold checkout at ${path} isn't a git worktree of this repo, so Cubicle ran no git there.`);
       await deskGit(fold, "merge", "--no-ff", "-m", message, part);

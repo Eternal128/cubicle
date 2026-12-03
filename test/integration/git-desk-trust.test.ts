@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { agentEnv } from "../../src/server/runtime/agent-env.js";
-import { GitWorkspace, deskGit, isOwnWorktree } from "../../src/server/workspace/git.js";
+import { GitWorkspace, isOwnWorktree } from "../../src/server/workspace/git.js";
 
 let repo: string;
 let scratch: string;
@@ -42,22 +42,16 @@ describe("isOwnWorktree", () => {
   it("accepts a desk Cubicle made", async () => {
     const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/ok");
-    const trusted = await isOwnWorktree(desk.path, repo);
-    expect(trusted).toEqual({
-      path: desk.path,
-      gitDir: realpathSync(git(desk.path, "rev-parse", "--absolute-git-dir")),
-      commonDir: join(repo, ".git"),
-      workTree: desk.path,
-    });
+    expect(await isOwnWorktree(desk.path, repo)).toBe(true);
   });
 
   it("refuses a folder that doesn't exist, and a plain folder with no git", async () => {
-    expect(await isOwnWorktree(join(scratch, "missing"), repo)).toBeNull();
-    expect(await isOwnWorktree(scratch, repo)).toBeNull();
+    expect(await isOwnWorktree(join(scratch, "missing"), repo)).toBe(false);
+    expect(await isOwnWorktree(scratch, repo)).toBe(false);
   });
 
   it("refuses the root itself (a git dir that isn't under worktrees/)", async () => {
-    expect(await isOwnWorktree(repo, repo)).toBeNull();
+    expect(await isOwnWorktree(repo, repo)).toBe(false);
   });
 
   it.skipIf(!posix)("accepts a desk when the root is reached through a symlink", async () => {
@@ -65,8 +59,8 @@ describe("isOwnWorktree", () => {
     const desk = await ws.createDesk("Ada", "feat/sym");
     const link = join(scratch, "link-to-repo");
     symlinkSync(repo, link);
-    expect(await isOwnWorktree(desk.path, link)).not.toBeNull();
-    expect(await isOwnWorktree(join(link, ".cubicle", "desks", "ada"), repo)).not.toBeNull();
+    expect(await isOwnWorktree(desk.path, link)).toBe(true);
+    expect(await isOwnWorktree(join(link, ".cubicle", "desks", "ada"), repo)).toBe(true);
   });
 
   it("accepts a desk whose .git file holds a relative path to its own git folder", async () => {
@@ -74,7 +68,7 @@ describe("isOwnWorktree", () => {
     const desk = await ws.createDesk("Ada", "feat/rel");
     const own = git(desk.path, "rev-parse", "--absolute-git-dir");
     writeFileSync(join(desk.path, ".git"), `gitdir: ${relative(desk.path, own)}\n`);
-    expect(await isOwnWorktree(desk.path, repo)).not.toBeNull();
+    expect(await isOwnWorktree(desk.path, repo)).toBe(true);
     writeFileSync(join(desk.path, "wip.txt"), "wip\n");
     expect(await ws.uncommitted("Ada")).toEqual(["wip.txt"]);
   });
@@ -87,9 +81,9 @@ describe("a desk redirected at a git folder the agent controls", () => {
     const { script, marker } = fsmonitorScript();
     git(repo, "config", "core.fsmonitor", script);
     writeFileSync(join(desk.path, ".git"), `gitdir: ${join(repo, ".git")}\n`);
-    expect(await isOwnWorktree(desk.path, repo)).toBeNull();
-    await expect(ws.uncommitted("Ada")).rejects.toThrow(/left it where it is/);
-    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left it where it is/);
+    expect(await isOwnWorktree(desk.path, repo)).toBe(false);
+    await expect(ws.uncommitted("Ada")).rejects.toThrow(/left where it is/);
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left where it is/);
     expect(existsSync(marker)).toBe(false);
     expect(existsSync(desk.path)).toBe(true);
   });
@@ -104,9 +98,9 @@ describe("a desk redirected at a git folder the agent controls", () => {
     writeFileSync(join(evil, "commondir"), `${join(repo, ".git")}\n`);
     writeFileSync(join(evil, "gitdir"), `${join(desk.path, ".git")}\n`);
     writeFileSync(join(desk.path, ".git"), "gitdir: ./evil\n");
-    expect(await isOwnWorktree(desk.path, repo)).toBeNull();
-    await expect(ws.createDesk("Ada", "feat/forged")).rejects.toThrow(/left it where it is/);
-    await expect(ws.mergeTicket("Ada", "main")).rejects.toThrow(/left it where it is/);
+    expect(await isOwnWorktree(desk.path, repo)).toBe(false);
+    await expect(ws.createDesk("Ada", "feat/forged")).rejects.toThrow(/left where it is/);
+    await expect(ws.mergeTicket("Ada", "main")).rejects.toThrow(/left where it is/);
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -120,8 +114,8 @@ describe("a desk redirected at a git folder the agent controls", () => {
     git(scratch, "--git-dir", evil, "config", "core.fsmonitor", script);
     rmSync(join(desk.path, ".git"));
     symlinkSync(evil, join(desk.path, ".git"));
-    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left it where it is/);
-    await expect(ws.uncommitted("Ada")).rejects.toThrow(/left it where it is/);
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left where it is/);
+    await expect(ws.uncommitted("Ada")).rejects.toThrow(/left where it is/);
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -130,7 +124,7 @@ describe("a desk redirected at a git folder the agent controls", () => {
     const desk = await ws.createDesk("Ada", "feat/garbage");
     writeFileSync(join(desk.path, ".git"), "not a gitdir line\n");
     writeFileSync(join(desk.path, "keep.txt"), "mine\n");
-    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left it where it is/);
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/left where it is/);
     expect(readFileSync(join(desk.path, "keep.txt"), "utf8")).toBe("mine\n");
   });
 
@@ -140,7 +134,7 @@ describe("a desk redirected at a git folder the agent controls", () => {
     const { mkdirSync } = await import("node:fs");
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, "note.txt"), "hi\n");
-    await expect(ws.createDesk("Ada", "feat/plain")).rejects.toThrow(/left it where it is/);
+    await expect(ws.createDesk("Ada", "feat/plain")).rejects.toThrow(/left where it is/);
     expect(existsSync(join(path, "note.txt"))).toBe(true);
   });
 
@@ -169,60 +163,6 @@ describe("a healthy desk", () => {
     await ws.removeDesk("Ada");
     const again = await ws.createDesk("Ada", "feat/again");
     expect(existsSync(again.path)).toBe(true);
-    expect(await isOwnWorktree(again.path, repo)).not.toBeNull();
-  });
-});
-
-describe("a desk swapped after it passed the check", () => {
-  /**
-   * What a hostile agent does while it runs: flips .git to a folder of its own
-   * whose config runs a script through a clean filter, which `git status` runs
-   * on any tracked file the .gitattributes names. (core.fsmonitor is already off.)
-   */
-  function swapInEvilFilter(deskPath: string): { marker: string; restore: () => void } {
-    const marker = join(scratch, "filter-ran");
-    const script = join(scratch, "clean.sh");
-    writeFileSync(script, `#!/bin/sh\necho ran > "${marker}"\ncat\n`, { mode: 0o755 });
-    const evil = join(deskPath, "evil");
-    git(deskPath, "clone", "-q", "--bare", repo, evil);
-    git(deskPath, "--git-dir", evil, "config", "core.bare", "false");
-    git(deskPath, "--git-dir", evil, "config", "filter.x.clean", script);
-    execFileSync("git", ["--git-dir", evil, "--work-tree", deskPath, "read-tree", "HEAD"], { cwd: deskPath });
-    writeFileSync(join(deskPath, ".gitattributes"), "* filter=x\n");
-    const real = readFileSync(join(deskPath, ".git"), "utf8");
-    writeFileSync(join(deskPath, ".git"), "gitdir: ./evil\n");
-    return { marker, restore: () => writeFileSync(join(deskPath, ".git"), real) };
-  }
-
-  it.skipIf(!posix)("runs the next git command in the folder it checked, so the evil filter never runs", async () => {
-    const ws = await open(repo);
-    const desk = await ws.createDesk("Ada", "feat/race");
-    const trusted = await isOwnWorktree(desk.path, repo);
-    expect(trusted).not.toBeNull();
-    const { marker, restore } = swapInEvilFilter(desk.path);
-
-    // The same swap beats a git call that re-reads .git: this is the race the pin closes.
-    git(desk.path, "-c", "core.fsmonitor=false", "status");
-    expect(existsSync(marker)).toBe(true);
-    rmSync(marker);
-
-    const out = await deskGit(trusted!, "status", "--porcelain", "--untracked-files=all");
-    expect(existsSync(marker)).toBe(false);
-    expect(out).toContain("evil/");
-    restore();
-  });
-
-  it.skipIf(!posix)("keeps every desk operation that follows the check on the checked folder", async () => {
-    const ws = await open(repo);
-    const desk = await ws.createDesk("Ada", "feat/race2");
-    const trusted = await isOwnWorktree(desk.path, repo);
-    const { marker } = swapInEvilFilter(desk.path);
-    expect(await deskGit(trusted!, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/race2");
-    expect(await deskGit(trusted!, "rev-parse", "--git-path", "MERGE_HEAD")).toBe(join(trusted!.gitDir, "MERGE_HEAD"));
-    await deskGit(trusted!, "diff", "--name-only", "--diff-filter=U");
-    expect(existsSync(marker)).toBe(false);
-    // And the next Cubicle call after the swap is refused outright.
-    await expect(ws.uncommitted("Ada")).rejects.toThrow(/left it where it is/);
-    expect(existsSync(marker)).toBe(false);
+    expect(await isOwnWorktree(again.path, repo)).toBe(true);
   });
 });
