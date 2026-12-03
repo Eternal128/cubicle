@@ -49,6 +49,7 @@ export const People = memo(function People({
   width,
   selectedId,
   onSelect,
+  clock,
 }: {
   state: TeamState;
   places: Places;
@@ -56,13 +57,16 @@ export const People = memo(function People({
   width: number;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Replay: the moment being shown, so speech follows it instead of the real clock. */
+  clock?: number;
 }) {
   const walkers = useRef(new Map<string, Walker>());
   const stateRef = useRef(state);
   const prevState = useRef<TeamState | null>(null);
   const [scene, setScene] = useState<Scene>(EMPTY_SCENE);
   const sceneRef = useRef(scene);
-  const now = useNow(400);
+  const realNow = useNow(400);
+  const now = clock ?? realNow;
   // Positions live here and in the DOM, not in React state.
   const drawn = useRef(new Map<string, Drawn>());
   const bodies = useRef(new Map<string, SVGGElement>());

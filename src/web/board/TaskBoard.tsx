@@ -12,11 +12,14 @@ export function TaskBoard({
   agents,
   onSelectAgent,
   onClose,
+  readOnly = false,
 }: {
   tasks: Task[];
   agents: Agent[];
   onSelectAgent: (id: string) => void;
   onClose?: () => void;
+  /** Replay: the board as it was, with nothing that acts on the live team. */
+  readOnly?: boolean;
 }) {
   return (
     <section className="board" aria-labelledby="board-title">
@@ -24,7 +27,7 @@ export function TaskBoard({
         <h2 id="board-title">Task board</h2>
         <span className="board-actions">
           <span className="muted">Spec → build → checks → you</span>
-          {tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton />}
+          {!readOnly && tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton />}
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="Close the task board (Esc)">
               <Icon name="x" />
@@ -54,6 +57,7 @@ export function TaskBoard({
                     tasks={tasks}
                     agent={agents.find((a) => a.id === task.assigneeId)}
                     onSelectAgent={onSelectAgent}
+                    readOnly={readOnly}
                   />
                 ))}
                 {items.length === 0 && <li className="empty-col">Nothing here</li>}
@@ -90,11 +94,13 @@ function TaskCard({
   tasks,
   agent,
   onSelectAgent,
+  readOnly = false,
 }: {
   task: Task;
   tasks: Task[];
   agent: Agent | undefined;
   onSelectAgent: (id: string) => void;
+  readOnly?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   const prNumber = task.prUrl ? /\/pull\/(\d+)/.exec(task.prUrl)?.[1] : null;
@@ -111,11 +117,18 @@ function TaskCard({
         </p>
       )}
       {ticket && <p className="card-ticket">Part of "{ticket.title}"</p>}
+      {task.issue && <p className="card-issue">Closes issue #{task.issue}</p>}
       {task.note && <p className="card-note">{task.note}</p>}
       {waitsFor.length > 0 && <p className="card-waits">Waits for {waitsFor.map((t) => `"${t!.title}"`).join(", ")}</p>}
       {task.spec && <SpecSummary task={task} />}
       {task.checks && task.checks.length > 0 && <Checks checks={task.checks} />}
       {task.status === "review" && task.pr && <PrBadges pr={task.pr} />}
+      {task.status === "review" &&
+        task.pr?.outside?.map((c) => (
+          <p key={c.name} className="card-waits">
+            {c.name} check failed for a reason outside the code: {c.reason}
+          </p>
+        ))}
       <div className="card-meta">
         {agent ? (
           <button className="chip" onClick={() => onSelectAgent(agent.id)} title={`Open ${agent.name}'s activity`}>
@@ -134,7 +147,7 @@ function TaskCard({
             {prNumber ? `PR #${prNumber}` : "Open PR"} <Icon name="arrow-up-right" />
           </a>
         )}
-        {task.status === "review" && !prNumber && (
+        {!readOnly && task.status === "review" && !prNumber && (
           <button
             className="btn small"
             onClick={async () => setError(await api.markDone(task.id))}

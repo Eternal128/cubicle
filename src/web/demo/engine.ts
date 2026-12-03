@@ -11,7 +11,8 @@ import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
 import { CHECKERS } from "../../shared/checkers.js";
 import { configSchema, type Settings } from "../../shared/schemas.js";
-import type { ServerEvent, SetupCheck } from "../../shared/types.js";
+import type { HistoryEvent, Issue, ServerEvent, SetupCheck } from "../../shared/types.js";
+import { recordHistory } from "../../server/core/history.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
 import { DEMO_CHECKS } from "../../server/core/setup.js";
 import { DEMO_STACK } from "../../server/core/stack.js";
@@ -30,9 +31,11 @@ const EVERY_CHECKER = Object.fromEntries(CHECKERS.map((c) => [c.role, { enabled:
 const workspace = new MemoryWorkspace(undefined, undefined, {
   autoMergeMs: AUTO_MERGE_MS,
   reviewFirstPrMs: REVIEW_MS,
+  outsideFailureOnPr: 2,
   readyToMerge: (url) => store.tasks().some((t) => t.prUrl === url && t.status === "review"),
 });
 const store = Store.load(initialState(workspace.repoName, 2, true, undefined, EVERY_CHECKER), null);
+const history = recordHistory(store);
 let tools: ToolHost | null = null;
 const runtime = new ScriptedRuntime({ store, tools: () => tools!, workspace, stepMs: STEP_MS });
 const orchestrator = new Orchestrator(store, runtime, workspace, {
@@ -42,6 +45,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
   resumePlan: () => tools?.resumePlan(),
+  reground: (agentId) => tools!.reground(agentId),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
   costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),
 });
@@ -123,4 +127,15 @@ export const actions = {
   consoleRead: async (id: string, since: number): Promise<ConsoleRead | null> => consoles.read(id, since),
   consoleStop: (id: string) => attempt(() => consoles.stop()),
   syncPullRequests: () => attempt(() => host.syncPullRequests()),
+  issues: async (): Promise<{ issues: Issue[] | null }> => ({ issues: await host.listIssues() }),
+  startIssue: async (n: number): Promise<string | null> => {
+    try {
+      await host.startIssue(n);
+      ensureRunning();
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  },
+  history: async (): Promise<HistoryEvent[]> => history(),
 };

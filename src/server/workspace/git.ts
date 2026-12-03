@@ -3,8 +3,11 @@
 // never through a shell, so task titles can't inject anything.
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { z } from "zod";
+import type { Issue } from "../../shared/types.js";
+import { checkOutsideReason } from "../core/pr-health.js";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
@@ -85,15 +88,16 @@ export class GitWorkspace implements Workspace {
       () => false,
     );
     const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv, now);
-    workspace.hideCubicleDir();
+    await workspace.hideCubicleDir();
     return workspace;
   }
 
   /** Keeps .cubicle/ out of `git status` without touching the repo's .gitignore. */
-  private hideCubicleDir() {
-    const exclude = join(this.root, ".git", "info", "exclude");
-    if (!existsSync(join(this.root, ".git"))) return; // a worktree or submodule: leave it
-    mkdirSync(join(this.root, ".git", "info"), { recursive: true });
+  private async hideCubicleDir() {
+    // Ask git where it is: in a worktree `.git` is a file, and info/exclude lives
+    // in the git folder all checkouts share. The answer can be relative to root.
+    const exclude = resolve(this.root, await exec("git", ["rev-parse", "--git-path", "info/exclude"], this.root));
+    mkdirSync(dirname(exclude), { recursive: true });
     const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
     if (!current.split("\n").includes(".cubicle/")) appendFileSync(exclude, `${current.endsWith("\n") || !current ? "" : "\n"}.cubicle/\n`);
   }
@@ -157,6 +161,27 @@ export class GitWorkspace implements Workspace {
       await exec("git", [...NO_HOOKS, "merge", "--ff-only", "--quiet", `origin/${branch}`], path);
     } catch {
       // Not pushed yet, or diverged: leave the desk as it is.
+    }
+  }
+
+  async listIssues(): Promise<Issue[] | null> {
+    if (!this.hasGh || !this.originUrl || !githubRepoPath(this.originUrl)) return null;
+    try {
+      const out = await exec("gh", ["issue", "list", "--state", "open", "--limit", "30", "--json", ISSUE_FIELDS], this.root);
+      return parseIssues(out);
+    } catch {
+      return null;
+    }
+  }
+
+  async issue(number: number): Promise<Issue | null> {
+    if (!this.hasGh || !Number.isInteger(number) || number < 1) return null;
+    try {
+      const out = await exec("gh", ["issue", "view", String(number), "--json", `${ISSUE_FIELDS},state`], this.root);
+      const raw = JSON.parse(out) as { state?: string };
+      return raw.state === "OPEN" ? (parseIssues(`[${out}]`)?.[0] ?? null) : null;
+    } catch {
+      return null;
     }
   }
 
@@ -561,17 +586,20 @@ export function parseNameStatus(out: string): FileChange[] {
     });
 }
 
-interface GhCheck {
-  name?: string;
-  context?: string;
-  status?: string;
-  conclusion?: string;
-  state?: string;
-}
+// A field we can't read is left out, never the whole check: a failure stays a failure.
+const ghText = z.string().optional().catch(undefined);
+// A check run has name, status, conclusion; a commit status has context, state, description, targetUrl.
+const ghCheck = z
+  .object({ name: ghText, context: ghText, status: ghText, conclusion: ghText, state: ghText, description: ghText, targetUrl: ghText })
+  .catch({});
+const ghHealth = z
+  .object({ reviewDecision: ghText, mergeable: ghText, statusCheckRollup: z.array(ghCheck).optional().catch(undefined) })
+  .catch({});
+type GhCheck = z.infer<typeof ghCheck>;
 
 /** `gh pr view --json reviewDecision,mergeable,statusCheckRollup` → PR health. */
 export function parseHealth(json: unknown): PullRequestHealth {
-  const data = (json ?? {}) as { reviewDecision?: string; mergeable?: string; statusCheckRollup?: GhCheck[] | null };
+  const data = ghHealth.parse(json);
   const review =
     data.reviewDecision === "APPROVED"
       ? "approved"
@@ -580,16 +608,25 @@ export function parseHealth(json: unknown): PullRequestHealth {
         : data.reviewDecision === "REVIEW_REQUIRED"
           ? "pending"
           : "none";
-  const checks = Array.isArray(data.statusCheckRollup) ? data.statusCheckRollup : [];
+  const all = data.statusCheckRollup ?? [];
   const failed = (c: GhCheck) =>
     ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(c.conclusion ?? "") ||
     ["FAILURE", "ERROR"].includes(c.state ?? "");
   const running = (c: GhCheck) => (c.status !== undefined && c.status !== "COMPLETED") || c.state === "PENDING" || c.state === "EXPECTED";
-  const failing = checks.filter(failed).map((c) => c.name ?? c.context ?? "a check");
+  const nameOf = (c: GhCheck) => c.name ?? c.context ?? "a check";
+  // A check that failed outside the code counts as not run: the others decide.
+  const outside: NonNullable<PullRequestHealth["outside"]> = [];
+  const checks = all.filter((c) => {
+    const reason = failed(c) ? checkOutsideReason(c) : null;
+    if (reason) outside.push({ name: nameOf(c), reason });
+    return !reason;
+  });
+  const failing = checks.filter(failed).map(nameOf);
   return {
     review,
     checks: checks.length === 0 ? "none" : failing.length > 0 ? "failing" : checks.some(running) ? "pending" : "passing",
     failing: [...new Set(failing)],
+    ...(outside.length > 0 ? { outside } : {}),
     conflicts: data.mergeable === "CONFLICTING",
   };
 }
@@ -652,6 +689,24 @@ export function commentWith(comments: unknown, marker: string): number | null {
 export function prNumber(url: string): number | null {
   const match = /\/pull\/(\d+)/.exec(url);
   return match ? Number(match[1]) : null;
+}
+
+const ISSUE_FIELDS = "number,title,body,labels,url";
+
+/** gh's issue JSON, checked field by field: anything malformed is left out. */
+export function parseIssues(json: string): Issue[] | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(raw)) return null;
+  return raw.flatMap((r: Record<string, unknown>) => {
+    if (typeof r.number !== "number" || typeof r.title !== "string" || typeof r.url !== "string") return [];
+    const labels = Array.isArray(r.labels) ? r.labels.flatMap((l: { name?: unknown }) => (typeof l?.name === "string" ? [l.name] : [])) : [];
+    return [{ number: r.number, title: r.title, body: typeof r.body === "string" ? r.body : "", labels, url: r.url }];
+  });
 }
 
 /** Ignored files nobody minds losing: dependencies and build output, made again on demand. */

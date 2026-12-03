@@ -15,6 +15,60 @@ const transcript = [
 ].map((l) => JSON.stringify(l));
 
 describe("StreamParser", () => {
+  it("turns a compact_boundary system line into a compaction event", () => {
+    const line = { type: "system", subtype: "compact_boundary", session_id: "sess-123", compact_metadata: { trigger: "auto", pre_tokens: 150000 } };
+    expect(new StreamParser().feed(JSON.stringify(line))).toEqual([{ type: "compaction" }]);
+  });
+
+  const usage = { input_tokens: 4, cache_read_input_tokens: 30_000, cache_creation_input_tokens: 996, output_tokens: 500 };
+  const reply = (extra: object = {}, message: object = {}) =>
+    JSON.stringify({ type: "assistant", message: { model: "claude-x", content: [], usage, ...message }, ...extra });
+  const result = (modelUsage: unknown) => JSON.stringify({ type: "result", subtype: "success", total_cost_usd: 0, modelUsage });
+
+  it("reads context in use from an assistant message's usage", () => {
+    expect(new StreamParser().feed(reply())).toEqual([{ type: "context", used: 31_000, model: "claude-x" }]);
+  });
+
+  it("reports partly missing or malformed usage as unknown", () => {
+    for (const bad of [{ input_tokens: 4 }, { ...usage, cache_read_input_tokens: "lots" }]) {
+      expect(new StreamParser().feed(reply({}, { usage: bad }))).toEqual([{ type: "context", used: null, model: "claude-x" }]);
+    }
+  });
+
+  it("counts null cache figures as none, and keeps the message whatever its model says", () => {
+    const noCache = { input_tokens: 5_000, cache_read_input_tokens: null, cache_creation_input_tokens: null };
+    expect(new StreamParser().feed(reply({}, { usage: noCache }))).toEqual([{ type: "context", used: 5_000, model: "claude-x" }]);
+    const odd = JSON.stringify({ type: "assistant", message: { model: null, content: [{ type: "text", text: "Hi" }], usage } });
+    expect(new StreamParser().feed(odd)).toEqual([
+      { type: "text", text: "Hi" },
+      { type: "context", used: 31_000, model: null },
+    ]);
+  });
+
+  it("says nothing for a message with no usage, all zeros, or from a subagent", () => {
+    const zeros = { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    const parser = new StreamParser();
+    expect(parser.feed(reply({}, { usage: undefined }))).toEqual([]);
+    expect(parser.feed(reply({}, { usage: zeros }))).toEqual([]);
+    expect(parser.feed(reply({ parent_tool_use_id: "toolu_1" }))).toEqual([]);
+  });
+
+  it("takes the window size of the main agent's model from the result line", () => {
+    const parser = new StreamParser();
+    parser.feed(reply());
+    parser.feed(reply({ parent_tool_use_id: "toolu_1" }, { model: "claude-small" }));
+    const events = parser.feed(result({ "claude-small": { contextWindow: 100_000 }, "claude-x[1m]": { contextWindow: 1_000_000 } }));
+    expect(events[0]).toEqual({ type: "context_window", model: "claude-x", window: 1_000_000 });
+  });
+
+  it("reports no window size when the result doesn't give one for that model", () => {
+    for (const modelUsage of [undefined, "?", { other: { contextWindow: 5 } }, { "claude-x": {} }, { "claude-x": { contextWindow: 0 } }]) {
+      const parser = new StreamParser();
+      parser.feed(reply());
+      expect(parser.feed(result(modelUsage)).map((e) => e.type)).toEqual(["done"]);
+    }
+  });
+
   it("turns a transcript into agent events", () => {
     const parser = new StreamParser();
     const events = transcript.flatMap((line) => parser.feed(line));

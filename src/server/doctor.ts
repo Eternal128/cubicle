@@ -38,7 +38,7 @@ export interface CheckOptions {
   platform?: NodeJS.Platform;
   /** Which agent CLI the config picks. (Default: Claude Code.) */
   runtime?: RuntimeKind;
-  /** The environment agents start from, to see CODEX_API_KEY (tests pass their own). */
+  /** The environment agents start from, to see CODEX_API_KEY or ANTHROPIC_API_KEY (tests pass their own). */
   env?: Record<string, string | undefined>;
 }
 
@@ -79,6 +79,17 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
 
   if (options.runtime === "codex") {
     for (const check of await codexChecks(run, repoDir, options)) add(check);
+  } else if (options.runtime === "agent-sdk") {
+    // The Agent SDK brings its own Claude Code, so only the key matters. It's paid from the API key's account.
+    const key = Boolean((options.env ?? process.env).ANTHROPIC_API_KEY);
+    add({
+      name: "Anthropic API key",
+      ok: key,
+      detail: key ? "ANTHROPIC_API_KEY is set" : "ANTHROPIC_API_KEY is not set",
+      fix: "Create a key at https://platform.claude.com/settings/keys and set ANTHROPIC_API_KEY before starting Cubicle, or set \"runtime\": \"claude\" in .cubicle/config.json",
+      required: true,
+    });
+    add(await sandboxCheck(run, repoDir, options));
   } else {
     const claude = await attempt(run, "claude", ["--version"], repoDir);
     add({
