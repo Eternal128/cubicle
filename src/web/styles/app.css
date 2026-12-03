@@ -2235,6 +2235,10 @@ kbd {
   margin-right: 2px;
   opacity: 0.5;
 }
+.lounge-more {
+  font-weight: 500;
+  opacity: 0.85;
+}
 
 /* QA */
 .qa-editor {

@@ -31,6 +31,8 @@ interface Drawn {
   y: number;
   pose: Pose;
   facing: Facing;
+  /** Settled in the lounge (on the sofa or standing by it). */
+  lounge: boolean;
 }
 
 function prefersReducedMotion(): boolean {
@@ -132,9 +134,10 @@ export function People({
           startWalk(w, home, agent.id, null);
         }
 
-        const pose: Pose = w.path ? "walking" : samePlace(w.at, { kind: "desk" }) ? "seated" : w.at.kind === "sofa" ? "lounging" : "standing";
+        const inLounge = !w.path && w.at.kind === "sofa";
+        const pose: Pose = w.path ? "walking" : samePlace(w.at, { kind: "desk" }) ? "seated" : inLounge ? "lounging" : "standing";
         // Whole art pixels only, so sprites stay crisp while they move.
-        const d = { x: Math.round(w.pos.x / 3) * 3, y: Math.round(w.pos.y / 3) * 3, pose, facing: w.facing };
+        const d = { x: Math.round(w.pos.x / 3) * 3, y: Math.round(w.pos.y / 3) * 3, pose, facing: w.facing, lounge: inLounge };
         next[agent.id] = d;
         const old = drawnRef.current[agent.id];
         if (!old || old.x !== d.x || old.y !== d.y || old.pose !== d.pose || old.facing !== d.facing) changed = true;
@@ -154,7 +157,7 @@ export function People({
   // Draw back to front (by y), so people lower on screen stand in front.
   const order = state.agents.filter((a) => drawn[a.id]).sort((a, b) => drawn[a.id]!.y - drawn[b.id]!.y);
   // Two or more on the sofa share one row of names (see LoungeTag); one keeps their own tag.
-  const loungers = order.filter((a) => drawn[a.id]!.pose === "lounging").sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x);
+  const loungers = order.filter((a) => drawn[a.id]!.lounge).sort((a, b) => drawn[a.id]!.x - drawn[b.id]!.x);
   const shared = loungers.length >= 2 ? new Set(loungers.map((a) => a.id)) : new Set<string>();
   const sofaAt = shared.size > 0 ? { x: (drawn[loungers[0]!.id]!.x + drawn[loungers.at(-1)!.id]!.x) / 2, y: Math.min(...loungers.map((a) => drawn[a.id]!.y)) } : null;
   // Who's talking: the newest speaker's name tag says so; the words go in the caption, not over their head.
