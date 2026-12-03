@@ -1,8 +1,9 @@
-import { type FormEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type RefObject, Suspense, useEffect, useRef, useState } from "react";
 import type { Agent, Message, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { clock } from "../ui/time.js";
+import { IssuePicker, PanelSkeleton } from "./lazy.js";
 
 const DEMO_PROMPTS = ["Polish the store before launch: dark mode, a shipping estimate at checkout, and tests for the cart total."];
 const REAL_PROMPTS = [
@@ -15,10 +16,13 @@ export function ChatPanel({
   state,
   inputRef,
   onClose,
+  readOnly = false,
 }: {
   state: TeamState;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onClose?: () => void;
+  /** Replay: the chat as it was, with nothing to send. */
+  readOnly?: boolean;
 }) {
   const lead = state.agents.find((a) => a.role === "lead");
   const [toId, setToId] = useState<string>(lead?.id ?? "lead");
@@ -26,6 +30,7 @@ export function ChatPanel({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [picking, setPicking] = useState(false);
   const listRef = useRef<HTMLOListElement>(null);
   const byId = new Map(state.agents.map((a) => [a.id, a]));
 
@@ -71,7 +76,7 @@ export function ChatPanel({
         {state.messages.length === 0 ? (
           <li className="chat-empty">
             <p>Tell {lead?.name ?? "the lead"} what you want built. They'll split it into tasks, hand them out, and report back.</p>
-            <div className="suggestions">
+            <div className="suggestions" hidden={readOnly}>
               {(state.demo ? DEMO_PROMPTS : REAL_PROMPTS).map((p) => (
                 <button key={p} className="suggestion" onClick={() => void send(p)} disabled={sending}>
                   {p}
@@ -84,36 +89,48 @@ export function ChatPanel({
         )}
       </ol>
 
-      <div className="composer-to">
-        <label htmlFor="chat-to">To</label>
-        <select id="chat-to" value={to?.id ?? ""} onChange={(e) => setToId(e.target.value)}>
-          {state.agents.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-              {a.role === "lead" ? " (lead)" : ""}
-            </option>
-          ))}
-        </select>
-        {to && <span className="composer-hint">{deliveryHint(to, state.running)}</span>}
-      </div>
-      <form className="composer" onSubmit={onSubmit}>
-        <label className="sr-only" htmlFor="chat-input">
-          Message {to?.name}
-        </label>
-        <textarea
-          id="chat-input"
-          ref={inputRef}
-          rows={2}
-          placeholder={`Message ${to?.name ?? "the lead"}…`}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKey}
-          maxLength={4000}
-        />
-        <button className="btn primary" type="submit" disabled={!draft.trim() || sending}>
-          Send
-        </button>
-      </form>
+      {!readOnly && (
+        <>
+          {picking && (
+            <Suspense fallback={<PanelSkeleton rows={3} />}>
+              <IssuePicker leadName={lead?.name ?? "the lead"} onClose={() => setPicking(false)} />
+            </Suspense>
+          )}
+          <div className="composer-to">
+            <label htmlFor="chat-to">To</label>
+            <select id="chat-to" value={to?.id ?? ""} onChange={(e) => setToId(e.target.value)}>
+              {state.agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                  {a.role === "lead" ? " (lead)" : ""}
+                </option>
+              ))}
+            </select>
+            <button className="btn small chat-issues" onClick={() => setPicking((p) => !p)} aria-expanded={picking}>
+              From an issue
+            </button>
+            {to && <span className="composer-hint">{deliveryHint(to, state.running)}</span>}
+          </div>
+          <form className="composer" onSubmit={onSubmit}>
+            <label className="sr-only" htmlFor="chat-input">
+              Message {to?.name}
+            </label>
+            <textarea
+              id="chat-input"
+              ref={inputRef}
+              rows={2}
+              placeholder={`Message ${to?.name ?? "the lead"}…`}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKey}
+              maxLength={4000}
+            />
+            <button className="btn primary" type="submit" disabled={!draft.trim() || sending}>
+              Send
+            </button>
+          </form>
+        </>
+      )}
       {error && <p className="error small">{error}</p>}
     </section>
   );

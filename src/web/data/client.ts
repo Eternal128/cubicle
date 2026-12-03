@@ -1,6 +1,6 @@
 // The UI's actions. Each returns null on success or a readable error.
 import type { CommentInput, Settings } from "../../shared/schemas.js";
-import type { SetupCheck, TaskDiff } from "../../shared/types.js";
+import type { HistoryEvent, Issue, SetupCheck, TaskDiff } from "../../shared/types.js";
 
 /** A desk-console command, as the server reports it. */
 export interface ConsoleRun {
@@ -82,6 +82,11 @@ const server = {
     }
   },
   comment: (taskId: string, comment: CommentInput) => post(`/api/tasks/${taskId}/comments`, comment),
+  /** Open GitHub issues (null: the repo isn't on GitHub), or null if Cubicle can't be reached. */
+  issues: () => getJson<{ issues: Issue[] | null }>("/api/issues"),
+  startIssue: (n: number) => post(`/api/issues/${n}/start`),
+  /** Everything recorded so far, for replay. */
+  history: () => getJson<HistoryEvent[]>("/api/history"),
 };
 
 /** True in the hosted demo build (`npm run build:demo`): the team runs in the browser. */
@@ -108,6 +113,9 @@ const browser: typeof server = {
   syncPullRequests: async () => (await engine()).actions.syncPullRequests(),
   diff: async (taskId) => (await engine()).actions.diff(taskId),
   comment: async (taskId, comment) => (await engine()).actions.comment(taskId, comment),
+  issues: async () => (await engine()).actions.issues(),
+  startIssue: async (n) => (await engine()).actions.startIssue(n),
+  history: async () => (await engine()).actions.history(),
 };
 
 export const api = HOSTED_DEMO ? browser : server;

@@ -11,7 +11,8 @@ import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
 import { CHECKERS } from "../../shared/checkers.js";
 import { commentBody, type CommentInput, configSchema, type Settings } from "../../shared/schemas.js";
-import type { ServerEvent, SetupCheck, TaskDiff } from "../../shared/types.js";
+import type { HistoryEvent, Issue, ServerEvent, SetupCheck, TaskDiff } from "../../shared/types.js";
+import { recordHistory } from "../../server/core/history.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
 import { DEMO_CHECKS } from "../../server/core/setup.js";
 import { DEMO_STACK } from "../../server/core/stack.js";
@@ -35,6 +36,7 @@ const workspace = new MemoryWorkspace(undefined, undefined, {
   readyToMerge: (url) => store.tasks().some((t) => t.prUrl === url && t.status === "review"),
 });
 const store = Store.load(initialState(workspace.repoName, 2, true, undefined, EVERY_CHECKER), null);
+const history = recordHistory(store);
 let tools: ToolHost | null = null;
 const runtime = new ScriptedRuntime({ store, tools: () => tools!, workspace, stepMs: STEP_MS });
 const orchestrator = new Orchestrator(store, runtime, workspace, {
@@ -137,4 +139,15 @@ export const actions = {
       await host.commentOnTask(taskId, commentBody.parse(input));
       ensureRunning();
     }),
+  issues: async (): Promise<{ issues: Issue[] | null }> => ({ issues: await host.listIssues() }),
+  startIssue: async (n: number): Promise<string | null> => {
+    try {
+      await host.startIssue(n);
+      ensureRunning();
+      return null;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  },
+  history: async (): Promise<HistoryEvent[]> => history(),
 };
