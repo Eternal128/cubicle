@@ -275,8 +275,12 @@ export interface ActionItem {
   options?: Choice[];
   /** A plan to approve: these tasks wait until the human picks Start. */
   plan?: { taskIds: string[] };
-  /** A website an agent's sandbox blocked: Allow adds it to the sandbox's list. */
-  website?: { domain: string };
+  /**
+   * A website an agent's sandbox blocked: Allow adds it to the sandbox's list.
+   * `alsoAsked` are other agents who needed the same site while this was open:
+   * they hear the answer too.
+   */
+  website?: { domain: string; alsoAsked?: string[] };
   /**
    * A check and a builder that can't agree (asked for changes too many times,
    * or only about things outside the task): you decide what happens to it.
