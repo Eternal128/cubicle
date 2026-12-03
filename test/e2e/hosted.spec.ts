@@ -59,6 +59,20 @@ test("the hosted demo plans what you actually ask for, with a caption of who is 
   await expect(page.getByRole("button", { name: "Turn sound on" })).toBeVisible();
 });
 
+test("Ask mode, picked by keyboard, gets an answer and no plan", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  const mode = page.getByRole("group", { name: "Message mode" });
+  await expect(mode.getByRole("radio", { name: "Build" })).toBeChecked();
+  await mode.getByRole("radio", { name: "Build" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(mode.getByRole("radio", { name: "Ask" })).toBeChecked();
+
+  await page.locator("#chat-input").fill("How would you add a dark mode?");
+  await page.locator("#chat-input").press("Enter");
+  await expect(page.locator(".msg").filter({ hasText: "Just answering, nothing planned: the board is empty." })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("region", { name: /Needs you/ })).toBeHidden();
+});
+
 test("Keep planning on the plan card sends the change you typed", async ({ page }) => {
   await page.goto("/?speed=fast");
   await page.locator(".suggestion").first().click();

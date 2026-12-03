@@ -1,4 +1,5 @@
 import { type FormEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import type { MessageMode } from "../../shared/schemas.js";
 import type { Agent, Message, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
@@ -9,6 +10,11 @@ const REAL_PROMPTS = [
   "Add a CONTRIBUTING.md with setup, test and PR steps.",
   "Find and fix any broken links in the README.",
   "Add unit tests for the most important untested module.",
+];
+
+const MODES: { value: MessageMode; label: string; hint: string }[] = [
+  { value: "ask", label: "Ask", hint: "Just answer me: nothing gets planned" },
+  { value: "build", label: "Build", hint: "Go and get it built" },
 ];
 
 export function ChatPanel({
@@ -26,6 +32,7 @@ export function ChatPanel({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [mode, setMode] = useState<MessageMode>("build");
   const listRef = useRef<HTMLOListElement>(null);
   const byId = new Map(state.agents.map((a) => [a.id, a]));
 
@@ -34,11 +41,11 @@ export function ChatPanel({
     if (list) list.scrollTop = list.scrollHeight;
   }, [state.messages.length]);
 
-  async function send(text: string) {
+  async function send(text: string, as: MessageMode = mode) {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
     setSending(true);
-    const problem = await api.send(trimmed, to && to.role !== "lead" ? to.id : undefined);
+    const problem = await api.send(trimmed, to && to.role !== "lead" ? to.id : undefined, as);
     setSending(false);
     setError(problem);
     if (!problem) setDraft("");
@@ -73,7 +80,7 @@ export function ChatPanel({
             <p>Tell {lead?.name ?? "the lead"} what you want built. They'll split it into tasks, hand them out, and report back.</p>
             <div className="suggestions">
               {(state.demo ? DEMO_PROMPTS : REAL_PROMPTS).map((p) => (
-                <button key={p} className="suggestion" onClick={() => void send(p)} disabled={sending}>
+                <button key={p} className="suggestion" onClick={() => void send(p, "build")} disabled={sending}>
                   {p}
                 </button>
               ))}
@@ -110,9 +117,21 @@ export function ChatPanel({
           onKeyDown={onKey}
           maxLength={4000}
         />
-        <button className="btn primary" type="submit" disabled={!draft.trim() || sending}>
-          Send
-        </button>
+        <div className="composer-send">
+          {/* Native radios: Tab reaches the pair, arrow keys switch, screen readers name the group. */}
+          <fieldset className="composer-mode">
+            <legend className="sr-only">Message mode</legend>
+            {MODES.map((m) => (
+              <label key={m.value} title={m.hint}>
+                <input type="radio" name="chat-mode" value={m.value} checked={mode === m.value} onChange={() => setMode(m.value)} />
+                <span>{m.label}</span>
+              </label>
+            ))}
+          </fieldset>
+          <button className="btn primary" type="submit" disabled={!draft.trim() || sending}>
+            Send
+          </button>
+        </div>
       </form>
       {error && <p className="error small">{error}</p>}
     </section>
