@@ -18,3 +18,5 @@ A script can't wipe your home folder, read your keys or send your code to a site
 - This is Claude Code's sandbox, not a VM. It covers commands only. Claude Code's own Read, Edit and Write tools follow its permission rules (Cubicle's allow-lists and accept-edits mode keep them in the desk), and MCP servers run outside it.
 - Native Windows needs WSL2, or the sandbox turned off.
 - The first time a project needs a new site, an agent stops to ask.
+- Commands can't open local ports on macOS, so tests that need one run only in Cubicle's own test run and CI. We don't set `allowLocalBinding`: it also allows `0.0.0.0` and every loopback service, including Cubicle's API, which has no login. See the [threat model](../threat-model.md#why-sandboxed-commands-cant-open-localhost-ports).
+- npm's cache moves to `/tmp/claude/npm-cache-<agent>`, because `~/.npm` isn't writable. That folder is shared temp: any sandboxed command can write to it. MCP servers, which run outside the sandbox, keep your own cache.

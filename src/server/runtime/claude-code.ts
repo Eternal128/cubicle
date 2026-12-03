@@ -19,7 +19,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
@@ -111,7 +111,31 @@ export function agentSettings(sandbox?: SandboxSettings): string {
   });
 }
 
-/** Newer Claude Code flags Cubicle uses when the installed version has them. */
+const choseNpmCache = (env: Record<string, string>) => Object.keys(env).some((name) => name.toLowerCase() === "npm_config_cache");
+
+/**
+ * The variables one turn adds. npm's cache is in your home folder, which the
+ * sandbox keeps commands from writing, so it moves to the temp folder Claude
+ * Code's sandbox allows. One per agent, so they don't share packages. A cache
+ * set in Settings → Environment wins. One inherited from the shell doesn't:
+ * npm sets it itself when it's what started Cubicle.
+ */
+export function sandboxEnv(agentId: string, options: Pick<ClaudeCodeOptions, "sandbox" | "env">): Record<string, string> {
+  const env = options.env ?? {};
+  if (!options.sandbox?.enabled || choseNpmCache(env)) return env;
+  return { ...env, npm_config_cache: `/tmp/claude/npm-cache-${agentId}` };
+}
+
+/**
+ * The npm cache for MCP servers when agents' has moved. They run outside the
+ * sandbox, so they must not run packages from a folder agents can write.
+ */
+export function hostNpmCache(sandbox: SandboxSettings | undefined, shell: Record<string, string | undefined>): string | undefined {
+  if (!sandbox?.enabled) return undefined;
+  return shell.npm_config_cache ?? shell.NPM_CONFIG_CACHE ?? join(homedir(), ".npm");
+}
+
+/** Newer Claude Code flagsCubicle uses when the installed version has them. */
 export interface ClaudeFlags {
   /** --effort: how hard the model thinks (the cost profile's per-role effort). */
   effort: boolean;
@@ -171,10 +195,10 @@ export function serversFor(role: Role, servers: Record<string, McpServer> = {}):
 }
 
 /** Claude Code's MCP config for one agent: Cubicle's server with the agent's secret, plus any extra servers for its role. */
-export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { agent?: Pick<TurnRequest["agent"], "role"> }, extra: Record<string, McpServer> = {}): string {
+export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { agent?: Pick<TurnRequest["agent"], "role"> }, extra: Record<string, McpServer> = {}, npmCache?: string): string {
   const servers: Record<string, unknown> = {};
   for (const [name, s] of request.agent ? serversFor(request.agent.role, extra) : []) {
-    servers[name] = "command" in s ? { type: "stdio", command: s.command, args: s.args, env: s.env } : { type: "http", url: s.url, headers: s.headers };
+    servers[name] = "command" in s ? { type: "stdio", command: s.command, args: s.args, env: npmCache ? { npm_config_cache: npmCache, ...s.env } : s.env } :{ type: "http", url: s.url, headers: s.headers };
   }
   servers[MCP_SERVER_NAME] = { type: "http", url: request.mcpUrl, headers: { Authorization: `Bearer ${request.mcpToken}` } };
   return JSON.stringify({ mcpServers: servers });
@@ -330,13 +354,14 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     mkdirSync(dir, { mode: 0o700 });
     // The MCP secret and any configured variables live in private files, never on a command line.
     const configPath = join(dir, "mcp.json");
-    writeFileSync(configPath, mcpConfig(request, this.options.mcpServers), { mode: 0o600 });
+    const shell = { ...(this.options.shellEnv ?? process.env), ...this.options.env };
+    writeFileSync(configPath, mcpConfig(request, this.options.mcpServers, hostNpmCache(this.options.sandbox, shell)), { mode: 0o600 });
     const spec = {
       agentId: request.agent.id,
       command: this.options.command ?? "claude",
       args: claudeArgs(request, configPath, this.options, request.skills !== false && this.options.flags.pluginDir ? this.packFor(request.agent) : null),
       cwd: request.cwd,
-      env: this.options.env ?? {},
+      env: sandboxEnv(request.agent.id, this.options),
       prompt: request.prompt,
       maxMs: MAX_TURN_MS,
     };

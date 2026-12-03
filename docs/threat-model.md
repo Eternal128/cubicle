@@ -64,7 +64,7 @@ The builders and QA still hold all three legs, in a narrowed form. That's what t
 - **The report's export holds task text and review findings.** `cubicle report --json` and `--csv <folder>` write task titles and descriptions, questions and your answers, and what the checkers found (which can describe a security hole in detail). They are only written where you say, on your machine, and CSV files are made readable only by you. Text that a spreadsheet would run as a formula gets a leading `'`, because agents write it and repo text can steer agents. Don't commit the export or share it more widely than the code.
 - **Your model provider sees what agents read.** That's how Claude Code works. Use your company's provider setup (Bedrock, Vertex or a gateway) if your code must stay in your cloud.
 
-## Why sandboxed commands can't open localhost ports (decision pending)
+## Why sandboxed commands can't open localhost ports
 
 With the sandbox on, tests that start a server fail on macOS with `listen EPERM: operation not permitted 127.0.0.1`. Claude Code's setting for this is `sandbox.network.allowLocalBinding`. **Cubicle doesn't set it**, because it allows much more than 127.0.0.1.
 
@@ -77,6 +77,14 @@ In `@anthropic-ai/sandbox-runtime` 0.0.83 (read from the npm package; the copy b
 | `network-outbound (remote ip "localhost:*")` | Connect to **every** service on this machine's loopback |
 
 The last rule matters most. Cubicle's own web server is on loopback and has no login. A command with no `Origin` header could call it to run a desk-console command (which runs outside the sandbox), change the sandbox settings or answer its own questions to you. This comes from reading `http/server.ts` and `console.ts`; it hasn't been tried. In short, the setting would let an agent leave its sandbox.
+
+So on macOS, tests that need a port can't run in a desk. They run in Cubicle's own test run and in CI. The local API still has no login; whether to add one is the owner's decision. Linux hasn't been tested.
+
+### npm's cache is in the temp folder
+
+The sandbox blocks writes to `~/.npm`, so with it on, each Claude Code agent's npm cache is `/tmp/claude/npm-cache-<agent>`. A cache set in Settings → Environment wins. This adds no write access, but it carries a risk: `/tmp/claude` is writable by every sandboxed command and shared by all agents. One folder per agent stops accidental sharing, not a hostile agent, which could tamper with another's cache. On a machine with other users, one of them could own that folder first.
+
+Your extra MCP servers run outside the sandbox, so they keep your own cache and don't run packages from that folder. Hooks in your Claude Code settings also run outside it and do inherit the moved cache: don't rely on `npx` there if that matters to you. Codex agents are unchanged.
 
 ## Supply chain
 
