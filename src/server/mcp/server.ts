@@ -42,7 +42,7 @@ const AUDITOR_TOOLS = ["list_tasks", "get_my_task", "submit_review", "send_messa
 
 export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
   lead: ["list_tasks", "create_task", "edit_task", "drop_task", "assign_task", "send_message", "ask_human"],
-  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "reply_to_review", "send_message", "ask_human", "request_website"],
+  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "get_pr_checks", "reply_to_review", "send_message", "ask_human", "request_website"],
   qa: ["list_tasks", "get_my_task", "report_tests", "send_message", "ask_human", "request_website"],
   // The auditors and the reviewer read and judge; they share one hand-back tool.
   security: AUDITOR_TOOLS,
@@ -129,6 +129,17 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
   if (has("get_my_task")) {
     server.registerTool("get_my_task", { description: "Read your current task, its branch and its full description." }, () =>
       respond(() => tools.getMyTask(id)),
+    );
+  }
+
+  if (has("get_pr_checks")) {
+    server.registerTool(
+      "get_pr_checks",
+      {
+        description:
+          "Read the CI checks on your own task's pull request: one line each with the check's name, its state (pending, passing or failing) and GitHub's description. Takes no input. Use it when CI fails: gh is blocked in your sandbox, so Cubicle reads GitHub for you.",
+      },
+      () => respond(() => tools.getPrChecks(id)),
     );
   }
 

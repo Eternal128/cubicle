@@ -81,6 +81,7 @@ describe("settings and the config file", () => {
     const form = { team: [{ name: "Ada", skill: "frontend" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
     expect(configFor(form, { ...base, agentSkills: false }).agentSkills).toBe(false);
     expect(configFor(form, base).agentSkills).toBe(true);
+    expect(configFor(form, { ...base, nudgeAfterMinutes: 25 }).nudgeAfterMinutes).toBe(25);
     // The runtime is set in the file only: saving Settings keeps it.
     const codex = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, runtime: "codex" });
     expect(codex.runtime).toBe("codex");

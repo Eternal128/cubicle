@@ -150,6 +150,7 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     // Not in the Settings window: kept as it is in the file.
     ...(previous.passEnv.length > 0 ? { passEnv: previous.passEnv } : {}),
     ...(previous.agentSkills === false ? { agentSkills: false } : {}),
+    nudgeAfterMinutes: previous.nudgeAfterMinutes,
     ...(previous.runtime && previous.runtime !== "claude" ? { runtime: previous.runtime } : {}),
     workers: settings.team.length,
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),

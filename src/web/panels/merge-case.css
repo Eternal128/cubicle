@@ -1,0 +1,102 @@
+/* The "Why merge?" panel. Loaded with the panel's own chunk. */
+.modal.merge-case {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+/* The dialog itself; the loading skeleton keeps the modal's padding. */
+dialog.modal.merge-case {
+  margin: auto;
+  padding: 0;
+  color: var(--ink);
+}
+dialog.merge-case::backdrop {
+  background: var(--scrim);
+}
+/* Long evidence, paths and commands wrap anywhere rather than widen the panel. */
+.merge-case-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 18px;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.merge-case .section-head {
+  align-items: flex-start;
+  margin: 0;
+}
+.merge-case .section-head > div {
+  min-width: 0;
+}
+.merge-case h2,
+.merge-case h3,
+.merge-case h4,
+.merge-case p {
+  margin: 0;
+}
+.merge-case section,
+.mc-audit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.merge-case section {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.merge-case h3 {
+  font-size: var(--text-md);
+  font-weight: 650;
+}
+.merge-case h4 {
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+.mc-audit + .mc-audit {
+  margin-top: 8px;
+}
+.merge-case ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.mc-criteria {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mc-criteria li {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 6px;
+}
+.mc-met .mc-mark,
+.mc-met .mc-verdict {
+  color: var(--working-text);
+}
+.mc-unmet .mc-mark,
+.mc-unmet .mc-verdict {
+  color: var(--error-text);
+}
+.mc-evidence,
+.mc-yours {
+  color: var(--ink-2);
+}
+.mc-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+.mc-facts > div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 8px;
+}
+.mc-facts dt {
+  color: var(--ink-3);
+}
+.mc-facts dd {
+  margin: 0;
+}

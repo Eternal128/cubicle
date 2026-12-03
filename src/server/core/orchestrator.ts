@@ -4,11 +4,12 @@
 // (status, speech bubble), the log and the agent's spend.
 //
 // One turn at a time per agent; agents run in parallel with each other.
-import { type CostProfile, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
+import { type CostProfile, TURN_CAP_MESSAGE, type TurnSpend, turnSpend } from "../../shared/cost-profiles.js";
+import type { MessageMode } from "../../shared/schemas.js";
 import type { Agent, Task, TokenUsage } from "../../shared/types.js";
 import type { AgentEvent, AgentRuntime, RateLimit } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
-import { briefFor, type InboxItem, turnPrompt } from "./prompts.js";
+import { askNote, briefFor, type InboxItem, turnPrompt } from "./prompts.js";
 import { planRateLimit, type RateLimitPlan, restingActivity, resumesAt, waitingOnRateLimit } from "./rate-limit.js";
 import type { Store } from "./store.js";
 
@@ -30,20 +31,28 @@ export interface OrchestratorOptions {
    * for). Its mail was only in memory, so a restart would lose it.
    */
   resumePlan?: () => void;
+  /** On start: a test run Cubicle was making for QA when it closed is lost, so QA is asked to report again. */
+  resumeTestRuns?: () => void;
   /**
    * The cost profile and the team's model, read at the start of each turn
    * (Settings can change them). Left out: every agent on its own or the
    * team's model at Claude Code's default effort, as before profiles.
    */
   costPolicy?: () => { profile: CostProfile; teamModel: string | null };
+  /** Resolves once no desk removal is under way for this agent (a turn picks its folder after). Left out: no waiting. */
+  deskSettled?: (agentId: string) => Promise<void>;
   /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
   agentSkills?: () => boolean;
+  /** The task board as list_tasks shows it. A lead on a fresh session is given it first. */
+  boardText?: () => string;
   /** The agent's task, spec and rules again, for the turn after its context was compacted. */
   reground?: (agentId: string) => Promise<string>;
   /** The longest wait for a rate limit to reset (the config's rateLimitMaxWaitHours). */
   rateLimitMaxWaitHours?: number;
   /** Time and timers for rate-limit waits, injected by tests. */
   clock?: Clock;
+  /** An agent called a tool: what the stall watch counts as activity. */
+  onToolCall?: (agentId: string) => void;
 }
 
 export interface Clock {
@@ -62,13 +71,21 @@ const REAL_CLOCK: Clock = {
 
 const BUBBLE_MAX = 80;
 
+/**
+ * The lead keeps one session, so every turn re-reads all the earlier ones and
+ * costs more than the last. Once a turn costs more than this share of the
+ * per-turn cap, the next one is too close to it: a fresh session starts before
+ * the turn that would hit the cap and stop the lead in error.
+ */
+export const LEAD_FRESH_SESSION_SHARE = 0.5;
+
 export class Orchestrator {
   private inboxes = new Map<string, InboxItem[]>();
   private turns = new Map<string, AbortController>();
   private budgetWarned = new Set<string>();
   private idleWaiters: (() => void)[] = [];
   /** Messages delivered into running turns, in case one arrives too late and must go to the next turn. */
-  private liveSent = new Map<string, { from: string; text: string }>();
+  private liveSent = new Map<string, { from: string; text: string; mode?: MessageMode }>();
   /**
    * The task each agent held when its turn began. A turn's cost arrives at its
    * end, and by then opening the PR or handing back a check has freed the agent.
@@ -82,6 +99,16 @@ export class Orchestrator {
   private regrounded = new Map<string, string>();
   /** Cubicle is closing and leaving the agents to finish: start nothing new. */
   private detached = false;
+  /** Leads whose next turn starts a fresh session and is given the board. */
+  private needsBoard = new Set<string>();
+  /** Leads running the first turn of a fresh session: if it hits the cap too, they go to error, with no second reset. */
+  private freshTurn = new Set<string>();
+  /** Leads whose running turn hit the spending cap, to be reset when it ends. */
+  private capped = new Set<string>();
+  /** The inbox each running turn was started with. */
+  private turnInbox = new Map<string, InboxItem[]>();
+  /** Messages delivered into each running turn, by delivery id: a capped turn may not have read them. */
+  private turnLive = new Map<string, Map<string, InboxItem>>();
   /** Rate limits that ended a running turn, until the turn is settled. */
   private limits = new Map<string, RateLimit>();
   /** Limited turns in a row, per agent. */
@@ -106,12 +133,19 @@ export class Orchestrator {
    * `nextTurn` always uses the inbox, for news a running turn can't act on;
    * `wake: false` leaves it there without starting a turn.
    */
-  notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean; nextTurn?: boolean } = {}) {
+  notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean; nextTurn?: boolean; mode?: MessageMode } = {}) {
+    const { mode } = options;
     const agent = this.store.agent(agentId);
-    if (agent && !options.nextTurn && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
+    // An Ask goes live only into an Ask turn: delivered into a Build turn, the question could still become work.
+    const askIntoBuild = mode === "ask" && !agent?.askOnly;
+    if (agent && !options.nextTurn && !askIntoBuild && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
-      if (this.runtime.deliver(agentId, id, liveMessage(from, text))) {
-        this.liveSent.set(id, { from, text });
+      if (this.runtime.deliver(agentId, id, liveMessage(from, text, askNote(agent.role, mode)))) {
+        this.liveSent.set(id, { from, text, mode });
+        const live = this.turnLive.get(agentId) ?? new Map<string, InboxItem>();
+        this.turnLive.set(agentId, live.set(id, { from, text, ...(messageId ? { messageId } : {}), ...(options.wake === false ? { quiet: true } : {}), ...(mode ? { mode } : {}) }));
+        // A Build message or other mail that needs action lets an Ask turn plan: it won't get a turn of its own.
+        if (agent.askOnly && mode !== "ask" && options.wake !== false) this.store.updateAgent(agentId, { askOnly: false });
         if (messageId) this.store.updateMessage(messageId, { delivery: "live" });
         this.store.log(agentId, "system", `Message from ${from} delivered mid-turn`);
         return;
@@ -120,7 +154,7 @@ export class Orchestrator {
     const inbox = this.inboxes.get(agentId) ?? [];
     // News that needs no action waits for the agent's next turn instead of starting one.
     const quiet = options.wake === false;
-    inbox.push({ from, text, messageId, ...(quiet ? { quiet } : {}) });
+    inbox.push({ from, text, messageId, ...(quiet ? { quiet } : {}), ...(mode ? { mode } : {}) });
     this.inboxes.set(agentId, inbox);
     if (messageId) this.store.updateMessage(messageId, { delivery: "waiting" });
     if (!quiet) this.schedule(agentId);
@@ -158,6 +192,7 @@ export class Orchestrator {
       );
     }
     const lead = this.store.lead();
+    this.options.resumeTestRuns?.();
     // Even while rate limited: the notice it sends waits in the inbox until the limit resets.
     if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0) this.options.resumePlan?.();
     const backlog = this.store.assignable().length;
@@ -232,6 +267,7 @@ export class Orchestrator {
       const agent = this.store.agent(id);
       if (!agent || agent.costUsd < agentBudgetUsd) {
         this.budgetWarned.delete(id);
+        if (agent?.outOfBudget) this.store.updateAgent(id, { outOfBudget: false });
         if (agent && agent.status === "waiting" && !this.hasOpenQuestion(id)) this.store.updateAgent(id, { status: "idle", activity: null });
         this.schedule(id);
       }
@@ -340,6 +376,7 @@ export class Orchestrator {
     if (!agent) return;
 
     if (agent.costUsd >= this.options.agentBudgetUsd) {
+      this.store.updateAgent(agentId, { outOfBudget: true });
       if (!this.budgetWarned.has(agentId)) {
         this.budgetWarned.add(agentId);
         this.store.updateAgent(agentId, { status: "waiting", activity: "Out of budget" });
@@ -351,7 +388,13 @@ export class Orchestrator {
       return;
     }
 
-    const items = inbox.splice(0);
+    // The budget can also be raised while Cubicle is closed, so clear it here too.
+    if (agent.outOfBudget) this.store.updateAgent(agentId, { outOfBudget: false });
+    // Ask and Build mail never share a turn: a turn with any Build mail may plan, and the
+    // question would become work. Take the mail up to where it changes, in order; the rest waits.
+    const firstIsAsk = inbox.find((item) => !item.quiet)?.mode === "ask";
+    const cut = inbox.findIndex((item) => !item.quiet && (item.mode === "ask") !== firstIsAsk);
+    const items = cut === -1 ? inbox.splice(0) : inbox.splice(0, cut);
     const controller = new AbortController();
     this.turns.set(agentId, controller);
     void this.runTurn(agent, items, controller).finally(() => this.turnEnded(agentId));
@@ -395,6 +438,41 @@ export class Orchestrator {
     return { ...agent, sessionId: null, sessionTaskId: null, context: undefined };
   }
 
+  /**
+   * Clears the lead's session so its next turn starts fresh, with the board
+   * re-sent first. One function for the board so a post-compaction re-send can use it.
+   */
+  private freshLeadSession(agentId: string, why: string) {
+    // The context gauge was the old session's: the fresh one starts empty.
+    this.store.updateAgent(agentId, { sessionId: null, sessionTaskId: null, context: undefined });
+    this.needsBoard.add(agentId);
+    this.store.log(agentId, "system", why);
+  }
+
+  /**
+   * A lead turn hit the cap: start a fresh session, and give the next turn the
+   * mail this one was given, and the messages delivered into it, as they were.
+   * The work they asked for wasn't done, so that turn starts straight away, with
+   * Ask and Build mail still apart. It's on the fresh session: if it hits the cap
+   * too, it's an error, so this happens once. `turn` is what it cost, when known.
+   */
+  private resetAfterCap(agentId: string, turn: number | null) {
+    this.capped.delete(agentId);
+    const cap = this.options.turnBudgetUsd;
+    this.freshLeadSession(agentId, `Fresh session: last turn cost $${(turn ?? cap).toFixed(2)} of the $${cap.toFixed(2)} turn cap`);
+    const again = [...(this.turnInbox.get(agentId) ?? []), ...(this.turnLive.get(agentId)?.values() ?? [])];
+    this.turnInbox.delete(agentId);
+    this.turnLive.delete(agentId);
+    for (const item of again) if (item.messageId && this.store.message(item.messageId)) this.store.updateMessage(item.messageId, { delivery: "waiting" });
+    this.inboxes.set(agentId, [...again, ...(this.inboxes.get(agentId) ?? [])]);
+  }
+
+  /** The board, as a notice ahead of the mail (like the task re-send after a compaction). None if no board source is wired. */
+  private boardNotice(): InboxItem[] {
+    const board = this.options.boardText?.();
+    return board ? [{ from: "Cubicle", text: `Your session was reset to keep it small. The task board right now:\n${board}` }] : [];
+  }
+
   /** This turn's model and effort, from the cost profile. */
   private spendFor(agent: Agent): TurnSpend {
     const policy = this.options.costPolicy?.();
@@ -412,18 +490,59 @@ export class Orchestrator {
     return this.workspace.lobbyPath(agent.name);
   }
 
+  /**
+   * The folder to start in, and the agent record it was worked out from. Read
+   * from the store right now, after any desk removal under way, because the
+   * record at schedule time can be stale: a checker released since then has no
+   * branch, and its desk is gone. If the record changes while the desk is being
+   * made, it's worked out again (a few times at most, then the lobby, which
+   * never fails a turn).
+   */
+  private async startPlace(agentId: string): Promise<{ agent: Agent; cwd: string }> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await this.options.deskSettled?.(agentId); // runTurn waited too; a removal may have started since
+      const agent = this.store.agent(agentId);
+      if (!agent) throw new Error(`Agent ${agentId} is gone`);
+      const cwd = await this.cwdFor(agent);
+      const after = this.store.agent(agentId);
+      if (after && after.branch === agent.branch) return { agent: after, cwd };
+    }
+    const agent = this.store.agent(agentId);
+    if (!agent) throw new Error(`Agent ${agentId} is gone`);
+    return { agent, cwd: await this.workspace.lobbyPath(agent.name) };
+  }
+
   private async runTurn(agent: Agent, inbox: InboxItem[], controller: AbortController) {
     const { store } = this;
     store.updateAgent(agent.id, { status: "thinking", activity: "Reading the inbox" });
+    // A desk being removed (a released checker's) finishes first. Paused or stopped meanwhile, this turn
+    // doesn't start, and its mail goes back to wait.
+    await this.options.deskSettled?.(agent.id);
+    if (controller.signal.aborted || !store.running) {
+      // Not for an agent removed meanwhile: mail nobody can read would keep the team from going quiet.
+      if (store.agent(agent.id)) this.inboxes.set(agent.id, [...inbox, ...(this.inboxes.get(agent.id) ?? [])]);
+      return this.finishTurn(agent, false, controller);
+    }
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
-    agent = this.freshSessionForNewTask(agent);
+    agent = this.freshSessionForNewTask(store.agent(agent.id) ?? agent);
+    if (agent.role === "lead") {
+      // Quiet news never starts a turn, so it doesn't turn a question into a request to build.
+      store.updateAgent(agent.id, { askOnly: inbox.filter((item) => !item.quiet).every((item) => item.mode === "ask") });
+    }
+    this.turnInbox.set(agent.id, inbox);
+    const fresh = agent.role === "lead" && this.needsBoard.delete(agent.id);
+    const board = fresh ? this.boardNotice() : [];
+    if (fresh) this.freshTurn.add(agent.id);
+    else this.freshTurn.delete(agent.id);
     const spend = this.spendFor(agent);
     const on = [spend.model, spend.effort && `${spend.effort} effort`].filter(Boolean).join(", ");
     store.log(agent.id, "system", `Turn ${agent.turns + 1}: ${inbox.map((i) => `from ${i.from}`).join(", ")}${on ? ` · on ${on}` : ""}`);
 
     let failed = false;
     try {
-      const cwd = await this.cwdFor(agent);
+      const place = await this.startPlace(agent.id);
+      agent = place.agent;
+      const { cwd } = place;
       const lead = store.lead();
       const skills = this.options.agentSkills?.() ?? true;
       const brief = briefFor(agent, {
@@ -441,7 +560,7 @@ export class Orchestrator {
       const again = await this.regrounding(agent.id);
       return await this.consume(agent, this.runtime.runTurn({
         agent: { ...agent },
-        prompt: turnPrompt(agent, [...again, ...inbox]),
+        prompt: turnPrompt(agent, [...board, ...again, ...inbox]),
         brief,
         cwd,
         mcpUrl: this.options.mcpUrl(agent.id),
@@ -508,6 +627,12 @@ export class Orchestrator {
   private finishTurn(agent: Agent, failed: boolean, controller: AbortController) {
     const { store } = this;
     if (this.detached) return;
+    // A capped turn whose cost never arrived: its `done` would have reset the session already.
+    if (this.capped.has(agent.id) && !controller.signal.aborted && store.running) this.resetAfterCap(agent.id, null);
+    this.capped.delete(agent.id);
+    this.turnInbox.delete(agent.id);
+    this.turnLive.delete(agent.id);
+    this.freshTurn.delete(agent.id);
     const limit = this.limits.get(agent.id);
     this.limits.delete(agent.id);
     const regrounded = this.regrounded.get(agent.id);
@@ -529,7 +654,22 @@ export class Orchestrator {
       status: this.hasOpenQuestion(agent.id) ? "waiting" : failed ? "error" : "idle",
       activity: failed ? "Something went wrong (see log)" : null,
       turns: current.turns + 1,
+      ...(current.askOnly ? { askOnly: false } : {}),
     });
+  }
+
+  /**
+   * After a lead turn's cost is counted: a fresh session if it hit the cap, or
+   * cost more than LEAD_FRESH_SESSION_SHARE of it. An unknown cost, a paused or
+   * restarted turn, and a turn on a fresh session that hit the cap don't reset.
+   */
+  private checkLeadSession(agentId: string, turn: number | null) {
+    const stopped = this.turns.get(agentId)?.signal.aborted || this.store.agent(agentId)?.paused;
+    if (stopped) return;
+    if (this.capped.has(agentId)) return this.resetAfterCap(agentId, turn);
+    const cap = this.options.turnBudgetUsd;
+    if (turn === null || turn <= LEAD_FRESH_SESSION_SHARE * cap) return;
+    this.freshLeadSession(agentId, `Fresh session: last turn cost $${turn.toFixed(2)} of the $${cap.toFixed(2)} turn cap`);
   }
 
   /** True while an agent waits for a rate limit to reset. Don't nudge it. */
@@ -629,6 +769,7 @@ export class Orchestrator {
         store.updateAgent(agentId, { status: "thinking", activity: bubble(event.text) });
         return false;
       case "tool":
+        this.options.onToolCall?.(agentId);
         store.log(agentId, "tool", event.summary);
         store.updateAgent(agentId, { status: "working", activity: event.summary });
         return false;
@@ -643,10 +784,11 @@ export class Orchestrator {
         // It reached the turn as it was closing: it starts the next one instead.
         const sent = this.liveSent.get(event.messageId);
         this.liveSent.delete(event.messageId);
+        this.turnLive.get(agentId)?.delete(event.messageId); // it goes to the next turn below, once
         if (!sent) return false;
         const messageId = store.message(event.messageId) ? event.messageId : undefined;
         const inbox = this.inboxes.get(agentId) ?? [];
-        inbox.push({ from: sent.from, text: sent.text, messageId });
+        inbox.push({ from: sent.from, text: sent.text, messageId, ...(sent.mode ? { mode: sent.mode } : {}) });
         this.inboxes.set(agentId, inbox);
         if (messageId) store.updateMessage(messageId, { delivery: "waiting" });
         return false;
@@ -663,6 +805,7 @@ export class Orchestrator {
           const taskId = this.turnTask.get(agentId) ?? agent.taskId;
           store.updateAgent(agentId, { ...spent, ...turnTokens(agent, event) });
           if (taskId && agent.role !== "lead") store.addTaskCost(taskId, agent.role, event.costUsd === null ? null : turn);
+          if (agent.role === "lead") this.checkLeadSession(agentId, event.costUsd === null ? null : turn);
         }
         this.turnTask.delete(agentId);
         if (event.summary) store.log(agentId, "result", event.summary);
@@ -670,6 +813,11 @@ export class Orchestrator {
       }
       case "error":
         store.log(agentId, "error", event.message);
+        // The lead's first cap hit gets a fresh session instead of an error. On a fresh one it's an error, so there's no loop of resets.
+        if (event.message === TURN_CAP_MESSAGE && store.agent(agentId)?.role === "lead" && !this.freshTurn.has(agentId)) {
+          this.capped.add(agentId);
+          return false;
+        }
         if (event.rateLimit) this.limits.set(agentId, event.rateLimit);
         return true;
     }
@@ -745,8 +893,8 @@ export function turnTokens(
 }
 
 /** How a message reads when it arrives in the middle of a turn. */
-export function liveMessage(from: string, text: string): string {
-  return `Message from ${from} while you were working:\n${text.trim()}\n\nTake it into account: if it changes what you're doing, adjust; otherwise carry on.`;
+export function liveMessage(from: string, text: string, note: string | null = null): string {
+  return `Message from ${from} while you were working:\n${text.trim()}\n\n${note ? `(${note}.)\n` : ""}Take it into account: if it changes what you're doing, adjust; otherwise carry on.`;
 }
 
 function bubble(text: string): string {

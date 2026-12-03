@@ -201,6 +201,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `env` | none | Environment variables for every agent, like test API keys. Shown masked in the app |
 | `passEnv` | none | Variables from your shell that agents get even though they look secret, like `["NPM_TOKEN"]` |
 | `keepAgentsRunning` | true | When you close Cubicle, agents in the middle of a turn finish it, and Cubicle picks them back up next time |
+| `nudgeAfterMinutes` | 10 | An agent that makes no tool call on its task for this long gets one nudge. After as long again, it lands in Needs you. A tool call that runs longer than this counts as quiet |
 | `approvePlans` | true | Show you each plan and wait for Start before handing out tasks |
 | `sandbox` | on, package registries allowed | `{ "enabled": true, "allowedDomains": ["registry.npmjs.org", "*.example.com"] }`: run agents' commands in Claude Code's sandbox, reaching only these websites |
 | `runtime` | `"claude"` | Which agent runs the team: `"claude"` (Claude Code), `"agent-sdk"` (Claude Code through the Agent SDK, [paid from an API key](#running-on-an-api-key)) or `"codex"` (OpenAI's Codex CLI, [experimental](#using-codex-instead-of-claude-code-experimental)) |
