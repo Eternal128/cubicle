@@ -11,7 +11,7 @@ import { TransitionError } from "../../server/core/tasks.js";
 import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
 import { CHECKERS } from "../../shared/checkers.js";
-import { configSchema, type Settings } from "../../shared/schemas.js";
+import { configSchema, type MessageMode, type Settings } from "../../shared/schemas.js";
 import type { HistoryEvent, Issue, ServerEvent, SetupCheck } from "../../shared/types.js";
 import { recordHistory } from "../../server/core/history.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
@@ -103,10 +103,10 @@ const ensureRunning = () => {
 export const actions = {
   start: () => attempt(() => orchestrator.start()),
   stop: () => attempt(() => orchestrator.stop()),
-  send: (text: string, to?: string) =>
+  send: (text: string, to?: string, mode?: MessageMode) =>
     attempt(() => {
       ensureRunning();
-      host.humanMessage(text, to);
+      host.humanMessage(text, to, mode);
     }),
   answer: (id: string, answer: string) => attempt(() => host.answer(id, answer)),
   nudge: (agentId: string) =>

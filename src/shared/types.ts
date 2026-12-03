@@ -43,6 +43,11 @@ export interface Agent {
    * re-read, and paid for, on every step of the next one.
    */
   sessionTaskId?: string | null;
+  /**
+   * The lead's current turn was started only by Ask messages, so the planning
+   * tools refuse. Saved, so it still holds for a turn kept running over a restart.
+   */
+  askOnly?: boolean;
   /** The last running cost total Claude Code reported for this agent's session, to count only what each turn adds. */
   sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
