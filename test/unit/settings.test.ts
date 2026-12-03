@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { configFor, currentSettings, planCheckerChange, planTeamChange } from "../../src/server/core/settings.js";
 import { initialState, makeChecker } from "../../src/server/core/team.js";
-import { configSchema, DEFAULT_ALLOWED_DOMAINS } from "../../src/shared/schemas.js";
+import { configSchema, DEFAULT_ALLOWED_DOMAINS, SECRET_MASK } from "../../src/shared/schemas.js";
 import type { Task } from "../../src/shared/types.js";
-import { mergeSites } from "../../src/web/panels/SettingsModal.js";
+import { mergeSites, removedEnvNames } from "../../src/web/panels/SettingsModal.js";
 
 const team = () => initialState("acme", 2, false).agents;
 const task = (over: Partial<Task>): Task => ({ id: "t1", title: "Add search", description: "", status: "in_progress", assigneeId: "linus", branch: "feat/x", prUrl: null, note: null, createdAt: 1, updatedAt: 1, ...over });
@@ -106,6 +106,66 @@ describe("settings and the config file", () => {
     expect(() => configFor({ team: [{ name: "Ada", skill: "frontend" }, { name: "ADA", skill: "docs" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, base)).toThrow(
       /Two workers are called "ada"/,
     );
+  });
+});
+
+describe("saving environment variables", () => {
+  const saved = configSchema.parse({ env: { A_KEY: "real-a", B_KEY: "real-b" } });
+  const form = { team: [{ name: "Ada", skill: "frontend" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
+  const envAfter = (extra: { env?: Record<string, string>; clearEnv?: string[] }) => configFor({ ...form, ...extra }, saved).env;
+
+  it("keeps every saved variable when env is not sent", () => {
+    expect(envAfter({})).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+  });
+
+  it("keeps the saved value behind a masked one, and never stores the bullets", () => {
+    expect(envAfter({ env: { A_KEY: SECRET_MASK, B_KEY: SECRET_MASK } })).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+  });
+
+  it("keeps a saved variable that is left out of a sent env", () => {
+    expect(envAfter({ env: { A_KEY: SECRET_MASK } })).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+    expect(envAfter({ env: {} })).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+  });
+
+  it("removes exactly the names in clearEnv", () => {
+    expect(envAfter({ clearEnv: ["A_KEY"] })).toEqual({ B_KEY: "real-b" });
+    expect(envAfter({ env: { B_KEY: SECRET_MASK }, clearEnv: ["A_KEY", "B_KEY"] })).toEqual({});
+  });
+
+  it("adds or replaces a variable sent with a real value", () => {
+    expect(envAfter({ env: { A_KEY: "new-a", C_KEY: "new-c", B_KEY: SECRET_MASK } })).toEqual({ A_KEY: "new-a", B_KEY: "real-b", C_KEY: "new-c" });
+  });
+
+  it("drops a masked value for a name that isn't saved", () => {
+    expect(envAfter({ env: { GHOST: SECRET_MASK } })).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+  });
+
+  it("ignores a clearEnv name that doesn't exist", () => {
+    expect(envAfter({ clearEnv: ["NOPE"] })).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+  });
+
+  it("keeps an empty string as a real value, not a clear", () => {
+    expect(envAfter({ env: { A_KEY: "" } })).toEqual({ A_KEY: "", B_KEY: "real-b" });
+  });
+
+  it("refuses a name that has a value and is also cleared, naming it but not its value", () => {
+    const attempt = () => configFor({ ...form, env: { A_KEY: "secret-new" }, clearEnv: ["A_KEY"] }, saved);
+    expect(attempt).toThrow(/A_KEY/);
+    expect(attempt).not.toThrow(/secret-new|real-a/);
+  });
+
+  it("never shows real values or clearEnv when read back", () => {
+    const shown = currentSettings(team(), saved);
+    expect(shown.env).toEqual({ A_KEY: SECRET_MASK, B_KEY: SECRET_MASK });
+    expect(shown).not.toHaveProperty("clearEnv");
+  });
+});
+
+describe("which variables a save clears", () => {
+  it("is the names loaded that are gone from the box", () => {
+    expect(removedEnvNames({ A: "••••••••", B: "••••••••" }, { A: "••••••••", C: "x" })).toEqual(["B"]);
+    expect(removedEnvNames({ A: "••••••••" }, {})).toEqual(["A"]);
+    expect(removedEnvNames(undefined, { A: "x" })).toEqual([]);
   });
 });
 

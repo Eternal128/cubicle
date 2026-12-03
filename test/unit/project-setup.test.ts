@@ -98,7 +98,8 @@ describe("extra MCP servers and environment variables", () => {
     expect(saved.env).toEqual({ STRIPE_TEST_KEY: "sk_test_1", NEW_ONE: "x" });
     expect(saved.mcpServers.postgres).toMatchObject({ env: { PGPASSWORD: "secret" } });
     expect(saved.mcpServers.docs).toMatchObject({ headers: { Authorization: "Bearer t" } });
-    // Removing a variable removes it.
-    expect(configFor({ ...form, env: {} }, config).env).toEqual({});
+    // Leaving a variable out keeps it; removing one is asked for by name.
+    expect(configFor({ ...form, env: {} }, config).env).toEqual({ STRIPE_TEST_KEY: "sk_test_1" });
+    expect(configFor({ ...form, env: {}, clearEnv: ["STRIPE_TEST_KEY"] }, config).env).toEqual({});
   });
 });

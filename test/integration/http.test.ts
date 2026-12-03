@@ -1,6 +1,10 @@
-import { request } from "node:http";
+import { request, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../../src/server/app.js";
+import { createHttpServer } from "../../src/server/http/server.js";
+import { listenOnFreePort } from "../../src/server/app.js";
+import { configFor, currentSettings } from "../../src/server/core/settings.js";
+import { configSchema, SECRET_MASK } from "../../src/shared/schemas.js";
 import { demoApp } from "../helpers.js";
 
 let app: App;
@@ -89,6 +93,62 @@ describe("HTTP API", () => {
     const task = app.store.addTask("T", "D");
     const res = await fetch(url(`/api/tasks/${task.id}/done`), { method: "POST" });
     expect(res.status).toBe(409);
+  });
+});
+
+describe("saving environment variables over HTTP", () => {
+  // The real HTTP layer and the real merge, with the config held in memory.
+  let config = configSchema.parse({ workers: 2, env: { A_KEY: "real-a", B_KEY: "real-b" } });
+  let server: Server;
+  let base = "";
+  beforeEach(async () => {
+    config = configSchema.parse({ workers: 2, env: { A_KEY: "real-a", B_KEY: "real-b" } });
+    server = createHttpServer({
+      store: app.store,
+      tools: app.tools,
+      orchestrator: app.orchestrator,
+      webRoot: null,
+      authorizeMcp: () => false,
+      settings: {
+        get: () => currentSettings(app.store.agents(), config),
+        save: (body) => {
+          config = configFor(body, config);
+        },
+      },
+    });
+    await listenOnFreePort(server, 0);
+    base = `http://localhost:${(server.address() as { port: number }).port}`;
+  });
+  afterEach(() => new Promise<void>((done) => server.close(() => done())));
+
+  const post = (body: object) => fetch(`${base}/api/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("keeps the real secrets after GET then POST of the same body", async () => {
+    const got = await (await fetch(`${base}/api/settings`)).json();
+    expect(got.env).toEqual({ A_KEY: SECRET_MASK, B_KEY: SECRET_MASK });
+    expect(got).not.toHaveProperty("clearEnv");
+    expect((await post(got)).status).toBe(200);
+    expect(config.env).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+    // And with env left out altogether, as an old client might.
+    const { env: _env, ...withoutEnv } = got;
+    expect((await post(withoutEnv)).status).toBe(200);
+    expect(config.env).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
+  });
+
+  it("clears only the names in clearEnv", async () => {
+    const got = await (await fetch(`${base}/api/settings`)).json();
+    expect((await post({ ...got, clearEnv: ["A_KEY", "NOPE"] })).status).toBe(200);
+    expect(config.env).toEqual({ B_KEY: "real-b" });
+  });
+
+  it("refuses a name with a value that is also cleared, with a 422 that names it", async () => {
+    const got = await (await fetch(`${base}/api/settings`)).json();
+    const res = await post({ ...got, env: { A_KEY: "new-secret" }, clearEnv: ["A_KEY"] });
+    expect(res.status).toBe(422);
+    const { error } = await res.json();
+    expect(error).toMatch(/A_KEY/);
+    expect(error).not.toMatch(/new-secret|real-a/);
+    expect(config.env).toEqual({ A_KEY: "real-a", B_KEY: "real-b" });
   });
 });
 

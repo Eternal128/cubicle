@@ -12,6 +12,7 @@ import { answerBody, consoleBody, type OfficeIdentity, sendMessageBody, type Set
 import type { ConsoleHost } from "../core/console-text.js";
 import type { ServerEvent, SetupCheck } from "../../shared/types.js";
 import type { Orchestrator } from "../core/orchestrator.js";
+import { checkEnvConflict, EnvConflictError } from "../core/settings.js";
 import type { Store } from "../core/store.js";
 import { ToolError, type ToolHost } from "../core/tool-host.js";
 import { TransitionError } from "../core/tasks.js";
@@ -133,9 +134,10 @@ export function createHttpServer(deps: HttpDeps): Server {
         if (!deps.settings) throw new HttpError(404, "Settings aren't available here.");
         const body = parse(settingsBody, await readJson(req));
         try {
+          checkEnvConflict(body);
           deps.settings.save(body);
         } catch (error) {
-          throw new HttpError(400, (error as Error).message);
+          throw new HttpError(error instanceof EnvConflictError ? 422 : 400, (error as Error).message);
         }
         send(res, 200, deps.settings.get());
       },

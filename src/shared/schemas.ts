@@ -380,7 +380,10 @@ export const settingsBody = z.strictObject({
   workerAllowedTools: z.array(z.string().trim().min(1).max(200)).max(50),
   officeName: z.string().trim().max(40).optional(),
   mcpServers: mcpServers.default({}),
-  env: envVars.default({}),
+  // Not sent means "keep what is saved", so there is no default: a save that leaves env out must not clear it.
+  env: envVars.optional(),
+  /** Variables to remove by name. Only these are cleared; anything else left out of `env` is kept. Never returned by GET. */
+  clearEnv: z.array(z.string().max(200)).max(500).optional(),
   keepAgentsRunning: z.boolean().default(true),
   approvePlans: z.boolean().default(true),
   sandbox: sandboxSchema.default(DEFAULT_SANDBOX),

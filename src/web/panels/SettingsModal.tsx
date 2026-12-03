@@ -75,7 +75,9 @@ export function SettingsModal({
     const latest = await api.getSettings();
     const sites = latest && loaded ? mergeSites(loaded.sandbox.allowedDomains, form.sandbox.allowedDomains, latest.sandbox.allowedDomains) : form.sandbox.allowedDomains;
     const toSave = { ...form, sandbox: { ...form.sandbox, allowedDomains: sites } };
-    const problem = await api.saveSettings(toSave);
+    // A variable is cleared only by name: the ones this window loaded that are no longer in the box.
+    const clearEnv = removedEnvNames(loaded?.env, toSave.env);
+    const problem = await api.saveSettings({ ...toSave, clearEnv });
     setBusy(false);
     setError(problem);
     setSaved(!problem);
@@ -245,7 +247,7 @@ export function SettingsModal({
             {tab === "tools" && (
               <>
                 <McpEditor servers={form.mcpServers} onChange={(mcpServers) => update({ mcpServers })} />
-                <EnvEditor env={form.env} onChange={(env) => update({ env })} />
+                <EnvEditor env={form.env ?? {}}onChange={(env) => update({ env })} />
               </>
             )}
             {tab === "office" && (
@@ -584,6 +586,11 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
       </span>
     </div>
   );
+}
+
+/** The names this window loaded that are gone from the box now: what a save must ask the server to clear. */
+export function removedEnvNames(loaded: Record<string, string> | undefined, edited: Record<string, string> | undefined): string[] {
+  return Object.keys(loaded ?? {}).filter((name) => !(name in (edited ?? {})));
 }
 
 /** KEY=value lines. Keeps what you type as-is (half-typed lines too) and sends the parsed variables up. */
