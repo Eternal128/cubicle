@@ -101,7 +101,7 @@
 
 ### A lighter office UI
 - The office loads about 30% less JavaScript before it appears (93 KB gzipped, down from 131 KB). zod no longer ships to the browser: the UI imported one constant from the schemas file, which pulled in every schema. A unit test now fails if a UI file imports a value from `shared/schemas.ts`. Based on #31.
-- Settings, the task board, an agent's drawer, the activity feed and the shortcut list load in their own small files, fetched in the background once the office is on screen, so opening them is still instant. A placeholder in the panel's shape shows if one is opened before it arrives.
+- Settings, the task board, an agent's drawer, the activity feed, the team list, the question and plan cards, and the shortcut list load in their own small files, fetched in the background once the office is on screen, so opening them is still instant. A placeholder in the panel's shape shows if one is opened before it arrives.
 - The "kept working while Cubicle was closed" note sets one timer for when it expires, instead of a clock that ran for the page's whole life.
 - The UI no longer names fonts it never downloads (Inter, JetBrains Mono), so every visitor gets the same system faces.
 
