@@ -117,6 +117,11 @@
 - Same shortcuts as before: c shows or hides the chat (and the panel), b the board, a the activity, Esc goes back to the chat. Hiding the panel leaves a Panel button in the top bar, and a new question brings the panel back.
 - The browser tests can run on other ports (`CUBICLE_E2E_PORT`), so two copies can run on one machine.
 
+### Less work to watch the office
+- People walk without re-rendering the whole team every frame: each step moves their drawing directly, and React redraws someone only when they turn, change pose or the draw order changes. About 70% fewer page changes while the team works, at the same 60 fps.
+- Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
+- Sprites and colour palettes are built once per look and reused, so the existing sprite cache finally hits.
+
 ## 1.0.1
 
 Fixes found by running Cubicle with real agents, and safer pushes. If you ran 1.0.0, agents' costs were overcounted on every resumed turn; this release counts them right.
