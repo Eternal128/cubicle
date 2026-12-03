@@ -3,7 +3,7 @@
 // never through a shell, so task titles can't inject anything.
 import { execFile, spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
@@ -44,7 +44,32 @@ async function exec(cmd: string, args: string[], cwd: string): Promise<string> {
  * agents' work, hook scripts included (a tracked core.hooksPath like .husky),
  * and Cubicle's own git runs with your full environment: so no hooks there.
  */
-const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
+export const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "-c", "core.fsmonitor=false"];
+
+/**
+ * Is `path` a git worktree of the repo at `root`, and really its own? An agent
+ * can rewrite a desk's .git file to `gitdir: ./evil`, a git folder it controls,
+ * whose config can run a script (core.fsmonitor and friends) the next time
+ * Cubicle runs git there, with Cubicle's environment. So before any other git
+ * command in a desk: its common dir must be the root's, its git dir must be a
+ * folder under <common>/worktrees/, and that folder must point back at this
+ * desk's own .git file. These rev-parse calls only read; they run no hooks.
+ */
+export async function isOwnWorktree(path: string, root: string): Promise<boolean> {
+  try {
+    const real = (from: string, out: string) => realpathSync(isAbsolute(out) ? out : join(from, out));
+    const rootCommon = real(root, await exec("git", [...NO_HOOKS, "rev-parse", "--git-common-dir"], root));
+    const common = real(path, await exec("git", [...NO_HOOKS, "rev-parse", "--git-common-dir"], path));
+    const gitDir = real(path, await exec("git", [...NO_HOOKS, "rev-parse", "--git-dir"], path));
+    if (common !== rootCommon) return false;
+    if (dirname(gitDir) !== join(rootCommon, "worktrees")) return false;
+    // git records where each worktree's .git file is: it has to be this desk's.
+    const backlink = readFileSync(join(gitDir, "gitdir"), "utf8").trim();
+    return realpathSync(backlink) === join(realpathSync(path), ".git");
+  } catch {
+    return false;
+  }
+}
 
 export class GitWorkspace implements Workspace {
   readonly name = "git";
@@ -91,7 +116,7 @@ export class GitWorkspace implements Workspace {
   /** Keeps .cubicle/ out of `git status` without touching the repo's .gitignore. */
   private hideCubicleDir() {
     const exclude = join(this.root, ".git", "info", "exclude");
-    if (!existsSync(join(this.root, ".git"))) return; // a worktree or submodule: leave it
+    if (!existsSync(join(this.root, ".git")) || !statSync(join(this.root, ".git")).isDirectory()) return; // a worktree or submodule (.git is a file): leave it
     mkdirSync(join(this.root, ".git", "info"), { recursive: true });
     const current = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
     if (!current.split("\n").includes(".cubicle/")) appendFileSync(exclude, `${current.endsWith("\n") || !current ? "" : "\n"}.cubicle/\n`);
@@ -99,6 +124,14 @@ export class GitWorkspace implements Workspace {
 
   deskPath(workerName: string): string {
     return join(this.root, ".cubicle", "desks", workerName.toLowerCase());
+  }
+
+  /** Throws, running nothing else there, unless the desk at `path` is really this repo's own worktree. */
+  private async trustDesk(path: string, workerName: string): Promise<void> {
+    if (await isOwnWorktree(path, this.root)) return;
+    throw new Error(
+      `${workerName}'s desk at ${path} isn't a git worktree of this repo (its .git points somewhere else), so Cubicle ran no git there and left where it is. Move or delete the folder yourself, then try again.`,
+    );
   }
 
   private async branchExists(branch: string): Promise<boolean> {
@@ -114,7 +147,8 @@ export class GitWorkspace implements Workspace {
     const path = this.deskPath(workerName);
     let saved: string | null = null;
     if (existsSync(path)) {
-      const current = await exec("git", ["rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
+      await this.trustDesk(path, workerName);
+      const current = await exec("git", [...NO_HOOKS, "rev-parse", "--abbrev-ref", "HEAD"], path).catch(() => null);
       if (current === branch) {
         await this.catchUp(path, branch);
         return { path, branch };
@@ -160,6 +194,7 @@ export class GitWorkspace implements Workspace {
     const path = this.deskPath(workerName);
     let saved: string | null = null;
     if (existsSync(path)) {
+      await this.trustDesk(path, workerName);
       // Never throw away work: anything the worker didn't commit is stashed
       // first. If that fails, the desk stays, and so does the work.
       saved = await this.saveUncommitted(path, workerName);
@@ -172,7 +207,7 @@ export class GitWorkspace implements Workspace {
   /** The branch a rebase under way is rebasing, if git recorded it. */
   private async rebasing(path: string): Promise<string | null> {
     for (const dir of ["rebase-merge", "rebase-apply"]) {
-      const at = await exec("git", ["rev-parse", "--git-path", `${dir}/head-name`], path).catch(() => null);
+      const at = await exec("git", [...NO_HOOKS, "rev-parse", "--git-path", `${dir}/head-name`], path).catch(() => null);
       const file = at ? (isAbsolute(at) ? at : join(path, at)) : null;
       if (file && existsSync(file)) return readFileSync(file, "utf8").trim().replace(/^refs\/heads\//, "");
     }
@@ -182,7 +217,7 @@ export class GitWorkspace implements Workspace {
   /** A merge, rebase, cherry-pick or revert is under way in this checkout. */
   private async midOperation(path: string): Promise<boolean> {
     for (const marker of ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
-      const at = await exec("git", ["rev-parse", "--git-path", marker], path).catch(() => null);
+      const at = await exec("git", [...NO_HOOKS, "rev-parse", "--git-path", marker], path).catch(() => null);
       if (at && existsSync(isAbsolute(at) ? at : join(path, at))) return true;
     }
     return false;
@@ -195,27 +230,27 @@ export class GitWorkspace implements Workspace {
    * the desk, if something can't be saved.
    */
   private async saveUncommitted(path: string, workerName: string): Promise<string | null> {
-    const status = await exec("git", ["status", "--porcelain", "--untracked-files=all"], path).catch(() => null);
+    const status = await exec("git", [...NO_HOOKS, "status", "--porcelain", "--untracked-files=all"], path).catch(() => null);
     if (status === null) return null; // Not a working checkout any more: nothing git can save.
-    const branch = await exec("git", ["symbolic-ref", "-q", "--short", "HEAD"], path).catch(() => null);
+    const branch = await exec("git", [...NO_HOOKS, "symbolic-ref", "-q", "--short", "HEAD"], path).catch(() => null);
     const notes: string[] = [];
 
     if (!branch) {
       // Commits made on a detached HEAD would be unreachable once the desk goes.
       const ref = `refs/cubicle/saved/${workerName.toLowerCase()}-${Date.now()}`;
-      const head = await exec("git", ["rev-parse", "HEAD"], path).catch(() => null);
+      const head = await exec("git", [...NO_HOOKS, "rev-parse", "HEAD"], path).catch(() => null);
       if (head) {
-        await exec("git", ["update-ref", ref, head], path);
+        await exec("git", [...NO_HOOKS, "update-ref", ref, head], path);
         notes.push(`Its commits are kept at ${ref}.`);
       }
     }
 
     if (status !== "") {
       const label = `Cubicle: ${workerName}'s uncommitted work on ${branch ?? "a detached HEAD"}`;
-      const count = async () => (await exec("git", ["stash", "list"], path).catch(() => "")).split("\n").filter(Boolean).length;
+      const count = async () => (await exec("git", [...NO_HOOKS, "stash", "list"], path).catch(() => "")).split("\n").filter(Boolean).length;
       const before = await count();
       try {
-        await exec("git", ["stash", "push", "--include-untracked", "--message", label], path);
+        await exec("git", [...NO_HOOKS, "stash", "push", "--include-untracked", "--message", label], path);
       } catch (error) {
         throw new Error(`${workerName}'s desk has uncommitted changes that couldn't be saved, so it was left as it is (${(error as Error).message}).`);
       }
@@ -230,7 +265,7 @@ export class GitWorkspace implements Workspace {
     }
 
     // git leaves ignored files out of a stash. Say which ones go, beyond build output and dependencies.
-    const ignored = (await exec("git", ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], path).catch(() => ""))
+    const ignored = (await exec("git", [...NO_HOOKS, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], path).catch(() => ""))
       .split("\n")
       .filter((f) => f && !GENERATED.test(f));
     if (ignored.length > 0 && notes.length > 0) notes.push(`Not saved, because git ignores them: ${ignored.slice(0, 5).join(", ")}${ignored.length > 5 ? "…" : ""}.`);
@@ -319,12 +354,15 @@ export class GitWorkspace implements Workspace {
   async mergeBase(workerName: string): Promise<{ conflicts: string[] }> {
     const path = this.deskPath(workerName);
     const base = this.hasRemote ? `origin/${this.baseBranch}` : this.baseBranch;
+    await this.trustDesk(path, workerName);
     if (this.hasRemote) await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", this.baseBranch], path);
     return this.mergeIn(path, base);
   }
 
   async mergeTicket(workerName: string, ticketBranch: string): Promise<{ conflicts: string[] }> {
-    return this.mergeIn(this.deskPath(workerName), ticketBranch);
+    const path = this.deskPath(workerName);
+    await this.trustDesk(path, workerName);
+    return this.mergeIn(path, ticketBranch);
   }
 
   /** Merges `ref` into the checkout at `path`, leaving conflicts in place for whoever works there. */
@@ -340,7 +378,7 @@ export class GitWorkspace implements Workspace {
   }
 
   private async unmerged(path: string): Promise<string[]> {
-    const out = await exec("git", ["diff", "--name-only", "--diff-filter=U"], path).catch(() => "");
+    const out = await exec("git", [...NO_HOOKS, "diff", "--name-only", "--diff-filter=U"], path).catch(() => "");
     return out.split("\n").filter(Boolean);
   }
 
@@ -390,7 +428,7 @@ export class GitWorkspace implements Workspace {
       return { conflicts: [] };
     } catch (error) {
       const conflicts = await this.unmerged(path);
-      await exec("git", ["merge", "--abort"], path).catch(() => undefined);
+      await exec("git", [...NO_HOOKS, "merge", "--abort"], path).catch(() => undefined);
       if (conflicts.length === 0) throw error;
       return { conflicts };
     } finally {
@@ -497,7 +535,9 @@ export class GitWorkspace implements Workspace {
   }
 
   async uncommitted(workerName: string): Promise<string[]> {
-    const out = await exec("git", ["status", "--porcelain", "--untracked-files=all"], this.deskPath(workerName));
+    const path = this.deskPath(workerName);
+    await this.trustDesk(path, workerName);
+    const out = await exec("git", [...NO_HOOKS, "status", "--porcelain", "--untracked-files=all"], path);
     // exec trims, so the first line may have lost its leading space: drop the status column by pattern.
     return out ? out.split("\n").map((l) => l.replace(/^\s*\S{1,2}\s+/, "")) : [];
   }
