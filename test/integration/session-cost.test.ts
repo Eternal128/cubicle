@@ -48,3 +48,35 @@ it.skipIf(process.platform === "win32")("counts a resumed session's cost once, h
     await app.close();
   }
 }, 30_000);
+
+it.skipIf(process.platform === "win32")("counts a failed turn's session total once too", async () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-cost-")));
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "test@example.com");
+  git(dir, "config", "user.name", "Test");
+  writeFileSync(join(dir, "README.md"), "# test\n");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "First commit");
+  const state = mkdtempSync(join(tmpdir(), "fake-claude-state-"));
+
+  const app = await createApp({
+    config: configSchema.parse({ workers: 1, env: { FAKE_STEP_MS: "10", FAKE_STATE_DIR: state } }),
+    repoDir: dir,
+    demo: false,
+    port: 0,
+    webRoot: null,
+    claudeCommand: FAKE,
+    prSyncMs: 60_000,
+  });
+  try {
+    app.orchestrator.start();
+    for (const ask of ["First request", "Fail this turn", "Third request"]) {
+      app.tools.humanMessage(ask);
+      await app.orchestrator.whenIdle();
+    }
+    // The failed turn reported a total of 0.02. Taken as that turn's own cost, the lead would be at $0.05.
+    expect(app.store.lead().costUsd).toBe(0.03);
+  } finally {
+    await app.close();
+  }
+}, 30_000);

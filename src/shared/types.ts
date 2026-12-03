@@ -57,6 +57,8 @@ export interface Agent {
   /** The last running token total the runtime reported for this agent's session, to count only what each turn adds. */
   sessionTokens?: { sessionId: string; tokens: TokenUsage };
   turns: number;
+  /** Waiting out a rate limit until this time (epoch ms). */
+  rateLimitedUntil?: number | null;
 }
 
 /** How full the agent's context window was at its latest request. A null is something the runtime didn't report. */

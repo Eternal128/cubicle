@@ -33,6 +33,7 @@ import {
 } from "./spec.js";
 import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "./pr-health.js";
 import { type EscalationReason, escalationOptions, escalationQuestion, escalationReason, outsideFindings, readEscalationAnswer, toFix } from "./escalation.js";
+import { restingActivity } from "./rate-limit.js";
 import { CUBICLE_MARKER, feedbackNotice, newFeedback } from "./review.js";
 import type { Store } from "./store.js";
 import { isActive, label, transition } from "./tasks.js";
@@ -1418,7 +1419,7 @@ export class ToolHost {
     const agent = this.store.agent(agentId);
     if (!agent || agent.status !== "waiting") return;
     if (this.store.snapshot().actionItems.some((i) => i.agentId === agentId && i.answer === null && !i.dismissed)) return;
-    this.store.updateAgent(agentId, { status: this.store.running ? "idle" : "off", activity: null });
+    this.store.updateAgent(agentId, { status: this.store.running ? "idle" : "off", activity: this.store.running ? restingActivity(agent) : null });
   }
 
   /** Lets the plan's tasks go to workers. Returns the ones a free worker can take now, for the lead's notice. */
@@ -1445,7 +1446,7 @@ export class ToolHost {
     if (waiting.every((t) => t.status === "done")) return; // nothing left to tell the lead about
     const lead = this.store.lead();
     if (this.store.running && lead.status === "waiting" && !this.store.snapshot().actionItems.some((i) => i.agentId === lead.id && i.answer === null)) {
-      this.store.updateAgent(lead.id, { status: "idle", activity: null }); // it was waiting on the card just closed
+      this.store.updateAgent(lead.id, { status: "idle", activity: restingActivity(lead) }); // it was waiting on the card just closed
     }
     this.notify(
       lead.id,
@@ -1576,7 +1577,7 @@ export class ToolHost {
     const ticket = waiting.find((t) => t.partOf) ? this.store.task(waiting.find((t) => t.partOf)!.partOf!) : undefined;
     const shape = ticket ? `${ids.length === 1 ? "1 part" : `${ids.length} parts`} of one ticket, built at the same time and shipped as one pull request on ${ticket.branch}` : `${count}, one pull request each`;
     this.store.addActionItem(lead.id, `Here's my plan: ${shape}. Start it?`, planOptions(lead.name), { plan: { taskIds: ids } });
-    if (this.store.running) this.store.updateAgent(lead.id, { status: "waiting", activity: null });
+    if (this.store.running) this.store.updateAgent(lead.id, { status: "waiting", activity: restingActivity(lead) });
   }
 
   /** When GitHub asked us to slow down, the time it's OK to ask again (0 = now). */

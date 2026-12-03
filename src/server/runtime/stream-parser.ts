@@ -31,7 +31,13 @@ const windowUsage = z.looseObject({ contextWindow: z.number().int().positive() }
 const line = z.discriminatedUnion("type", [
   z.looseObject({ type: z.literal("system"), subtype: z.string().optional(), session_id: z.string().optional() }),
   z.looseObject({
+    type: z.literal("rate_limit_event"),
+    rate_limit_info: z.looseObject({ status: z.string(), resetsAt: z.number().optional() }),
+  }),
+  z.looseObject({
     type: z.literal("assistant"),
+    /** "rate_limit" when the message is Claude Code saying the turn hit a limit. Read loosely, like the model. */
+    error: z.unknown().optional(),
     /** Set on a subagent's messages. */
     parent_tool_use_id: z.unknown().optional(),
     message: z.looseObject({ content: z.array(contentBlock), model: z.unknown().optional(), usage: z.unknown().optional() }),
@@ -57,6 +63,10 @@ export class StreamParser {
 
   /** The model of the main agent's latest request, to pick its window size from the result. */
   private model: string | null = null;
+  /** Reset time from the latest rate_limit_event, if it said we're blocked. */
+  private resetsAt: number | undefined;
+  /** Whether the latest assistant message ended on a rate limit. */
+  private limited = false;
 
   /** `cwd` makes file paths in summaries relative to where the agent works. */
   constructor(private readonly cwd?: string) {}
@@ -80,7 +90,14 @@ export class StreamParser {
         if (msg.subtype === "compact_boundary") return [{ type: "compaction" }];
         return msg.subtype === "init" && msg.session_id ? [{ type: "session", sessionId: msg.session_id }] : [];
 
+      case "rate_limit_event": {
+        const info = msg.rate_limit_info;
+        this.resetsAt = info.status === "rejected" ? info.resetsAt : undefined;
+        return [];
+      }
+
       case "assistant": {
+        if (!msg.parent_tool_use_id) this.limited = msg.error === "rate_limit"; // a subagent's limit isn't the turn's
         const events: AgentEvent[] = [];
         for (const block of msg.message.content) {
           if (block.type === "thinking") events.push({ type: "thinking" });
@@ -117,7 +134,8 @@ export class StreamParser {
               : msg.subtype === "error_max_turns"
                 ? "Hit the turn limit"
                 : firstLine(msg.result ?? msg.subtype ?? "The turn failed");
-          return [...size, { type: "error", message: reason }, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: null }];
+          const rateLimit = this.limited ? { rateLimit: this.resetsAt === undefined ? {} : { resetsAt: this.resetsAt } } : {};
+          return [...size, { type: "error", message: reason, ...rateLimit }, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: null }];
         }
         // total_cost_usd is the session's running total, not this turn's: a resumed turn reports every earlier turn too.
         return [...size, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: msg.result?.trim() || null }];
