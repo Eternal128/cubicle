@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { GATE_ORDER } from "../../shared/checkers.js";
 import type { Agent, CheckGate, CodeReview, Task } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
@@ -6,6 +6,8 @@ import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
 import { Icon } from "../ui/Icon.js";
+
+const DiffViewer = lazy(() => import("./DiffViewer.js").then((m) => ({ default: m.DiffViewer })));
 
 export function TaskBoard({
   tasks,
@@ -18,6 +20,9 @@ export function TaskBoard({
   onSelectAgent: (id: string) => void;
   onClose?: () => void;
 }) {
+  // Held here, not on the card: a comment moves the card to another column while the diff is open.
+  const [diffId, setDiffId] = useState<string | null>(null);
+  const diffTask = tasks.find((t) => t.id === diffId);
   return (
     <section className="board" aria-labelledby="board-title">
       <header className="section-head">
@@ -54,6 +59,7 @@ export function TaskBoard({
                     tasks={tasks}
                     agent={agents.find((a) => a.id === task.assigneeId)}
                     onSelectAgent={onSelectAgent}
+                    onDiff={setDiffId}
                   />
                 ))}
                 {items.length === 0 && <li className="empty-col">Nothing here</li>}
@@ -62,6 +68,11 @@ export function TaskBoard({
           );
         })}
       </div>
+      {diffTask && (
+        <Suspense fallback={null}>
+          <DiffViewer task={diffTask} onClose={() => setDiffId(null)} />
+        </Suspense>
+      )}
     </section>
   );
 }
@@ -90,11 +101,13 @@ function TaskCard({
   tasks,
   agent,
   onSelectAgent,
+  onDiff,
 }: {
   task: Task;
   tasks: Task[];
   agent: Agent | undefined;
   onSelectAgent: (id: string) => void;
+  onDiff: (taskId: string) => void;
 }) {
   const [error, setError] = useState<string | null>(null);
   const prNumber = task.prUrl ? /\/pull\/(\d+)/.exec(task.prUrl)?.[1] : null;
@@ -133,6 +146,11 @@ function TaskCard({
           <a className="link" href={task.prUrl} target="_blank" rel="noreferrer">
             {prNumber ? `PR #${prNumber}` : "Open PR"} <Icon name="arrow-up-right" />
           </a>
+        )}
+        {task.branch && (task.status === "review" || task.status === "checks") && (
+          <button className="btn small" onClick={() => onDiff(task.id)} aria-label={`Diff of ${task.title}`}>
+            Diff
+          </button>
         )}
         {task.status === "review" && !prNumber && (
           <button

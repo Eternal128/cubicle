@@ -171,7 +171,7 @@ export class MemoryWorkspace implements Workspace {
   async branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
     const files = [...new Set((this.commitFiles.get(branch) ?? []).flat().filter((f) => !f.startsWith("!")))];
     const changes = this.branchChanges.get(branch)?.map((c) => c.path) ?? [];
-    const patch = [...new Set([...changes, ...files])].map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ (demo) @@\n+…`).join("\n");
+    const patch = [...new Set([...changes, ...files])].map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -0,0 +1 @@\n+…`).join("\n");
     return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
   }
 

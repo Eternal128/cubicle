@@ -360,6 +360,15 @@ export type CubicleConfig = z.infer<typeof configSchema>;
 
 // ---- Settings (UI → server) ----
 
+// ---- comments on a task's diff (UI → server) ----
+
+export const commentBody = z.strictObject({
+  path: z.string().trim().min(1, "Say which file.").max(500).regex(/^[^\r\n]*$/, "A file path is one line."),
+  line: z.number().int().positive(),
+  body: z.string().trim().min(1, "Write a comment.").max(1500, "Keep a comment under 1500 characters."),
+});
+export type CommentInput = z.infer<typeof commentBody>;
+
 /** Everything the Settings window edits. Saved to .cubicle/config.json and applied at once. */
 export const settingsBody = z.strictObject({
   team: z

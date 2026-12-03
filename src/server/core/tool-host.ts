@@ -7,8 +7,9 @@ import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
 import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
-import type { SandboxSettings } from "../../shared/schemas.js";
-import type { Workspace } from "../workspace/types.js";
+import type { CommentInput, SandboxSettings } from "../../shared/schemas.js";
+import type { TaskDiff } from "../../shared/types.js";
+import type { ReviewItem, Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
@@ -33,11 +34,16 @@ import {
 } from "./spec.js";
 import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "./pr-health.js";
 import { type EscalationReason, escalationOptions, escalationQuestion, escalationReason, outsideFindings, readEscalationAnswer, toFix } from "./escalation.js";
-import { CUBICLE_MARKER, feedbackNotice, newFeedback } from "./review.js";
-import type { Store } from "./store.js";
+import { CUBICLE_MARKER, commentItem, commentRoute, feedbackNotice, newFeedback } from "./review.js";
+import { newId, type Store } from "./store.js";
 import { isActive, label, transition } from "./tasks.js";
 
 export class ToolError extends Error {}
+/** The thing asked for isn't there: HTTP answers 404. */
+export class NotFoundError extends ToolError {}
+
+/** The most of a diff the task card shows. */
+const SHOWN_DIFF_CHARS = 200_000;
 
 /** The spec fields of create_task and edit_task. */
 export interface SpecInput {
@@ -1468,6 +1474,7 @@ export class ToolHost {
    */
   async afterTurn(agentId: string): Promise<void> {
     await this.refreshEvidence();
+    await this.deliverComments(); // a builder who's now free, or a task that just reached review
     const agent = this.store.agent(agentId);
     if (agent?.role === "lead") {
       this.offerPlan(agent);
@@ -1506,10 +1513,90 @@ export class ToolHost {
     return this.workspace.githubPausedUntil();
   }
 
+  // ---- your comments on a task's diff ----
+
+  /** The task's branch against the base branch, for you to read. */
+  async taskDiff(taskId: string): Promise<TaskDiff> {
+    const task = this.store.task(taskId);
+    if (!task) throw new NotFoundError(`No task ${taskId}.`);
+    if (!task.branch) throw new NotFoundError(`"${task.title}" has no branch yet, so there's no diff.`);
+    return this.workspace.branchDiff(task.branch, SHOWN_DIFF_CHARS);
+  }
+
+  /** Keeps your comment on the task, then hands it to the builder as soon as they can take it. */
+  async commentOnTask(taskId: string, input: CommentInput): Promise<void> {
+    const open = (): Task => {
+      const task = this.store.task(taskId);
+      if (!task) throw new NotFoundError(`No task ${taskId}.`);
+      if (task.status === "done") throw new ToolError(`"${task.title}" is done, so a comment has nobody to go to.`);
+      if (!task.branch) throw new NotFoundError(`"${task.title}" has no branch yet, so there's nothing to comment on.`);
+      if (!task.assigneeId || !this.store.agent(task.assigneeId)) throw new ToolError(`"${task.title}" has no builder to send a comment to.`);
+      return task;
+    };
+    const { prUrl, status } = open();
+    if (status === "review" && prUrl && /\/pull\/\d+/.test(prUrl) && this.workspace.githubPausedUntil() <= Date.now()) {
+      const state = await this.workspace.pullRequestState(prUrl).catch(() => null);
+      if (state === "merged" || state === "closed") throw new ToolError("The pull request for this task was merged or closed, so the comment wasn't sent.");
+    }
+    const task = open(); // it may have moved on while GitHub answered
+    const comment = { id: newId("comment"), ...input, at: Date.now() };
+    this.store.updateTask(task.id, { pendingComments: [...(task.pendingComments ?? []), comment] });
+    await this.deliverComments();
+  }
+
+  /** One delivery at a time, so two quick comments can't send a task back twice. */
+  private delivering: Promise<void> = Promise.resolve();
+
+  deliverComments(): Promise<void> {
+    this.delivering = this.delivering.then(async () => {
+      for (const task of this.store.tasks().filter((t) => t.pendingComments?.length)) {
+        await this.deliverTaskComments(task).catch((error: unknown) => {
+          // Still on the task: the next check tries again.
+          this.store.log(task.assigneeId ?? this.store.lead().id, "error", `Couldn't deliver your comments: ${(error as Error).message}`);
+        });
+      }
+    });
+    return this.delivering;
+  }
+
+  /** The review-comment loop, for comments left in Cubicle. */
+  private async deliverTaskComments(task: Task): Promise<void> {
+    if (task.status === "done") {
+      const n = task.pendingComments!.length;
+      this.store.updateTask(task.id, { pendingComments: undefined });
+      this.store.addMessage("Cubicle", "human", `${n} comment${n === 1 ? "" : "s"} on "${task.title}" ${n === 1 ? "wasn't" : "weren't"} delivered: the task is done.`);
+      return;
+    }
+    const builder = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
+    if (!builder) return;
+    const route = commentRoute(task, builder);
+    if (route === "wait") return;
+
+    // Read at the moment of handover, so a comment sent while the desk was being set up goes in the same notice.
+    let fresh: ReviewItem[] = [];
+    const take = (): Partial<Task> => {
+      const found = newFeedback(task, (task.pendingComments ?? []).map(commentItem));
+      fresh = found.fresh;
+      return { reviewSeen: found.seen, pendingComments: undefined };
+    };
+    if (route === "tell") {
+      this.store.updateTask(task.id, take());
+      if (fresh.length > 0) this.notify(builder.id, "Cubicle", feedbackNotice(task, fresh));
+      return;
+    }
+    await this.sendBack(task, {
+      waiting: "Your comments",
+      note: "Addressing your comments",
+      patch: take,
+      notice: () => feedbackNotice(task, fresh),
+      leadNote: (worker) => `The human's comments on "${task.title}" went back to ${worker}.`,
+    });
+  }
+
   /** Moves review tasks forward when their PR was merged or closed on GitHub. */
   async syncPullRequests(): Promise<void> {
     await this.reconcileChecks(); // local work: no GitHub needed
-    if (this.workspace.githubPausedUntil() > Date.now()) return; // rate-limited: wait it out
+    if (this.workspace.githubPausedUntil() > Date.now()) return this.deliverComments(); // rate-limited: no GitHub, but your comments are local
     for (const task of this.store.tasksWithStatus("review", "checks")) {
       if (!task.prUrl) continue;
       const state = await this.workspace.pullRequestState(task.prUrl).catch(() => null);
@@ -1546,6 +1633,7 @@ export class ToolHost {
         if (now?.status === "review") await this.collectFeedback(now);
       }
     }
+    await this.deliverComments(); // after the merges above, so a merged task isn't sent back
   }
 
   /**
@@ -1621,7 +1709,8 @@ export class ToolHost {
     how: {
       waiting: string;
       note: string;
-      patch?: Partial<Task>;
+      /** A function is read at the moment the task moves. */
+      patch?: Partial<Task> | (() => Partial<Task>);
       prepare?: (worker: Agent) => Promise<void>;
       notice: () => string;
       leadNote: (workerName: string) => string;
@@ -1642,7 +1731,8 @@ export class ToolHost {
       this.store.log(worker.id, "error", `Couldn't set up the desk: ${(error as Error).message}`);
       return false;
     }
-    this.moveTask(task, "in_progress", { ...how.patch, note: how.note });
+    const patch = typeof how.patch === "function" ? how.patch() : how.patch;
+    this.moveTask(task, "in_progress", { ...patch, note: how.note });
     this.store.updateAgent(worker.id, { taskId: task.id, branch: task.branch });
     this.notify(worker.id, "Cubicle", how.notice());
     this.notify(this.store.lead().id, "Cubicle", how.leadNote(worker.name));
