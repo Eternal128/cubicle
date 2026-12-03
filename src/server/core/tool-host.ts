@@ -5,14 +5,15 @@
 // Every refusal is a ToolError with a sentence the model can act on.
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
-import { branchForTask, isValidBranch } from "../../shared/names.js";
+import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
 import type { Agent, BuildReport, CheckGate, Choice, CodeReview, QaResult, ReviewFinding, RiskReason, Task, TaskSpec } from "../../shared/types.js";
 import type { SandboxSettings } from "../../shared/schemas.js";
 import type { Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
-import { assignmentNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice } from "./prompts.js";
+import { assignmentNotice, foldConflictNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice, ticketNotice } from "./prompts.js";
+import { partsOf, ticketBuild, ticketOwner, ticketProgress, ticketReady, ticketSpec, ticketTitle } from "./ticket.js";
 import {
   applyRiskFloor,
   checkBuildReport,
@@ -55,12 +56,14 @@ function prSummary(pr: NonNullable<Task["pr"]>): string {
   return parts.filter(Boolean).join(", ") || "open";
 }
 
-/** Delivers a message to an agent's inbox and wakes it up. */
 /**
  * Tells an agent something. `wake: false` leaves it in their inbox for their
  * next turn instead of starting one: for news they don't need to act on.
+ * `nextTurn` keeps it out of a turn that's running: for news that only holds
+ * from the next turn, like a website the sandbox now allows (Claude Code reads
+ * the sandbox's settings when a turn starts).
  */
-export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean }) => void;
+export type Notify = (agentId: string, from: string, text: string, messageId?: string, options?: { wake?: boolean; nextTurn?: boolean }) => void;
 
 /** A task's check is next: it's pending, and every check before it passed or was skipped (review comes after QA). */
 function isNext(task: Task, gate: CheckGate): boolean {
@@ -87,6 +90,8 @@ export interface ToolHostOptions {
   sandbox?: () => SandboxSettings;
   /** Adds a website to the sandbox's list (and saves it), after the human allows it. */
   allowWebsite?: (domain: string) => void;
+  /** The lead is mid-turn: it may still be planning a ticket's parts. */
+  leadBusy?: () => boolean;
 }
 
 /** The plan card's answers, like Claude Code's when a plan is ready. */
@@ -152,6 +157,19 @@ export class ToolHost {
   }
 
   // ---- helpers ----
+
+  /** The ticket the team is on, if any: its parts are being built, or it's in checks or review. */
+  openTicket(): Task | undefined {
+    return this.store.tasks().find((t) => t.ticket && t.status !== "done");
+  }
+
+  /** Folding and assembling run one at a time: they share a checkout and the ticket's branch. */
+  private queue: Promise<unknown> = Promise.resolve();
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
 
   /** Is there a task the lead could hand out now? */
   private leadHasWork(): boolean {
@@ -275,7 +293,12 @@ export class ToolHost {
       return `${input.domain} is already allowed. If the command still fails, the problem is something else: read its error again.`;
     }
     const open = this.store.snapshot().actionItems.find((i) => i.answer === null && i.website?.domain === input.domain);
-    if (open) return `The human hasn't answered about ${input.domain} yet. End your turn, or carry on with work that doesn't need it.`;
+    if (open?.agentId === agent.id) return `The human hasn't answered about ${input.domain} yet. End your turn, or carry on with work that doesn't need it.`;
+    if (open) {
+      this.store.addWebsiteAsker(open.id, agent.id);
+      const asker = this.store.agent(open.agentId)?.name ?? "Someone";
+      return `${asker} already asked the human about ${input.domain}. You'll hear the answer too, in a later turn. End your turn, or carry on with work that doesn't need it.`;
+    }
     this.store.addActionItem(
       agent.id,
       `My commands are sandboxed, and ${input.domain} is blocked. ${input.why} Allow it?`,
@@ -288,19 +311,24 @@ export class ToolHost {
     return "Asked. The answer will arrive in a later turn. End your turn now unless you have other work you can do without it.";
   }
 
-  /** Allow adds the site to the sandbox; anything else keeps it blocked. */
+  /**
+   * Allow adds the site to the sandbox; anything else keeps it blocked. Every
+   * agent that asked hears the answer. An allow waits for each one's next
+   * turn: a turn already running keeps the sandbox it started with, so "run
+   * it again" would fail until then.
+   */
   private answerWebsite(itemId: string, domain: string, answer: string): void {
     const item = this.store.answerActionItem(itemId, answer);
+    const askers = [item.agentId, ...(item.website?.alsoAsked ?? [])];
     if (isAllow(answer)) {
       this.options.allowWebsite?.(domain);
-      this.notify(item.agentId, "human", `The human allowed ${domain}. Run the command again; it can reach the site now.`);
+      for (const id of askers) this.notify(id, "human", `The human allowed ${domain}. Run the command again; it can reach the site now.`, undefined, { nextTurn: true });
       return;
     }
-    this.notify(
-      item.agentId,
-      "human",
-      `The human kept ${domain} blocked.${answer.trim().toLowerCase() === WEBSITE_KEEP.toLowerCase() ? "" : ` They said: ${answer}`} Find another way to do it, or leave that part out and say so in your pull request.`,
-    );
+    const said = answer.trim().toLowerCase() === WEBSITE_KEEP.toLowerCase() ? "" : ` They said: ${answer}`;
+    for (const id of askers) {
+      this.notify(id, "human", `The human kept ${domain} blocked.${said} Find another way to do it, or leave that part out and say so in your pull request.`);
+    }
   }
 
   // ---- lead ----
@@ -317,7 +345,19 @@ export class ToolHost {
     const deps = this.checkDeps(input.dependsOn ?? []);
     const { spec, raised } = await this.checkSpec(input, input.title, input.description);
     const waiting = deps.some((id) => this.store.task(id)?.status !== "done");
+    const ticket = this.openTicket();
+    if (ticket && ticket.status !== "backlog") {
+      const owner = ticket.assigneeId ? this.store.agent(ticket.assigneeId)?.name : null;
+      throw new ToolError(
+        `Every part of ticket ${ticket.id} is in, and it's ${label(ticket.status)} on ${ticket.branch}, so it can't take new parts. ` +
+          `A change to it goes to ${owner ?? "its builder"} with send_message; anything else waits until it's merged.`,
+      );
+    }
     let task = this.store.addTask(input.title, input.description, deps, spec, waiting);
+    if (ticket) {
+      task = this.store.updateTask(task.id, { partOf: ticket.id });
+      this.store.updateTask(ticket.id, { note: `Building: ${ticketProgress(partsOf(ticket.id, this.store.tasks()))}` });
+    }
     const approval = this.approvePlans();
     if (approval) task = this.store.updateTask(task.id, { awaitingApproval: true });
     const where = approval
@@ -325,7 +365,8 @@ export class ToolHost {
       : waiting
         ? `It's in the backlog until ${deps.join(", ")} ${deps.length === 1 ? "is" : "are"} merged.`
         : "Its spec is checked: assign it with assign_task.";
-    return `Created ${task.id}: "${task.title}" (${spec.risk} risk). ${where}${raised ? ` ${raised}` : ""}`;
+    const part = ticket ? ` It's a part of ticket ${ticket.id}: it's built on its own branch and folded into ${ticket.branch} when done.` : "";
+    return `Created ${task.id}: "${task.title}" (${spec.risk} risk).${part} ${where}${raised ? ` ${raised}` : ""}`;
   }
 
   /** Checks a spec and applies the risk floor. Throws a sentence the lead can act on. */
@@ -807,6 +848,9 @@ export class ToolHost {
     const lead = this.agent(agentId);
     this.requireRole(lead, "lead");
     const task = this.task(input.taskId);
+    if (task.ticket) {
+      throw new ToolError(`${task.id} is a ticket: Cubicle builds it from its parts. Assign its parts instead (list_tasks shows them).`);
+    }
     const worker = this.findAgentByName(input.workerName);
     if (!worker || worker.role !== "worker") {
       throw new ToolError(`No worker called "${input.workerName}". Workers: ${this.store.workers().map((w) => w.name).join(", ")}.`);
@@ -834,15 +878,17 @@ export class ToolHost {
     }
 
     const taken = this.store.tasks().flatMap((t) => (t.branch && t.id !== task.id ? [t.branch] : []));
-    const branch = task.branch ?? branchForTask(task.title, taken);
+    const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
+    const branch = task.branch ?? (ticket ? partBranch(ticket.id, task.title, taken) : branchForTask(task.title, taken));
     try {
-      this.tellSaved((await this.workspace.createDesk(worker.name, branch)).saved);
+      // A part starts from the ticket's branch, so it has every part folded in so far.
+      this.tellSaved((await this.workspace.createDesk(worker.name, branch, ticket?.branch ?? undefined)).saved);
     } catch (error) {
       throw new ToolError(`Couldn't set up ${worker.name}'s desk: ${(error as Error).message}`);
     }
     this.moveTask(task, "assigned", { assigneeId: worker.id, branch, note: null });
     this.store.updateAgent(worker.id, { taskId: task.id, branch });
-    this.notify(worker.id, "Cubicle", assignmentNotice(task, branch));
+    this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined));
     return `Assigned ${task.id} to ${worker.name} on ${branch}. They've been told.`;
   }
 
@@ -882,9 +928,11 @@ export class ToolHost {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker");
     const task = this.currentTask(agent);
+    if (task.partOf) return this.serial(() => this.foldPart(agent, task, input));
     const previousPr = task.prUrl; // read now: the task is updated in place below
     const branch = task.branch;
-    if (!branch || !isValidBranch(branch)) {
+    // The only branches Cubicle pushes: feat/<name>, or the branch the human named for a ticket.
+    if (!branch || !(isValidBranch(branch) || (task.ticket && !ticketBranchProblem(branch, this.workspace.baseBranch)))) {
       throw new ToolError(`Branch "${branch}" isn't feat/<name>. Ask the lead to reassign the task.`);
     }
 
@@ -979,6 +1027,180 @@ export class ToolHost {
     // The lead only needs a turn for this if there's a task to hand the freed builder (or everything's ready to sum up).
     this.notify(lead.id, agent.name, `I ${verb.toLowerCase()} ${where} for ${task.id} "${task.title}". I'm free for the next task.`, undefined, { wake: this.leadHasWork() || this.allReady() });
     return `${verb} ${where}${pr ? `: ${pr.url}` : ""}. ${next === "checks" ? "It's going through its checks" : "The task is in review"}, and you're free.`;
+  }
+
+  // ---- tickets ----
+
+  /**
+   * The human gives one ticket on a branch they named. Cubicle checks the
+   * name, gets the branch ready, and puts the ticket on the board; the lead
+   * splits it into parts the workers build at the same time.
+   */
+  async startTicket(text: string, branch: string): Promise<Task> {
+    const name = branch.trim();
+    const problem = ticketBranchProblem(name, this.workspace.baseBranch);
+    if (problem) throw new ToolError(problem);
+    const open = this.openTicket();
+    if (open) throw new ToolError(`The team is still on ticket "${open.title}" (${open.branch}). Merge or close its pull request first, then start the next one.`);
+    const clash = this.store.tasks().find((t) => t.status !== "done" && t.branch === name);
+    if (clash) throw new ToolError(`Task ${clash.id} ("${clash.title}") already uses ${name}. Pick another branch.`);
+    try {
+      await this.workspace.prepareTicketBranch(name);
+    } catch (error) {
+      throw new ToolError((error as Error).message);
+    }
+    let ticket = this.store.addTask(ticketTitle(text), text, [], undefined, true);
+    ticket = this.store.updateTask(ticket.id, { ticket: true, branch: name, note: "Waiting for the lead to plan its parts" });
+    const lead = this.store.lead();
+    const message = this.store.addMessage("human", lead.id, text);
+    this.notify(lead.id, "human", `${text}\n\n${ticketNotice(ticket)}`, message.id);
+    return ticket;
+  }
+
+  /**
+   * A builder hands in a part. It gets the same checks as a pull request
+   * (commits, attribution, secrets, every criterion answered, no tests
+   * removed), then Cubicle folds it into the ticket's branch. On conflicts,
+   * Cubicle merges the ticket's branch into the builder's own and hands it
+   * back to resolve.
+   */
+  private async foldPart(
+    agent: Agent,
+    task: Task,
+    input: { title: string; body: string; tested?: BuildReport["tested"]; criteria?: BuildReport["criteria"] },
+  ): Promise<string> {
+    const ticket = this.store.task(task.partOf!);
+    const branch = task.branch;
+    if (!ticket?.branch || !branch) throw new ToolError(`${task.id} has lost its ticket. Ask the lead what to do.`);
+    if (ticket.status !== "backlog") throw new ToolError(`Ticket ${ticket.id} is already ${label(ticket.status)}, so it can't take this part. Ask the lead what to do.`);
+
+    const commits = await this.workspace.branchCommits(branch, ticket.branch);
+    if (commits.length === 0) throw new ToolError(`There are no commits on your part yet. Commit your work with git add and git commit first.`);
+    const flagged = commits.flatMap(findAiAttribution);
+    if (flagged.length > 0) {
+      throw new ToolError(`Some commits have AI attribution lines (${[...new Set(flagged)].join("; ")}). Remove them (git commit --amend, or git rebase) and try again.`);
+    }
+    await this.refuseSecrets(branch);
+    let spec = task.spec;
+    const report: BuildReport | undefined = spec ? { summary: input.body, tested: input.tested ?? { commands: [] }, criteria: input.criteria ?? [] } : undefined;
+    if (spec && report) {
+      const problem = checkBuildReport(spec, report);
+      if (problem) throw new ToolError(problem);
+    }
+    const changes = await this.workspace.changedFiles(branch).catch(() => []);
+    const removed = removedTests(changes);
+    if (removed.length > 0) {
+      const base = this.workspace.baseBranch;
+      throw new ToolError(
+        `This branch removes tests that exist on ${base}:\n${removed.map((r) => `- ${r}`).join("\n")}\n` +
+          `Put them back (git restore --source=${base} -- <file>, then commit). If they really should go, ask_human first.`,
+      );
+    }
+    let raised: string | null = null;
+    if (spec) ({ spec, raised } = applyRiskFloor(spec, riskSignals([], changes.map((c) => c.path))));
+
+    let fold;
+    try {
+      fold = await this.workspace.foldBranch(branch, ticket.branch, `Fold "${task.title}" into ${ticket.branch}`);
+    } catch (error) {
+      throw new ToolError(`Couldn't fold your part into ${ticket.branch}: ${(error as Error).message}`);
+    }
+    if (fold.conflicts.length > 0) {
+      const merged = await this.workspace.mergeTicket(agent.name, ticket.branch).catch(() => ({ conflicts: fold.conflicts }));
+      this.store.updateTask(task.id, { note: `Resolving conflicts with ${ticket.branch}` });
+      throw new ToolError(foldConflictNotice(ticket.branch, fold.conflicts, merged.conflicts));
+    }
+
+    if (task.status === "assigned") this.moveTask(task, "in_progress");
+    const foldedNo = partsOf(ticket.id, this.store.tasks()).filter((p) => p.status === "done").length + 1;
+    this.moveTask(this.store.task(task.id)!, "done", {
+      foldedNo,
+      note: raised ?? `Folded into ${ticket.branch}`,
+      ...(spec ? { spec } : {}),
+      ...(report ? { build: report } : {}),
+    });
+    this.store.updateAgent(agent.id, { taskId: null }); // their desk stays on the part until their next task
+    const parts = partsOf(ticket.id, this.store.tasks());
+    const progress = ticketProgress(parts);
+    this.store.updateTask(ticket.id, { note: `Building: ${progress}` });
+    const unblocked = this.unblockAfter(task, `${task.title} is folded in`);
+    const more = unblocked.length > 0 ? ` That unblocks ${unblocked.map((t) => `${t.id} "${t.title}"`).join(", ")}: assign it to a free worker.` : "";
+    this.store.addMessage(agent.id, this.store.lead().id, `Folded "${task.title}" into ${ticket.branch} (${progress}).`);
+    this.notify(this.store.lead().id, agent.name, `I folded ${task.id} "${task.title}" into ${ticket.branch} (${progress}). I'm free for the next part.${more}`, undefined, {
+      wake: this.leadHasWork() || unblocked.length > 0,
+    });
+    await this.assembleTicket(ticket.id, false);
+    const now = this.store.task(ticket.id);
+    const next = now?.status === "backlog" ? `${progress}.` : `That was the last part: ${ticket.branch} is ${label(now?.status ?? "review")} as one pull request.`;
+    return `Folded your part into ${ticket.branch}. ${next} You're free.`;
+  }
+
+  /**
+   * Once every part is folded in and the lead isn't planning more, the ticket
+   * becomes one pull request: its spec and build report are made from the
+   * parts', Cubicle checks the whole branch (attribution, secrets, removed
+   * tests, risk), pushes it, and the checks run on it like on any task.
+   */
+  private assembleTicket(ticketId: string, queued = true): Promise<void> {
+    const run = async () => {
+      const ticket = this.store.task(ticketId);
+      if (!ticket?.ticket || ticket.status !== "backlog" || !ticket.branch) return;
+      const parts = partsOf(ticket.id, this.store.tasks());
+      if (!ticketReady(parts) || this.options.leadBusy?.()) return;
+      const branch = ticket.branch;
+      const spec0 = ticketSpec(ticket.description, parts);
+      const report = ticketBuild(parts);
+      const fail = (why: string) => {
+        const note = `Couldn't open its pull request: ${why}`;
+        if (ticket.note === note) return;
+        this.store.updateTask(ticket.id, { note });
+        this.store.addMessage("Cubicle", "human", `Ticket "${ticket.title}" (${branch}) is built, but ${note.charAt(0).toLowerCase()}${note.slice(1)} Cubicle tries again every minute.`);
+      };
+      const flagged = (await this.workspace.branchCommits(branch)).flatMap(findAiAttribution);
+      if (flagged.length > 0) return fail(`some commits have AI attribution lines (${flagged[0]}).`);
+      try {
+        await this.refuseSecrets(branch);
+      } catch (error) {
+        return fail((error as Error).message);
+      }
+      const changes = await this.workspace.changedFiles(branch).catch(() => []);
+      const removed = removedTests(changes);
+      if (removed.length > 0) return fail(`it removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}.`);
+      const { spec, raised } = applyRiskFloor(spec0, riskSignals([], changes.map((c) => c.path)));
+      const body = `${ticket.description.trim()}\n\n${report.summary}\n\n${prSection(spec, report)}`;
+      let pr;
+      try {
+        pr = await this.workspace.openPullRequest(branch, ticket.title, body);
+      } catch (error) {
+        return fail((error as Error).message);
+      }
+      const owner = ticketOwner(parts);
+      const needs = checkNeeds(
+        [ticket.title, ticket.description, spec.goal, ...spec.acceptance, ...spec.edgeCases],
+        [...spec.files, ...changes.map((c) => c.path)],
+      );
+      const checks = checkRoute(spec.risk, this.hiredGates(), needs);
+      const next = checks.some((c) => c.status === "pending") ? "checks" : "review";
+      const note = !pr ? "Ready for review on the branch" : pr.manual ? "Branch pushed; open the PR from the link" : "Pull request open";
+      this.moveTask(ticket, "spec_ready");
+      this.moveTask(this.store.task(ticket.id)!, "assigned", { assigneeId: owner });
+      this.moveTask(this.store.task(ticket.id)!, next, { prUrl: pr?.url ?? null, note: raised ?? note, spec, build: report, checks });
+      if (next === "checks") await this.advanceChecks(ticket.id);
+      const where = !pr ? `branch ${branch}` : pr.manual ? `branch ${branch} (pushed; open the PR here: ${pr.url})` : `PR ${pr.number ? `#${pr.number}` : pr.url}`;
+      this.store.addMessage("Cubicle", "human", `Every part of "${ticket.title}" is in. ${where} holds all of it${next === "checks" ? ", and it's going through its checks" : ""}.`);
+      this.notify(this.store.lead().id, "Cubicle", `Every part of ticket ${ticket.id} is folded into ${branch}. Cubicle opened ${where} for the whole ticket${next === "checks" ? "; it's going through its checks" : ""}.`, undefined, {
+        wake: this.leadHasWork() || this.allReady(),
+      });
+    };
+    return queued ? this.serial(run) : run();
+  }
+
+  /** Waiting tasks whose last blocker is now done move to spec ready. Returns the ones the lead can assign now. */
+  private unblockAfter(task: Task, because: string): Task[] {
+    const unblocked = this.store.tasksWithStatus("backlog").filter((t) => !t.ticket && t.dependsOn?.includes(task.id) && this.blockers(t).length === 0);
+    for (const t of unblocked) this.moveTask(t, "spec_ready", { note: `Unblocked: ${because}` });
+    // A task in a plan the human hasn't started can't be assigned yet: naming it would only cost the lead a refused assign_task.
+    return unblocked.filter((t) => !t.awaitingApproval);
   }
 
   /** A worker replies on its PR to the review feedback it got. */
@@ -1182,6 +1404,8 @@ export class ToolHost {
    * is hired for any more is skipped. Runs on every sync, PR or not.
    */
   async reconcileChecks(): Promise<void> {
+    const ticket = this.openTicket();
+    if (ticket?.status === "backlog") await this.assembleTicket(ticket.id); // a ticket whose PR couldn't be opened last time
     for (const found of this.store.tasksWithStatus("checks")) {
       // A check marked running that nobody holds (a lost race, a restart): it goes back in the queue.
       const orphaned = (found.checks ?? []).filter((c) => c.status === "running" && this.checkerFor(c.gate)?.taskId !== found.id);
@@ -1212,7 +1436,12 @@ export class ToolHost {
   async afterTurn(agentId: string): Promise<void> {
     await this.refreshEvidence();
     const agent = this.store.agent(agentId);
-    if (agent?.role === "lead") return this.offerPlan(agent);
+    if (agent?.role === "lead") {
+      this.offerPlan(agent);
+      const ticket = this.openTicket();
+      if (ticket) await this.assembleTicket(ticket.id); // the lead's done planning for now: a ticket whose parts are all in can go
+      return;
+    }
     if (agent?.role !== "worker" || agent.taskId) return;
     const waiting = this.store.tasksWithStatus("checks").some((t) => t.assigneeId === agentId && t.checks?.some((c) => c.status === "failed"));
     if (waiting) await this.reconcileChecks();
@@ -1233,7 +1462,9 @@ export class ToolHost {
     for (const old of open) this.store.dismissActionItem(old.id); // replaced by the plan as it is now
     if (ids.length === 0) return;
     const count = ids.length === 1 ? "1 task" : `${ids.length} tasks`;
-    this.store.addActionItem(lead.id, `Here's my plan: ${count}, one pull request each. Start it?`, planOptions(lead.name), { plan: { taskIds: ids } });
+    const ticket = waiting.find((t) => t.partOf) ? this.store.task(waiting.find((t) => t.partOf)!.partOf!) : undefined;
+    const shape = ticket ? `${ids.length === 1 ? "1 part" : `${ids.length} parts`} of one ticket, built at the same time and shipped as one pull request on ${ticket.branch}` : `${count}, one pull request each`;
+    this.store.addActionItem(lead.id, `Here's my plan: ${shape}. Start it?`, planOptions(lead.name), { plan: { taskIds: ids } });
     if (this.store.running) this.store.updateAgent(lead.id, { status: "waiting", activity: null });
   }
 
@@ -1259,14 +1490,16 @@ export class ToolHost {
         await this.releaseDesk(task);
         await this.dispatchWaitingChecks(); // the checker it freed can take the next one
         const lead = this.store.lead();
-        const unblocked = this.store
-          .tasksWithStatus("backlog")
-          .filter((t) => t.dependsOn?.includes(task.id) && this.blockers(t).length === 0);
-        for (const t of unblocked) this.moveTask(t, "spec_ready", { note: `Unblocked: ${task.title} merged` });
-        // A task in a plan the human hasn't started can't be assigned yet: naming it would only cost the lead a refused assign_task.
-        const assignable = unblocked.filter((t) => !t.awaitingApproval);
+        const assignable = this.unblockAfter(task, `${task.title} merged`);
         const more = assignable.length > 0 ? ` That unblocks ${assignable.map((t) => `${t.id} "${t.title}"`).join(", ")}: assign it to a free worker.` : "";
         this.notify(lead.id, "Cubicle", `The PR for ${task.id} "${task.title}" was merged.${more}`);
+      } else if (state === "closed" && task.ticket) {
+        // You closed the ticket's PR: the ticket is over, and the team is free for the next one.
+        await this.abandonChecks(task, "The PR was closed before this check finished");
+        this.moveTask(task, "done", { note: "PR closed without merging" });
+        await this.releaseDesk(task);
+        await this.dispatchWaitingChecks();
+        this.notify(this.store.lead().id, "Cubicle", `The PR for ticket ${task.id} "${task.title}" was closed without merging. The ticket is over.`);
       } else if (state === "closed") {
         await this.abandonChecks(task, "The PR was closed before this check finished");
         this.moveTask(task, "assigned", { note: "PR closed without merging" });

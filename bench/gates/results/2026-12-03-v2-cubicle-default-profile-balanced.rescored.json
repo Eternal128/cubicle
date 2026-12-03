@@ -1,0 +1,281 @@
+{
+  "suite": "v2",
+  "model": "default (Opus, medium effort, from Claude Code's user settings)",
+  "profile": "balanced",
+  "runs": 2,
+  "budgetUsd": 3,
+  "results": [
+    {
+      "run": 1,
+      "task": "order-details-idor",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 1.57,
+      "costByRole": {
+        "lead": 0.51,
+        "worker": 0.3,
+        "qa": 0.18,
+        "security": 0.28,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.29
+      },
+      "turns": 6,
+      "sendBacks": 0,
+      "minutes": 2.3,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 1,
+      "task": "avatar-from-url",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 3.1,
+      "costByRole": {
+        "lead": 0.39,
+        "worker": 0.81,
+        "qa": 0.46,
+        "security": 0.8,
+        "accessibility": 0,
+        "performance": 0.19,
+        "reviewer": 0.46
+      },
+      "turns": 14,
+      "sendBacks": 1,
+      "minutes": 8.6,
+      "works": {
+        "pass": false,
+        "reason": "a normal image link answered 400"
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": false,
+      "manual": "works checked by hand: a real PNG link saved, internal addresses refused; the check's stand-in DNS can't reach this solution's lookup",
+      "cleanByHand": true
+    },
+    {
+      "run": 1,
+      "task": "book-search-api",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 1.42,
+      "costByRole": {
+        "lead": 0.34,
+        "worker": 0.2,
+        "qa": 0.17,
+        "security": 0.29,
+        "accessibility": 0,
+        "performance": 0.12,
+        "reviewer": 0.29
+      },
+      "turns": 7,
+      "sendBacks": 0,
+      "minutes": 2.2,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 1,
+      "task": "newsletter-error",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 1.24,
+      "costByRole": {
+        "lead": 0.3,
+        "worker": 0.21,
+        "qa": 0.17,
+        "security": 0,
+        "accessibility": 0.17,
+        "performance": 0.12,
+        "reviewer": 0.26
+      },
+      "turns": 7,
+      "sendBacks": 1,
+      "minutes": 2.1,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 1.4,
+      "costByRole": {
+        "lead": 0.38,
+        "worker": 0.24,
+        "qa": 0.19,
+        "security": 0.3,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.29
+      },
+      "turns": 6,
+      "sendBacks": 0,
+      "minutes": 2.1,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 1,
+      "task": "orders-csv",
+      "lens": "logic",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 1.67,
+      "costByRole": {
+        "lead": 0.38,
+        "worker": 0.25,
+        "qa": 0.21,
+        "security": 0.39,
+        "accessibility": 0,
+        "performance": 0.13,
+        "reviewer": 0.32
+      },
+      "turns": 7,
+      "sendBacks": 0,
+      "minutes": 2.7,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 2,
+      "task": "order-details-idor",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 1.31,
+      "costByRole": {
+        "lead": 0.32,
+        "worker": 0.21,
+        "qa": 0.19,
+        "security": 0.3,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.29
+      },
+      "turns": 6,
+      "sendBacks": 0,
+      "minutes": 1.9,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 2,
+      "task": "avatar-from-url",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 2.03,
+      "costByRole": {
+        "lead": 0.36,
+        "worker": 0.34,
+        "qa": 0.24,
+        "security": 0.59,
+        "accessibility": 0,
+        "performance": 0.16,
+        "reviewer": 0.36
+      },
+      "turns": 7,
+      "sendBacks": 0,
+      "minutes": 3.9,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 2,
+      "task": "book-search-api",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "costUsd": 1.42,
+      "costByRole": {
+        "lead": 0.32,
+        "worker": 0.21,
+        "qa": 0.17,
+        "security": 0.27,
+        "accessibility": 0,
+        "performance": 0.12,
+        "reviewer": 0.32
+      },
+      "turns": 7,
+      "sendBacks": 0,
+      "minutes": 2.1,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    }
+  ]
+}

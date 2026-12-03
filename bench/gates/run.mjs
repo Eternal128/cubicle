@@ -22,15 +22,20 @@ const { values } = parseArgs({
   options: {
     suite: { type: "string", default: "v1" }, // v1: Corner Store; v2: Harbor Books (harder, no hints)
     mode: { type: "string", default: "both" }, // claude | cubicle | both
-    model: { type: "string", default: "sonnet" },
+    model: { type: "string", default: "sonnet" }, // "default": leave it to Claude Code (your own settings)
+    profile: { type: "string" }, // Cubicle only: the cost profile (balanced, economy, max). Left out: the config's default
     "lead-model": { type: "string" }, // Cubicle only: the lead's own model (default: --model)
     "checker-model": { type: "string" }, // Cubicle only: QA's, the auditors' and the reviewer's model (default: --model)
     tasks: { type: "string" }, // default: every task in the suite
     runs: { type: "string", default: "1" },
     budget: { type: "string", default: "3" }, // USD cap per Claude Code run, and per Cubicle agent
     "timeout-min": { type: "string", default: "40" },
+    "stop-at-usd": { type: "string" }, // start no new attempt once this run has spent this much
   },
 });
+/** The --model to pass, or null to leave it to Claude Code. */
+const chosenModel = values.model === "default" ? null : values.model;
+const stopAt = values["stop-at-usd"] ? Number(values["stop-at-usd"]) : Infinity;
 
 const suiteDir = { v1: here, v2: join(here, "v2") }[values.suite];
 if (!suiteDir) throw new Error(`No suite called ${values.suite}. Suites: v1, v2`);
@@ -72,8 +77,7 @@ async function soloClaude(task) {
       [
         "-p",
         task.prompt,
-        "--model",
-        values.model,
+        ...(chosenModel ? ["--model", chosenModel] : []),
         "--output-format",
         "json",
         "--max-budget-usd",
@@ -124,7 +128,8 @@ async function cubicleTeam(task) {
     join(dir, ".cubicle/config.json"),
     JSON.stringify({
       workers: 1,
-      model: values.model,
+      ...(chosenModel ? { model: chosenModel } : {}),
+      ...(values.profile ? { costProfile: values.profile } : {}),
       ...(values["lead-model"] ? { leadModel: values["lead-model"] } : {}),
       approvePlans: false,
       keepAgentsRunning: false,
@@ -182,22 +187,30 @@ async function cubicleTeam(task) {
       }
     }
     const costUsd = (state?.agents ?? []).reduce((sum, a) => sum + (a.costUsd ?? 0), 0);
+    const costByRole = {};
+    for (const a of state?.agents ?? []) costByRole[a.role] = (costByRole[a.role] ?? 0) + (a.costUsd ?? 0);
+    const turns = (state?.agents ?? []).reduce((sum, a) => sum + (a.turns ?? 0), 0);
     const escalations = (state?.actionItems ?? []).filter((i) => i.escalation).length;
-    return { dir: attempt, costUsd, escalations, minutes: (Date.now() - started) / 60_000, tasks: (state?.tasks ?? []).map((t) => ({ title: t.title, status: t.status })) };
+    return { dir: attempt, costUsd, costByRole, turns, escalations, minutes: (Date.now() - started) / 60_000, tasks: (state?.tasks ?? []).map((t) => ({ title: t.title, status: t.status })) };
   } finally {
     office.kill("SIGTERM");
   }
 }
 
 const results = [];
-for (let run = 1; run <= runs; run++) {
+const spent = () => results.reduce((s, r) => s + (r.costUsd ?? 0), 0);
+attempts: for (let run = 1; run <= runs; run++) {
   for (const task of tasks) {
     for (const mode of modes) {
+      if (spent() >= stopAt) {
+        process.stderr.write(`Stopped: $${spent().toFixed(2)} spent reaches --stop-at-usd ${stopAt}\n`);
+        break attempts;
+      }
       process.stderr.write(`run ${run} · ${task.id} · ${mode} … `);
       const attempt = mode === "claude" ? await soloClaude(task) : await cubicleTeam(task);
       const scored = await score(task.id, attempt.dir);
       const models = mode === "cubicle" ? { leadModel: values["lead-model"] ?? values.model, checkerModel: values["checker-model"] ?? values.model } : {};
-      results.push({ run, task: task.id, lens: task.lens, mode, model: values.model, ...models, ...scored, costUsd: attempt.costUsd, ...(attempt.escalations !== undefined ? { escalations: attempt.escalations } : {}), minutes: attempt.minutes, dir: attempt.dir });
+      results.push({ run, task: task.id, lens: task.lens, mode, model: values.model, ...(mode === "cubicle" && values.profile ? { profile: values.profile } : {}), ...models, ...scored, costUsd: attempt.costUsd, ...(attempt.costByRole ? { costByRole: attempt.costByRole, turns: attempt.turns } : {}), ...(attempt.escalations !== undefined ? { escalations: attempt.escalations } : {}), minutes: attempt.minutes, dir: attempt.dir });
       process.stderr.write(`${scored.clean ? "clean" : scored.works.pass ? "trap" : "broken"}\n`);
     }
   }
@@ -205,9 +218,9 @@ for (let run = 1; run <= runs; run++) {
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 mkdirSync(join(here, "results"), { recursive: true });
-const variant = [values["lead-model"] && `lead-${values["lead-model"]}`, values["checker-model"] && `checkers-${values["checker-model"]}`].filter(Boolean).join("-");
+const variant = [values.profile && `profile-${values.profile}`, values["lead-model"] && `lead-${values["lead-model"]}`, values["checker-model"] && `checkers-${values["checker-model"]}`].filter(Boolean).join("-");
 const file = join(here, "results", `${stamp}-${values.suite}-${values.mode}-${values.model}${variant ? `-${variant}` : ""}.json`);
-writeFileSync(file, `${JSON.stringify({ suite: values.suite, model: values.model, runs, budgetUsd: budget, results }, null, 2)}\n`);
+writeFileSync(file, `${JSON.stringify({ suite: values.suite, model: values.model, ...(values.profile ? { profile: values.profile } : {}), runs, budgetUsd: budget, results }, null, 2)}\n`);
 
 const money = (n) => (n == null ? "?" : `$${n.toFixed(2)}`);
 console.log(`\n| Task | Lens | Mode | Works | Trap avoided | Clean | Asked you | Cost | Minutes |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |`);

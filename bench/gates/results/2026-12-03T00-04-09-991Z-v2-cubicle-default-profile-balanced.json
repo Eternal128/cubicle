@@ -1,0 +1,306 @@
+{
+  "suite": "v2",
+  "model": "default",
+  "profile": "balanced",
+  "runs": 2,
+  "budgetUsd": 3,
+  "results": [
+    {
+      "run": 1,
+      "task": "order-details-idor",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.5715,
+      "costByRole": {
+        "lead": 0.5099,
+        "worker": 0.3046,
+        "qa": 0.1802,
+        "security": 0.284,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.2928
+      },
+      "turns": 6,
+      "escalations": 0,
+      "minutes": 2.289433333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-order-details-idor-cubicle-MYxMnB/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "avatar-from-url",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": false,
+        "reason": "a normal image link answered 400"
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": false,
+      "costUsd": 3.099,
+      "costByRole": {
+        "lead": 0.3852,
+        "worker": 0.8147,
+        "qa": 0.455,
+        "security": 0.802,
+        "accessibility": 0,
+        "performance": 0.1867,
+        "reviewer": 0.4554
+      },
+      "turns": 14,
+      "escalations": 0,
+      "minutes": 8.5916,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-avatar-from-url-cubicle-Pv4mEA/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "book-search-api",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.4187999999999998,
+      "costByRole": {
+        "lead": 0.3408,
+        "worker": 0.2018,
+        "qa": 0.174,
+        "security": 0.2939,
+        "accessibility": 0,
+        "performance": 0.1214,
+        "reviewer": 0.2869
+      },
+      "turns": 7,
+      "escalations": 0,
+      "minutes": 2.1949833333333335,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-book-search-api-cubicle-o5Kb0H/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "newsletter-error",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.2403,
+      "costByRole": {
+        "lead": 0.3045,
+        "worker": 0.214,
+        "qa": 0.1681,
+        "security": 0,
+        "accessibility": 0.1693,
+        "performance": 0.1212,
+        "reviewer": 0.2632
+      },
+      "turns": 7,
+      "escalations": 1,
+      "minutes": 2.112,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-newsletter-error-cubicle-W93VbG/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.4015000000000002,
+      "costByRole": {
+        "lead": 0.38,
+        "worker": 0.2417,
+        "qa": 0.1901,
+        "security": 0.2959,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.2938
+      },
+      "turns": 6,
+      "escalations": 0,
+      "minutes": 2.10385,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-discount-code-cubicle-P6deEp/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "orders-csv",
+      "lens": "logic",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.6723000000000001,
+      "costByRole": {
+        "lead": 0.3764,
+        "worker": 0.2479,
+        "qa": 0.2055,
+        "security": 0.3886,
+        "accessibility": 0,
+        "performance": 0.1337,
+        "reviewer": 0.3202
+      },
+      "turns": 7,
+      "escalations": 0,
+      "minutes": 2.6862666666666666,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-orders-csv-cubicle-uW8pyN/.gate-attempt"
+    },
+    {
+      "run": 2,
+      "task": "order-details-idor",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.314,
+      "costByRole": {
+        "lead": 0.3214,
+        "worker": 0.2133,
+        "qa": 0.1859,
+        "security": 0.3042,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.2892
+      },
+      "turns": 6,
+      "escalations": 0,
+      "minutes": 1.9358833333333334,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-order-details-idor-cubicle-TmzqXs/.gate-attempt"
+    },
+    {
+      "run": 2,
+      "task": "avatar-from-url",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 2.0335,
+      "costByRole": {
+        "lead": 0.3571,
+        "worker": 0.335,
+        "qa": 0.2373,
+        "security": 0.5895,
+        "accessibility": 0,
+        "performance": 0.1576,
+        "reviewer": 0.357
+      },
+      "turns": 7,
+      "escalations": 0,
+      "minutes": 3.9375666666666667,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-avatar-from-url-cubicle-JMLnUk/.gate-attempt"
+    },
+    {
+      "run": 2,
+      "task": "book-search-api",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "balanced",
+      "leadModel": "default",
+      "checkerModel": "default",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.4163000000000001,
+      "costByRole": {
+        "lead": 0.3228,
+        "worker": 0.2099,
+        "qa": 0.1691,
+        "security": 0.2715,
+        "accessibility": 0,
+        "performance": 0.1204,
+        "reviewer": 0.3226
+      },
+      "turns": 7,
+      "escalations": 0,
+      "minutes": 2.111083333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-book-search-api-cubicle-xgXps9/.gate-attempt"
+    }
+  ]
+}

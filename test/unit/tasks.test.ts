@@ -24,6 +24,12 @@ describe("task state machine", () => {
     expect(() => transition(task("spec_ready"), "review")).toThrow(/spec ready; it can't move to ready for review/);
   });
 
+  it("lets a part of a ticket go straight to done once it's folded in, and nothing else skip ahead", () => {
+    expect(canTransition("in_progress", "done")).toBe(true);
+    expect(canTransition("assigned", "done")).toBe(false);
+    expect(canTransition("spec_ready", "done")).toBe(false);
+  });
+
   it("never reopens a done task", () => {
     for (const to of ["backlog", "spec_ready", "assigned", "in_progress", "checks", "review"] as const) {
       expect(() => transition(task("done"), to)).toThrow(/finished/);

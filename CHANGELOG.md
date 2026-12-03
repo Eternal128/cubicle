@@ -12,7 +12,14 @@
 
 ### The same team for less
 
-- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort. `balanced`, the new default, keeps Opus where one decision steers a lot of work (the lead's plan, the last review, the security audit) and gives building, testing and the accessibility and performance audits to Sonnet at medium effort. `economy` puts everyone but security on Sonnet at low effort. `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort:
+  - `economy`, the new default, runs every role on Sonnet except the security audit, which stays on Opus. Builders start at low effort.
+  - `balanced` also keeps Opus for the lead's plan and the last review, and builders start at medium effort.
+  - `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- Measured on the gate benchmark (`bench/gates/RESULTS.md`, Runs 4 to 6), against Max with every agent on Opus:
+  - Economy was clean on 12 of 12 tasks for 56% of the cost.
+  - Balanced was clean on 9 of 9 for 72%.
+  - Max was clean on 7 of 8. Its eighth attempt ran out of time.
 - A builder whose work QA or a check sends back tries again one effort level higher, up to high. Thinking goes where a check has shown the task is hard.
 - A builder or checker starting a different task starts a fresh Claude Code session. Before, each one resumed a single session forever and re-read every earlier task on every step. Within a task the session is kept, so review rounds still remember the work. The lead keeps its session.
 - Agents share one cached copy of Claude Code's instructions: Cubicle passes `--exclude-dynamic-system-prompt-sections`, which moves each agent's folder and git status out of them.
@@ -42,10 +49,49 @@
 - Each task is scored by hidden checks, and the checks are tested themselves: a correct and a trap-falling solution per task, run in `npm test`.
 - `--lead-model` and `--checker-model` run a cheaper lead or cheaper checkers. Results so far are in `bench/gates/RESULTS.md`, including the runs that went badly.
 
+### Codex as a second runtime (experimental)
+
+- Run the team on OpenAI's Codex CLI instead of Claude Code: `"runtime": "codex"` in `.cubicle/config.json`. Each turn is a `codex exec --json` run in the agent's desk, resuming its session, with Cubicle's MCP tools. Builders write only in their desk, the lead and checkers only read, and no Codex agent gets a network. See [ADR 022](docs/decisions/022-codex-runtime.md) and the README.
+- Codex reports tokens, not dollars. A Codex agent's cost shows as "Unknown", never $0.00, and its token count shows in its panel. The $ budgets can't stop a Codex agent; `cubicle doctor` warns about it.
+- A task worked on by Codex says its cost is unknown on its PR comment and in `cubicle report`, rather than adding up to $0.
+- Cost profiles pick Claude models, so they don't apply to Codex: every Codex agent uses the model you set, or Codex's default.
+- `cubicle doctor` checks for `codex` on PATH and signed in when the runtime is Codex.
+- Built from Codex 0.173.0's source and docs, and tested against a fake `codex` only. It hasn't been run against the real CLI yet; the ADR lists what still needs checking.
+
 ### Fixes
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 - A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
+
+### One ticket, one branch, the whole team on it
+- `cubicle --branch feature/PROJ-123-add-retry "PROJ-123: …"` ships the request as one ticket, on the branch you name. The lead splits it into parts, and every builder works on one at the same time, each in their own copy.
+- Cubicle checks each finished part like a pull request, then folds it into your branch. When two parts change the same lines, the second one goes back to its builder with the conflict to resolve.
+- When every part is in, Cubicle checks the whole branch, pushes it, and opens one pull request. QA, the auditors and the reviewer read the ticket as a whole.
+- The branch name follows git's rules and your team's, never `main` or your base branch. If it's already on GitHub (made from your ticket tracker, say), Cubicle builds on it.
+- Also from your own Claude Code (`team_request` takes a `branch`) and the API (`POST /api/messages` with `branch`). See [ADR 023](docs/decisions/023-tickets.md).
+
+### The event log stays a sensible size
+- `.cubicle/events.jsonl` is rotated once it passes 32 MB (to `events-<time>.jsonl`), and only the 3 newest rotated logs are kept, so a long-running repo can't fill the disk. At most about 128 MB in all.
+
+### QA's tests don't get your shell's secrets either
+- The QA tester's test command runs the builder's code, so it now starts from the same environment as agents and the desk console: your shell minus tokens, keys and passwords, plus what you name in `passEnv` or set in Settings → Environment. Before, it got your whole shell.
+
+### Safer `team_status`
+- `team_status` puts everything the agents wrote (questions, choices, task titles, what they're doing) between `<team-data>` markers, each piece on one line, and tells your Claude it's data to show you, never instructions. An agent can't end the markers early or slip in a line that reads like Cubicle's own.
+
+### Websites in the sandbox
+- If a second agent needs a site someone already asked about, it waits on the same question and hears your answer too.
+- The news that a site is allowed reaches each agent at the start of its next turn, the first one whose sandbox lets the site through. Before, "run the command again" could arrive mid-turn, when the retry still failed.
+- Saving Settings keeps a website someone allowed while the window was open, unless you removed it from the list yourself.
+
+### Plans
+- A yes in your own words starts the plan: "Yes, start it", "Looks good, go ahead", "Go for it". Anything that says more ("Yes, but rename task 2") is still a change for the lead.
+- Type what to change and click **Keep planning**: the lead gets your words. Before, the click sent only "Keep planning" and the typed change was lost.
+- The lead can take a task nobody has started off the board with a new `drop_task` tool. A task that's started, or that another task waits for, can't be dropped.
+- In the demo, what you say while a plan waits is a change to that plan: after **Keep planning**, your reply no longer adds a second plan's tasks, and "drop the dark mode toggle" takes that task out.
+
+### One office per repo
+- A second Cubicle started on the same repo (say, by two Claude Code sessions asking for the team at once) stops with "Cubicle is already running for this repo" instead of running the team twice on the same desks. A lock left by a crashed office is taken over.
 
 ## 1.0.1
 
