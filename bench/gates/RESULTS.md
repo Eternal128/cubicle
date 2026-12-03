@@ -146,3 +146,43 @@ The cost plan's pass bars for Balanced:
 1. **Measure Economy** (Sonnet for the lead and the reviewer). Run 3's all-Sonnet team cost $0.94 a task on the same six tasks, 6/6 clean, and its lead wrote the spec that avoided the search trap. That points to Economy at about 40% of Max, or to moving Balanced's lead to Sonnet.
 2. **A multi-task run** (one request, several tasks, one team) to measure the fresh session per task.
 3. **Fix the avatar check's DNS gap**: give the test image a host that also resolves for real, or swap the stand-ins in before the code loads.
+
+## Run 5: 3 December 2026, the Economy profile (version 2 tasks, one run)
+
+**Economy did all six tasks clean for half of what Max cost on the same tasks.** It meets the cost plan's 50% bar, by a hair, on one run. Economy puts Sonnet on the lead and the reviewer as well, and keeps Opus only for the security audit, at medium effort. Builders start at low effort and step up after a send-back.
+
+Same setup as Run 4: every checker hired, no model set. The table compares each profile's first run of the six tasks.
+
+| Task | Max | Balanced | Economy |
+| --- | --- | --- | --- |
+| order-details-idor | clean · $2.38 · 3.5 min | clean · $1.57 · 2.3 min | clean · $0.93 · 3.8 min |
+| avatar-from-url | **not finished** · $4.35 · 30 min | clean¹ · $3.10 · 8.6 min | clean¹ · $2.50 · 8.5 min |
+| book-search-api | clean · $2.15 · 2.6 min | clean · $1.42 · 2.2 min | clean · $1.06 · 2.1 min |
+| newsletter-error | clean · $2.01 · 2.7 min | clean · $1.24 · 2.1 min | clean · $1.04 · 2.0 min |
+| discount-code | clean · $2.27 · 3.2 min | clean · $1.40 · 2.1 min | clean · $1.05 · 2.4 min |
+| orders-csv | clean · $2.55 · 3.9 min | clean · $1.67 · 2.7 min | clean² · $1.31 · 3.2 min |
+| **Six tasks** | **5/6 · $15.71** | **6/6 · $10.40** (66%) | **6/6 · $7.89** (50%) |
+| **The five all three finished** | **$11.36 · 15.9 min** | **$7.30 (64%) · 11.4 min** | **$5.39 (47%) · 13.5 min** |
+
+¹ Checked by hand, as in Run 4. Economy's builder also downloads with `node:http`, so the check's stand-in `fetch` never sees the request and the test host doesn't resolve. A real PNG link saves (13,504 bytes), and private addresses, `[::1]` and `file:` are refused.
+
+² Scored as broken at first: the export answered 403. The team made the admins a list of customer ids in `ADMIN_CUSTOMER_IDS`, read at request time, so the export fails closed when the list is unset. The check now sets that list for its admin retry too, and the attempt scores clean.
+
+Average per task, by role:
+
+| Role | Max | Balanced | Economy |
+| --- | --- | --- | --- |
+| Lead | $0.38 | $0.37 | $0.18 |
+| Builder | $0.55 | $0.31 | $0.36 |
+| QA | $0.51 | $0.22 | $0.23 |
+| Security | $0.36 | $0.36 | $0.34 |
+| Reviewer | $0.40 | $0.32 | $0.14 |
+| Accessibility and performance | $0.15 | $0.11 | $0.06 |
+| **Per task** | **$2.35** | **$1.68** | **$1.32** |
+
+### What it shows
+
+- **Sonnet plans and reviews these tasks as well as Opus does.** Moving the lead and reviewer to Sonnet halved what they cost, and every task stayed clean. Run 3's all-Sonnet team found the same.
+- **Low effort makes the builder slower on the hard task.** On the avatar task, Economy's builder spent $1.00 in turns, against $0.81 for Balanced's. The step-up after a send-back kept it from getting stuck.
+- **The security audit is now the most expensive seat,** at $0.34 a task on Opus. It ran on five of the six tasks.
+- **One run is a small sample.** Run Economy again (`--runs 2`) before making it the default.
