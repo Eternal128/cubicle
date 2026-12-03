@@ -42,6 +42,7 @@ export function TopBar({
   onOpenBoard,
   onOpenSettings,
   onOpenHelp,
+  onCatchUp,
   onOpenCosts,
   site,
 }: {
@@ -54,6 +55,8 @@ export function TopBar({
   onOpenBoard?: () => void;
   onOpenSettings?: () => void;
   onOpenHelp?: () => void;
+  /** Opens what happened since you last caught up. */
+  onCatchUp?: () => void;
   /** The spend opens what the work cost. */
   onOpenCosts?: () => void;
   /** Only on the hosted demo: its pages (the office and the blog), and a way to Cubicle's repo that's always there. */
@@ -127,6 +130,11 @@ export function TopBar({
               <Icon name={state.running ? "stop" : "play"} />
               {state.running ? "Stop team" : "Start team"}
             </button>
+            {onCatchUp && (
+              <button className="icon-btn" onClick={onCatchUp} aria-haspopup="dialog" aria-label="Catch up: what happened since you last looked (w)" title="Catch up (w)">
+                <Icon name="catch-up" />
+              </button>
+            )}
             {panelHidden && onShowPanel && (
               <button className="btn show-panel" onClick={onShowPanel} aria-label="Show the side panel (c)" title="Show the side panel (c)">
                 <Icon name="sidebar" />

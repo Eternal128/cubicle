@@ -4,7 +4,10 @@
 // office's own bundle stays the same size.
 import { useEffect, useMemo, useRef } from "react";
 import "./blog.css";
-import { Icon } from "../ui/Icon.js";
+import arrowLeft from "@phosphor-icons/core/regular/arrow-left.svg?raw";
+import arrowRight from "@phosphor-icons/core/regular/arrow-right.svg?raw";
+import arrowSquareOut from "@phosphor-icons/core/regular/arrow-square-out.svg?raw";
+import { SvgIcon } from "../ui/Icon.js";
 import { REPO_URL, type Route, routeHref } from "../ui/site.js";
 import type { Block, Inline } from "./markdown.js";
 import { formatDate, type Post, readIndex, readPost, resolveLink, sortPosts } from "./posts.js";
@@ -56,7 +59,7 @@ function BlogIndex({ headingRef }: { headingRef: HeadingRef }) {
         <div className="blog-intro-links">
           <a className="btn small" href={DECISIONS_URL} target="_blank" rel="noreferrer">
             All decision records
-            <Icon name="arrow-square-out" />
+            <SvgIcon svg={arrowSquareOut} />
           </a>
           <a className="blog-text-link" href={routeHref({ page: "office" })}>
             Back to the office
@@ -101,7 +104,7 @@ function PostRow({ post, index, featured = false }: { post: Post; index: number;
         {post.summary && <span className="post-summary">{post.summary}</span>}
         {post.about && <span className="post-about">{post.about}</span>}
         <span className="post-arrow" aria-hidden="true">
-          <Icon name="arrow-right" />
+          <SvgIcon svg={arrowRight} />
         </span>
       </a>
     </li>
@@ -120,7 +123,7 @@ function PostPage({ post, headingRef }: { post: Post; headingRef: HeadingRef }) 
       <article className="post">
         <aside className="post-aside">
           <a className="post-back" href={routeHref({ page: "blog" })}>
-            <Icon name="arrow-left" />
+            <SvgIcon svg={arrowLeft} />
             All posts
           </a>
           {sections.length > 1 && (

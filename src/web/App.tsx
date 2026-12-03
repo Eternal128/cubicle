@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
 import { openQuestions, readyToMerge } from "./data/reducer.js";
+import { useDebrief } from "./data/useDebrief.js";
 import { useTeam } from "./data/useTeam.js";
 import { BlogSkeleton } from "./blog/BlogSkeleton.js";
 import { Caption } from "./office/Caption.js";
@@ -13,6 +14,7 @@ import { Office } from "./office/Office.js";
 import {
   AgentDrawer,
   CostsPanel,
+  DebriefCard,
   DebugPanel,
   DrawerSkeleton,
   ModalSkeleton,
@@ -44,6 +46,9 @@ const welcomed = () => {
 export function App() {
   const { state, connection } = useTeam();
   useSounds(state);
+  const catchUp = useDebrief(state);
+  const catchUpRef = useRef(catchUp);
+  catchUpRef.current = catchUp;
   const [selected, setSelected] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [railTab, setRailTab] = useState<RailTab>("chat");
@@ -110,7 +115,8 @@ export function App() {
 
   // Shortcuts: "/" focuses the chat, "c" shows or hides the chat, "b" the task
   // board, "a" the activity feed, 1-9 open an agent, "t" theme, "m" mute,
-  // "$" what it cost, "d" the debug view, "?" the list. Esc closes whatever is open.
+  // "w" what happened while you were away, "$" what it cost, "d" the debug
+  // view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A key a panel already used (a number picking a question's choice) isn't also a shortcut.
@@ -122,6 +128,7 @@ export function App() {
         setCostsOpen(false);
         setHelpOpen(false);
         setSettingsOpen(false);
+        if (catchUpRef.current.open) catchUpRef.current.close();
         if (railRef.current.tab !== "chat") setRailTab("chat");
       }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -135,14 +142,14 @@ export function App() {
       } else if (e.key === "c") toggleTab("chat");
       else if (e.key === "b") toggleTab("board");
       else if (e.key === "a") toggleTab("activity");
+      else if (e.key === "w") catchUpRef.current.show();
       else if (e.key === "$") {
         setDebugOpen(false);
         setCostsOpen((open) => !open);
       } else if (e.key === "d") {
         setCostsOpen(false);
         setDebugOpen((open) => !open);
-      }
-      else if (e.key === "?") setHelpOpen((open) => !open);
+      } else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
       else if (/^[1-9]$/.test(e.key)) {
         const id = agentsRef.current[Number(e.key) - 1];
@@ -183,6 +190,7 @@ export function App() {
           setCostsOpen((open) => !open);
         }}
         onOpenHelp={() => setHelpOpen(true)}
+        onCatchUp={catchUp.show}
         site={HOSTED_DEMO ? { route } : undefined}
       />
       {blogOpen && (
@@ -234,6 +242,21 @@ export function App() {
       {settingsOpen && (
         <Suspense fallback={<ModalSkeleton className="settings" />}>
           <SettingsModal stack={state.stack} onClose={() => setSettingsOpen(false)} />
+        </Suspense>
+      )}
+      {catchUp.open && !welcomeOpen && !blogOpen && (
+        <Suspense fallback={<ModalSkeleton className="debrief" />}>
+          <DebriefCard
+            state={state}
+            visit={catchUp.open.visit}
+            automatic={catchUp.open.automatic}
+            onClose={catchUp.close}
+            onOpenBoard={() => {
+              catchUp.close();
+              setRailOpen(true);
+              setRailTab("board");
+            }}
+          />
         </Suspense>
       )}
       {welcomeOpen && !state.demo && (

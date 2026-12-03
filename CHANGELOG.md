@@ -62,6 +62,7 @@
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 - A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
+- On a phone, the page no longer scrolls past the end of the app. The message box's hidden label sat outside the side panel's scroll area, so the page grew as the chat did.
 
 ### The website: a way to the repo, and the blog
 
@@ -128,6 +129,10 @@
 - Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
 - Sprites and colour palettes are built once per look and reused, so the existing sprite cache finally hits.
 
+### The debrief (bet)
+- Come back to the office after 10 minutes or more and, if anything happened, one card says what: what merged, what's ready for you, questions waiting, what each agent did and what it cost, and the lead's latest note. Press <kbd>w</kbd> or the clock in the top bar to catch up any time.
+- Worked out in the browser from the team's state and your last visit (remembered per repo). No new server state. The card and its summary load only when they're needed, so the office loads as fast as before.
+
 ### What the work cost (bet)
 - Click the spend in the top bar (or press <kbd>$</kbd>) for the costs: the total, the **average per merged PR**, planning and coordination, each task's cost, turns and time taken (hover a cost to see the builder's and each check's share), and each agent's spend against their budget. A cost with an unpriced (Codex) share says so.
 - Tasks now record when work started and when they were done, so the costs show how long each one took.
@@ -135,6 +140,7 @@
 ### Start from a GitHub issue (bet)
 - **From an issue** in the chat lists your repo's open issues. Hand one to the lead, and the task it becomes opens a PR with `Closes #N`, so merging it closes the issue.
 - Cubicle fetches the issue itself and quotes it to the lead as someone else's words. A task can only link an issue you handed over.
+- While a ticket is open, issues wait: a ticket's parts ship in its one PR, so none of them could close an issue. The picker loads only when you open it.
 
 ## 1.0.1
 

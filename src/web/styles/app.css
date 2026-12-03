@@ -460,6 +460,8 @@ code,
 /* ---------- Side panel ---------- */
 
 .rail {
+  /* Holds its screen-reader-only labels, so on a phone they scroll with it instead of stretching the page. */
+  position: relative;
   min-height: 0;
   min-width: 0;
   display: flex;
