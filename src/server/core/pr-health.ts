@@ -12,13 +12,16 @@ export interface FailedCheck {
 }
 
 // Any of these in the text means the code may be at fault, whatever else it says.
-const CODE_WORDS = /\b(tests?|specs?|assert\w*|should|expected|fail(s|ed|ure|ing)?|errors?|bundle|size|coverage)\b/i;
+// A build that ran out of time may be the code's fault too.
+const CODE_WORDS = /\b(tests?|specs?|assert\w*|should|expected|fail(s|ed|ure|ing)?|errors?|bundle|size|coverage|timed? ?out|duration|time limit)\b/i;
 const HIT = "(exceeded|reached|exhausted|hit)";
 const limitHit = (noun: string) => new RegExp(`\\b${noun}\\b.{0,20}\\b${HIT}\\b|\\b${HIT}\\b.{0,30}\\b${noun}\\b`, "i");
 const skippedOrCancelled = /^((the )?(deployment|build|check|analysis|run) )?(was |has been )?(cancell?ed|skipped)\b/i;
 
 const OUTSIDE: [RegExp, string][] = [
   [/resource is limited|api-deployments-free-per-day/i, "the service's deploy limit was reached"],
+  // gh leaves a status's description out, so Vercel's limit shows only in its link: ?upgradeToPro=build-rate-limit.
+  [/[?&]upgradeToPro=[\w-]*(rate-limit|deployments?-per-day|free-per-day)\b/i, "the service's deploy limit was reached"],
   [limitHit("deploy(ment)?s? limit"), "the service's deploy limit was reached"],
   [limitHit("rate[ -]?limit"), "the service's rate limit was hit"],
   [/\brate[ -]limited\b|\btoo many requests\b/i, "the service's rate limit was hit"],

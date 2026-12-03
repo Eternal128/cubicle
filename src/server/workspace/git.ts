@@ -549,7 +549,8 @@ const ghText = z.string().optional().catch(undefined);
 // A check run has name, status, conclusion; a commit status has context, state, description, targetUrl.
 const ghCheck = z
   .object({ name: ghText, context: ghText, status: ghText, conclusion: ghText, state: ghText, description: ghText, targetUrl: ghText })
-  .catch({});
+  // An entry we can't read at all counts as failed, not as a check that passed.
+  .catch({ state: "ERROR" });
 const ghHealth = z
   .object({ reviewDecision: ghText, mergeable: ghText, statusCheckRollup: z.array(ghCheck).optional().catch(undefined) })
   .catch({});
