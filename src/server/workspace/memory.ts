@@ -79,9 +79,21 @@ export class MemoryWorkspace implements Workspace {
   ) {}
 
   async createDesk(workerName: string, branch: string, from?: string): Promise<Desk> {
+    this.calls.push(`createDesk ${workerName} ${branch}`);
+    if (this.failCreateDesk > 0) {
+      this.failCreateDesk--;
+      throw new Error(`Couldn't set up ${workerName}'s desk (test).`);
+    }
+    // As in git: a branch is checked out in one worktree at a time.
+    for (const [other, desk] of this.desks) {
+      if (other !== workerName && desk.branch === branch && !this.detached.has(other)) {
+        throw new Error(`fatal: '${branch}' is already used by worktree at '${desk.path}'`);
+      }
+    }
     const before = this.desks.get(workerName);
     // A half-removed desk folder is moved aside, whatever branch it was on, as the git workspace does.
-    const saved = this.halfRemoved.has(workerName) || (before && before.branch !== branch) ? await this.removeDesk(workerName) : null;
+    const saved = this.halfRemoved.has(workerName) || (before && (before.branch !== branch || this.detached.has(workerName))) ? await this.removeDesk(workerName) : null;
+    this.detached.delete(workerName);
     const desk: Desk = { path: `${this.root}/.cubicle/desks/${workerName.toLowerCase()}`, branch, ...(saved ? { saved } : {}) };
     this.desks.set(workerName, desk);
     if (!this.commits.has(branch)) {
@@ -147,27 +159,64 @@ export class MemoryWorkspace implements Workspace {
     return { conflicts };
   }
 
+  /** Test helper: what asked for a desk or a lobby, in order ("createDesk Ada feat/x", "lobbyPath Ada", "removeDesk Ada"). */
+  readonly calls: string[] = [];
+  /** Test helper: the next createDesk calls fail with this many errors. */
+  failCreateDesk = 0;
+  private removeGate: { started: () => void; open: Promise<void> } | null = null;
+
+  /**
+   * Test helper: makes removeDesk slow. It starts, then waits until `release()`
+   * is called, so a test can hold a removal open without any wall-clock wait.
+   * `started` resolves once a removeDesk is waiting.
+   */
+  holdRemoveDesk(): { started: Promise<void>; release: () => void } {
+    let release = () => {};
+    let started = () => {};
+    const open = new Promise<void>((resolve) => (release = resolve));
+    const startedPromise = new Promise<void>((resolve) => (started = resolve));
+    this.removeGate = { started, open };
+    return { started: startedPromise, release: () => { this.removeGate = null; release(); } };
+  }
+
   /** Test and demo helper: workers whose desk folder is left half-removed (not a working checkout). */
   readonly halfRemoved = new Set<string>();
   /** Where half-removed desk folders were moved to, in order (tests). */
   readonly movedAside: string[] = [];
 
   async removeDesk(workerName: string): Promise<string | null> {
+    this.calls.push(`removeDesk ${workerName}`);
+    if (this.removeGate) {
+      this.removeGate.started();
+      await this.removeGate.open;
+    }
     if (this.halfRemoved.delete(workerName)) {
       this.desks.delete(workerName);
+      this.detached.delete(workerName);
+      this.dirty.delete(workerName); // the folder went aside, files and all
       const target = `${this.root}/.cubicle/desks/.stale-${workerName.toLowerCase()}-${this.movedAside.length + 1}`;
       this.movedAside.push(target);
       return `${workerName}'s desk folder was left half-removed (it wasn't a working checkout), so Cubicle moved it to ${target} instead of deleting it. Look there for unsaved work, and delete it when you're done.`;
     }
     const branch = this.desks.get(workerName)?.branch;
     this.desks.delete(workerName);
+    this.detached.delete(workerName);
     // Uncommitted files (see `dirty`) are saved before the desk is cleared, as the git workspace does.
     const files = this.dirty.get(workerName)?.length ?? 0;
     this.dirty.delete(workerName);
     return files > 0 && branch ? `${workerName} left ${files} uncommitted files on ${branch}. Cubicle saved them before clearing the desk.` : null;
   }
 
+  /** Desks whose HEAD was detached by freeBranch: they no longer hold their branch. */
+  readonly detached = new Set<string>();
+
+  async freeBranch(workerName: string): Promise<void> {
+    this.calls.push(`freeBranch ${workerName}`);
+    if (this.desks.has(workerName)) this.detached.add(workerName);
+  }
+
   async lobbyPath(workerName: string): Promise<string> {
+    this.calls.push(`lobbyPath ${workerName}`);
     return `${this.root}/.cubicle/lobby/${workerName.toLowerCase()}`;
   }
 
@@ -219,7 +268,7 @@ export class MemoryWorkspace implements Workspace {
   async branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
     const files = [...new Set((this.commitFiles.get(branch) ?? []).flat().filter((f) => !f.startsWith("!")))];
     const changes = this.branchChanges.get(branch)?.map((c) => c.path) ?? [];
-    const patch = [...new Set([...changes, ...files])].map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ (demo) @@\n+…`).join("\n");
+    const patch = [...new Set([...changes, ...files])].map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -0,0 +1 @@\n+…`).join("\n");
     return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
   }
 

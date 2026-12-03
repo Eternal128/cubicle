@@ -30,7 +30,7 @@ beforeEach(() => {
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
 describe("when the folder can't be moved aside (QA)", () => {
-  it("throws a plain error naming the folder, and leaves it untouched", async () => {
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("throws a plain error naming the folder, and leaves it untouched", async () => {
     const ws = await open();
     const desk = await ws.createDesk("Ada", "feat/locked");
     writeFileSync(join(desk.path, "work.txt"), "unsaved");
@@ -58,7 +58,11 @@ describe("a half-removed desk folder (QA)", () => {
     const target = join(desks(), ".stale-ada-5000");
     expect(again.saved).toContain(target);
     expect(existsSync(join(target, "node_modules", ".vitest-cache", "r.json"))).toBe(true);
-    expect(existsSync(join(target, ".git"))).toBe(true);
+    // Its .git is renamed: left as it was, it would name the new desk's git folder and become a second checkout of it.
+    expect(existsSync(join(target, ".git"))).toBe(false);
+    expect(existsSync(join(target, ".git.cubicle-stale"))).toBe(true);
+    expect(git(target, "rev-parse", "--show-toplevel")).not.toBe(target);
+    expect(git(target, "rev-parse", "--show-toplevel")).not.toBe(again.path);
     expect(staleFolders()).toEqual([".stale-ada-5000"]);
   });
 

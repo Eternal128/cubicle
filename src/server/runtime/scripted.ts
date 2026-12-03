@@ -41,6 +41,11 @@ export function humanRequests(prompt: string): string[] {
     .filter(Boolean);
 }
 
+/** Does this turn's inbox hold an Ask message from the human? humanRequests leaves those out: they're never planned. */
+function hasQuestion(prompt: string): boolean {
+  return /(^|\n)From human \(Ask mode[^\n]*\):\n/.test(prompt);
+}
+
 const STARTERS = ["On it!", "Okay, let's do this.", "Starting now.", "Right, let me take a look."];
 
 /** A pretend plan limit that resets in half a minute. */
@@ -182,6 +187,17 @@ export class ScriptedRuntime implements AgentRuntime {
     yield this.session(agent);
     yield { type: "thinking" };
     await this.pause(signal);
+
+    if (hasQuestion(prompt)) {
+      const open = store.tasks().filter((t) => t.status !== "done").length;
+      const board = open === 0 ? "the board is empty" : `${open} ${open === 1 ? "task is" : "tasks are"} open on the board`;
+      const text = `Just answering, nothing planned: ${board}. Send it in Build mode if you want it built.`;
+      yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () => tools.sendMessage(agent.id, { to: "human", text }));
+      if (store.agent(agent.id)?.askOnly) {
+        yield { type: "done", costUsd: COST_PER_TURN / 3, summary: "Answered a question." };
+        return;
+      }
+    }
 
     // Replies to the plan card come from the human too, but they aren't new requests.
     const planReply = /^The human (started your plan|wants changes before the plan starts)/;
@@ -443,9 +459,12 @@ export class ScriptedRuntime implements AgentRuntime {
     yield* this.say(signal, "Added the test. Everything passes.");
     this.options.workspace.commit(task.branch!, "Add a test for the empty case");
     yield* this.call(signal, "Bash", { description: 'git commit -m "Add a test for the empty case"' });
-    yield* this.call(signal, "mcp__cubicle__reply_to_review", {}, () =>
-      tools.replyToReview(agent.id, { text: "Thanks! Added a test for the empty case; all tests pass." }),
-    );
+    // A local branch has no pull request to reply on.
+    if (/\/pull\/\d+/.test(task.prUrl ?? "")) {
+      yield* this.call(signal, "mcp__cubicle__reply_to_review", {}, () =>
+        tools.replyToReview(agent.id, { text: "Thanks! Added a test for the empty case; all tests pass." }),
+      );
+    }
     yield* this.call(signal, "mcp__cubicle__open_pull_request", {}, () =>
       tools.openPullRequest(agent.id, { title: script.commit, body: "Updated after review.", ...this.handoff(task, script) }),
     );
