@@ -1,7 +1,7 @@
 // The Workspace port: everything Cubicle does with git and GitHub, behind one
 // interface. The real adapter uses git worktrees and the gh CLI; the demo
 // adapter keeps it all in memory.
-import type { PrStatus } from "../../shared/types.js";
+import type { Issue, PrStatus } from "../../shared/types.js";
 
 export interface Desk {
   /** Absolute path the worker runs in. */
@@ -65,12 +65,26 @@ export interface Workspace {
    * from the ticket's branch).
    */
   createDesk(workerName: string, branch: string, from?: string): Promise<Desk>;
+  /** Open issues on GitHub, newest first, or null when the repo isn't on GitHub (or gh can't read it). */
+  listIssues(): Promise<Issue[] | null>;
+  /** One issue, or null if there's no such open issue. */
+  issue(number: number): Promise<Issue | null>;
+
   /**
    * Removes a worker's worktree. Keeps the branch, and saves any uncommitted
    * changes first: returns where they went, or null if there were none.
    * Throws (and keeps the desk) if they can't be saved.
    */
   removeDesk(workerName: string): Promise<string | null>;
+
+  /**
+   * Lets go of a desk's branch without removing the desk: its HEAD is
+   * detached on the same commit, so the files and any uncommitted changes
+   * stay, and another desk can now check that branch out. For a desk that
+   * must stay (its agent is mid-turn there) while someone else takes the
+   * branch. Does nothing if there's no desk.
+   */
+  freeBranch(workerName: string): Promise<void>;
 
   /**
    * An empty folder a worker runs in when it has no task (e.g. to answer a
@@ -105,8 +119,10 @@ export interface Workspace {
   /**
    * Pushes the branch and opens a PR. Returns null when the repo has no
    * GitHub remote: the branch is then left ready for local review.
+   * With `tip`, pushes exactly that commit to the branch, so a commit made
+   * after the checks can't ride along.
    */
-  openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null>;
+  openPullRequest(branch: string, title: string, body: string, tip?: string): Promise<PullRequest | null>;
 
   pullRequestState(url: string): Promise<PullRequestState>;
 
@@ -170,6 +186,6 @@ export interface Workspace {
    * check of QA's work. The output is cut to its last lines.
    */
   runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }>;
-  /** Files in a worker's desk that aren't committed (changed, deleted or new). */
-  uncommitted(workerName: string): Promise<string[]>;
+  /** Files in a worker's desk that aren't committed (changed, deleted or new). `untracked: false` leaves out new files git doesn't track. */
+  uncommitted(workerName: string, options?: { untracked?: boolean }): Promise<string[]>;
 }

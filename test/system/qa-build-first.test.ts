@@ -44,6 +44,7 @@ describe("QA's run with a build first", () => {
   it("says in the QA check note that Cubicle built first, and records the full command", async () => {
     const { tools, store, task } = await atQa(DEMO_STACK);
     await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
     expect(store.task(task.id)!.qa).toMatchObject({ passed: true, command: "npm run build && npm test", exitCode: 0 });
     const note = qaCheck(store, task.id).note;
     expect(note).toContain("Cubicle built first");
@@ -57,6 +58,7 @@ describe("QA's run with a build first", () => {
     expect(brief).toContain("running: make check");
     expect(brief).not.toContain("builds first");
     await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
     expect(store.task(task.id)!.qa!.command).toBe("make check");
     expect(qaCheck(store, task.id).note).not.toContain("built first");
   });
@@ -64,6 +66,7 @@ describe("QA's run with a build first", () => {
   it("treats a blank configured command as not set", async () => {
     const { tools, store, task } = await atQa(DEMO_STACK, "   ");
     await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
     expect(store.task(task.id)!.qa!.command).toBe("npm run build && npm test");
   });
 
@@ -71,6 +74,7 @@ describe("QA's run with a build first", () => {
     const { tools, store, task } = await atQa({ ...DEMO_STACK, build: null });
     expect(await tools.getMyTask("margaret")).not.toContain("builds first");
     await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
     expect(store.task(task.id)!.qa!.command).toBe("npm test");
   });
 
@@ -78,6 +82,7 @@ describe("QA's run with a build first", () => {
     const { tools, store, task } = await atQa(null);
     expect(await tools.getMyTask("margaret")).toContain("No test command is known");
     await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
     expect(store.task(task.id)!.qa).toMatchObject({ passed: true, verified: false });
   });
 
@@ -85,6 +90,7 @@ describe("QA's run with a build first", () => {
     const { tools, store, ws, task } = await atQa(DEMO_STACK);
     ws.nextRuns.set("Margaret", { exitCode: 2, output: "build broke" });
     await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
     expect(store.task(task.id)!.qa).toMatchObject({ passed: false, exitCode: 2 });
     expect(qaCheck(store, task.id).note).toContain("npm run build && npm test");
   });

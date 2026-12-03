@@ -1,8 +1,10 @@
-import { type FormEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type RefObject, Suspense, useEffect, useRef, useState } from "react";
+import type { MessageMode } from "../../shared/schemas.js";
 import type { Agent, Message, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { clock } from "../ui/time.js";
+import { IssuePicker, PanelSkeleton } from "./lazy.js";
 
 const DEMO_PROMPTS = ["Polish the store before launch: dark mode, a shipping estimate at checkout, and tests for the cart total."];
 const REAL_PROMPTS = [
@@ -11,14 +13,25 @@ const REAL_PROMPTS = [
   "Add unit tests for the most important untested module.",
 ];
 
+const MODES: { value: MessageMode; label: string; hint: string }[] = [
+  { value: "ask", label: "Ask", hint: "Just answer me: nothing gets planned" },
+  { value: "build", label: "Build", hint: "Go and get it built" },
+];
+
+/** The chosen mode outlives the panel: switching side-panel tabs unmounts it, and the choice stays until you change it. */
+let keptMode: MessageMode = "build";
+
 export function ChatPanel({
   state,
   inputRef,
   onClose,
+  readOnly = false,
 }: {
   state: TeamState;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onClose?: () => void;
+  /** Replay: the chat as it was, with nothing to send. */
+  readOnly?: boolean;
 }) {
   const lead = state.agents.find((a) => a.role === "lead");
   const [toId, setToId] = useState<string>(lead?.id ?? "lead");
@@ -26,6 +39,12 @@ export function ChatPanel({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [mode, setModeState] = useState<MessageMode>(keptMode);
+  const setMode = (next: MessageMode) => {
+    keptMode = next;
+    setModeState(next);
+  };
+  const [picking, setPicking] = useState(false);
   const listRef = useRef<HTMLOListElement>(null);
   const byId = new Map(state.agents.map((a) => [a.id, a]));
 
@@ -34,11 +53,11 @@ export function ChatPanel({
     if (list) list.scrollTop = list.scrollHeight;
   }, [state.messages.length]);
 
-  async function send(text: string) {
+  async function send(text: string, as: MessageMode = mode) {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
     setSending(true);
-    const problem = await api.send(trimmed, to && to.role !== "lead" ? to.id : undefined);
+    const problem = await api.send(trimmed, to && to.role !== "lead" ? to.id : undefined, as);
     setSending(false);
     setError(problem);
     if (!problem) setDraft("");
@@ -71,9 +90,9 @@ export function ChatPanel({
         {state.messages.length === 0 ? (
           <li className="chat-empty">
             <p>Tell {lead?.name ?? "the lead"} what you want built. They'll split it into tasks, hand them out, and report back.</p>
-            <div className="suggestions">
+            <div className="suggestions" hidden={readOnly}>
               {(state.demo ? DEMO_PROMPTS : REAL_PROMPTS).map((p) => (
-                <button key={p} className="suggestion" onClick={() => void send(p)} disabled={sending}>
+                <button key={p} className="suggestion" onClick={() => void send(p, "build")} disabled={sending}>
                   {p}
                 </button>
               ))}
@@ -84,36 +103,61 @@ export function ChatPanel({
         )}
       </ol>
 
-      <div className="composer-to">
-        <label htmlFor="chat-to">To</label>
-        <select id="chat-to" value={to?.id ?? ""} onChange={(e) => setToId(e.target.value)}>
-          {state.agents.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-              {a.role === "lead" ? " (lead)" : ""}
-            </option>
-          ))}
-        </select>
-        {to && <span className="composer-hint">{deliveryHint(to, state.running)}</span>}
-      </div>
-      <form className="composer" onSubmit={onSubmit}>
-        <label className="sr-only" htmlFor="chat-input">
-          Message {to?.name}
-        </label>
-        <textarea
-          id="chat-input"
-          ref={inputRef}
-          rows={2}
-          placeholder={`Message ${to?.name ?? "the lead"}…`}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKey}
-          maxLength={4000}
-        />
-        <button className="btn primary" type="submit" disabled={!draft.trim() || sending}>
-          Send
-        </button>
-      </form>
+      {!readOnly && (
+        <>
+          {picking && (
+            <Suspense fallback={<PanelSkeleton rows={3} />}>
+              <IssuePicker leadName={lead?.name ?? "the lead"} onClose={() => setPicking(false)} />
+            </Suspense>
+          )}
+          <div className="composer-to">
+            <label htmlFor="chat-to">To</label>
+            <select id="chat-to" value={to?.id ?? ""} onChange={(e) => setToId(e.target.value)}>
+              {state.agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                  {a.role === "lead" ? " (lead)" : ""}
+                </option>
+              ))}
+            </select>
+            <button className="btn small chat-issues" onClick={() => setPicking((p) => !p)} aria-expanded={picking}>
+              From an issue
+            </button>
+            {to && <span className="composer-hint">{deliveryHint(to, state.running)}</span>}
+          </div>
+          <form className="composer" onSubmit={onSubmit}>
+            <label className="sr-only" htmlFor="chat-input">
+              Message {to?.name}
+            </label>
+            <textarea
+              id="chat-input"
+              ref={inputRef}
+              rows={2}
+              placeholder={`Message ${to?.name ?? "the lead"}…`}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKey}
+              maxLength={4000}
+            />
+            <div className="composer-send">
+              {/* Native radios: Tab reaches the pair, arrow keys switch, screen readers name the group. */}
+              <fieldset className="composer-mode">
+                <legend className="sr-only">Message mode</legend>
+                {MODES.map((m) => (
+                  <label key={m.value} title={m.hint}>
+                    <input type="radio" name="chat-mode" value={m.value} checked={mode === m.value} onChange={() => setMode(m.value)} />
+                    <span>{m.label}</span>
+                    <span className="sr-only">: {m.hint}</span>
+                  </label>
+                ))}
+              </fieldset>
+              <button className="btn primary" type="submit" disabled={!draft.trim() || sending}>
+                Send
+              </button>
+            </div>
+          </form>
+        </>
+      )}
       {error && <p className="error small">{error}</p>}
     </section>
   );

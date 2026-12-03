@@ -38,9 +38,10 @@ describe("qaCommand", () => {
     expect(qaCommand(null, detectStack({ "package.json": pkg, "yarn.lock": "" })).command).toBe("yarn build && yarn test");
   });
 
-  it("builds Go and Rust first", () => {
-    expect(qaCommand(null, detectStack({ "go.mod": "module x" })).command).toBe("go build ./... && go test ./...");
-    expect(qaCommand(null, detectStack({ "Cargo.toml": "" })).command).toBe("cargo build && cargo test");
+  it("doesn't build Go and Rust first: their test commands compile", () => {
+    // go test and cargo test compile what they test, so nothing is built first.
+    expect(qaCommand(null, detectStack({ "go.mod": "module x" }))).toEqual({ command: "go test ./...", builtFirst: null });
+    expect(qaCommand(null, detectStack({ "Cargo.toml": "" }))).toEqual({ command: "cargo test", builtFirst: null });
   });
 });
 

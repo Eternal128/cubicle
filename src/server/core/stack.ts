@@ -162,7 +162,8 @@ export function qaCommand(configured: string | null | undefined, stack: ProjectS
   const test = stack?.test ?? null;
   if (!test) return { command: null, builtFirst: null };
   const build = stack?.build ?? null;
-  if (!build) return { command: test, builtFirst: null };
+  // `go test` and `cargo test` compile what they test: building first would only add time.
+  if (!build || /^(go test|cargo test)\b/.test(test.trim())) return { command: test, builtFirst: null };
   return { command: `${build} && ${test}`, builtFirst: { build, test } };
 }
 
