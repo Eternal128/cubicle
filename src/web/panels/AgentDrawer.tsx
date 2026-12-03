@@ -8,6 +8,7 @@ import { Delivery, deliveryHint } from "./ChatPanel.js";
 import { initials } from "../../shared/names.js";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor, STATUS_LABEL } from "../office/colors.js";
+import { contextLeft } from "../ui/context.js";
 import { clock, spend, tokenCount } from "../ui/time.js";
 
 const KIND_LABEL = { text: "Said", tool: "Did", result: "Result", error: "Problem", system: "Turn" } as const;
@@ -32,6 +33,8 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
 
   if (!agent) return null;
   const task = agent.taskId ? state.tasks.find((t) => t.id === agent.taskId) : undefined;
+
+  const context = contextLeft(agent.context);
 
   const control = async (action: "pause" | "resume" | "restart") => {
     const problem = await api.control(agent.id, action);
@@ -102,6 +105,13 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         <div>
           <dt>Turns</dt>
           <dd>{agent.turns}</dd>
+        </div>
+        <div className="stat-context">
+          <dt>Context left</dt>
+          <dd title={context.detail}>
+            {context.text}
+            <span className="sr-only">: {context.detail}</span>
+          </dd>
         </div>
       </dl>
 

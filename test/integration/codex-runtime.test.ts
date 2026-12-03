@@ -213,6 +213,8 @@ describe.skipIf(process.platform === "win32")("the app with \"runtime\": \"codex
       const runs = readFileSync(argsOut, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Run);
       expect(runs).toHaveLength(2);
       expect(runs[0]!.argv).toContain("read-only");
+      // Codex has no Skill tool and no skill pack, so its brief mustn't tell the agent to load skills.
+      expect(runs[0]!.argv.join("\n")).not.toMatch(/Skill tool|Your skills/);
       expect(runs[1]!.argv).toContain("resume");
       // The token is this agent's real MCP secret, so a real Codex could call Cubicle's tools.
       expect(runs[0]!.mcpToken).toBe(app.mcpToken(lead.id));
