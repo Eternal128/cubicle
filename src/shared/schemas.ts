@@ -285,7 +285,7 @@ export const configSchema = z
      * shared/cost-profiles.ts. "max" is every agent on the team model at
      * Claude Code's default effort.
      */
-    costProfile: z.enum(COST_PROFILES).default("balanced"),
+    costProfile: z.enum(COST_PROFILES).default("economy"),
     /** Max spend for a single turn, in USD. */
     turnBudgetUsd: z.number().positive().max(50).default(1),
     /** Max total spend per agent, in USD. At the cap the agent stops and asks you. */
@@ -362,7 +362,7 @@ export const settingsBody = z.strictObject({
     .max(MAX_WORKERS, `At most ${MAX_WORKERS} workers fit in the office.`),
   model: z.string().trim().max(60).optional(),
   leadModel: z.string().trim().max(60).optional(),
-  costProfile: z.enum(COST_PROFILES).default("balanced"),
+  costProfile: z.enum(COST_PROFILES).default("economy"),
   turnBudgetUsd: z.number().positive().max(50),
   agentBudgetUsd: z.number().positive().max(500),
   workerAllowedTools: z.array(z.string().trim().min(1).max(200)).max(50),

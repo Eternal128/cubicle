@@ -4,7 +4,14 @@
 
 ### The same team for less
 
-- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort. `balanced`, the new default, keeps Opus where one decision steers a lot of work (the lead's plan, the last review, the security audit) and gives building, testing and the accessibility and performance audits to Sonnet at medium effort. `economy` puts everyone but security on Sonnet at low effort. `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort:
+  - `economy`, the new default, runs every role on Sonnet except the security audit, which stays on Opus. Builders start at low effort.
+  - `balanced` also keeps Opus for the lead's plan and the last review, and builders start at medium effort.
+  - `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- Measured on the gate benchmark (`bench/gates/RESULTS.md`, Runs 4 to 6), against Max with every agent on Opus:
+  - Economy was clean on 12 of 12 tasks for 56% of the cost.
+  - Balanced was clean on 9 of 9 for 72%.
+  - Max was clean on 7 of 8. Its eighth attempt ran out of time.
 - A builder whose work QA or a check sends back tries again one effort level higher, up to high. Thinking goes where a check has shown the task is hard.
 - A builder or checker starting a different task starts a fresh Claude Code session. Before, each one resumed a single session forever and re-read every earlier task on every step. Within a task the session is kept, so review rounds still remember the work. The lead keeps its session.
 - Agents share one cached copy of Claude Code's instructions: Cubicle passes `--exclude-dynamic-system-prompt-sections`, which moves each agent's folder and git status out of them.
