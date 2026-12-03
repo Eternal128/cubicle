@@ -50,6 +50,8 @@ export interface Agent {
    * tokens but no price. The UI shows the cost as unknown, never as $0.
    */
   costUnknown?: true;
+  /** Cubicle stopped this agent at its budget. Stays true after its card is closed, until it can take turns again. */
+  outOfBudget?: boolean;
   /** Tokens used so far, for runtimes that report them (Codex). */
   tokens?: TokenUsage;
   /** The last running token total the runtime reported for this agent's session, to count only what each turn adds. */

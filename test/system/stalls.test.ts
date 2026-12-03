@@ -65,7 +65,7 @@ function office() {
   };
   const nudges = () => store.snapshot().messages.filter((m) => m.from === "Cubicle" && m.to === worker.id);
   const cards = () => store.snapshot().actionItems;
-  return { store, orchestrator, tools, watch, worker, task, give, pass, turn, nudges, cards };
+  return { store, orchestrator, tools, watch, clock, worker, task, give, pass, turn, nudges, cards };
 }
 
 const TOOL: AgentEvent = { type: "tool", name: "Bash", summary: "Running tests" };
@@ -206,6 +206,28 @@ describe("stalled agents", () => {
     await o.pass(60);
     expect(o.nudges()).toHaveLength(0);
     expect(o.cards()).toHaveLength(1);
+  });
+
+  it("are left alone while stopped at their budget, and watched again once it is raised", async () => {
+    const o = office();
+    await o.pass(0);
+    o.store.updateAgent(o.worker.id, { costUsd: 5 });
+    o.orchestrator.notify(o.worker.id, "human", "Carry on"); // stops them: out of budget
+    o.tools.dismiss(o.cards()[0]!.id);
+    // A stop and start clears the desk's status, not the fact that they're stopped.
+    o.orchestrator.stop();
+    o.orchestrator.start();
+    // Their mail waits for budget, so the office never goes idle: check by hand.
+    o.watch.check();
+    o.clock.now += 60 * MINUTE;
+    o.watch.check();
+    expect(o.nudges()).toHaveLength(0);
+
+    o.orchestrator.setBudgets(1, 10);
+    await o.orchestrator.whenIdle();
+    await o.pass(0);
+    await o.pass(10);
+    expect(o.nudges()).toHaveLength(1);
   });
 
   it("are not nudged at once by a new watch (Cubicle restarted)", async () => {
