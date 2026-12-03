@@ -56,6 +56,30 @@ describe("a send-back that comes from a person's review", () => {
     expect(app.store.task(first.id)!.status).toBe("in_progress");
     expect(app.store.agent("ada")!.taskId).toBe(first.id);
   });
+
+  it("stays busy after she sets her own note, since the kind is not read from the note", async () => {
+    const first = await passedChecks("Add theme switch");
+    ws.addFeedback(first.prUrl!, { author: "sam", bot: false, kind: "comment", body: "Please rename this." });
+    await app.tools.syncPullRequests();
+    // The prompt tells builders to set a note; that replaces the one Cubicle wrote.
+    await app.tools.updateTask("ada", { status: "in_progress", note: "Renaming it" });
+    expect(app.store.task(first.id)!.note).toBe("Renaming it");
+
+    const second = await newTask("Add cart badge");
+    await expect(app.tools.assignTask("lead", { taskId: second.id, workerName: "Ada" })).rejects.toThrow(/Ada is busy with /);
+    expect(app.store.task(first.id)!.status).toBe("in_progress");
+  });
+
+  it("parks a failing-CI send-back as 'Failing CI' even after she sets her own note", async () => {
+    const first = await passedChecks("Add theme switch");
+    ws.setHealth(first.prUrl!, { checks: "failing", failing: ["vercel"] });
+    await app.tools.syncPullRequests();
+    await app.tools.updateTask("ada", { status: "in_progress", note: "Looking at it" });
+
+    const second = await newTask("Add cart badge");
+    await app.tools.assignTask("lead", { taskId: second.id, workerName: "Ada" });
+    expect(app.store.task(first.id)).toMatchObject({ status: "review", note: "Failing CI waiting for Ada" });
+  });
 });
 
 describe("a task moved back to assigned", () => {

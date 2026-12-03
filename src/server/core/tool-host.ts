@@ -85,18 +85,15 @@ function passedEveryCheck(task: Task): boolean {
  * has none) and a problem that is read from GitHub again. Review comments are
  * not: they are marked as seen when handed over, so parking would drop them.
  */
-function canWaitForBuilder(task: Task): boolean {
-  return task.status === "in_progress" && !!task.prUrl && passedEveryCheck(task) && sentBackKind(task) !== "Review feedback";
+function canWaitForBuilder(task: Task): task is SentBackTask {
+  // No `sentBack` means it wasn't sent back (or was before this field existed): busy, which is safe.
+  return task.status === "in_progress" && !!task.prUrl && passedEveryCheck(task) && !!task.sentBack && task.sentBack !== REVIEW_FEEDBACK;
 }
 
-/** What sent a task back, read from the note it was sent back with. */
-function sentBackKind(task: Task): string {
-  const note = task.note ?? "";
-  if (note.startsWith("Fixing CI")) return "Failing CI";
-  if (note.startsWith("Fixing merge conflicts")) return "Merge conflicts";
-  if (note.startsWith("Addressing review feedback")) return "Review feedback";
-  return "Send-back";
-}
+/** A task in progress on a send-back: its `sentBack` says which. */
+type SentBackTask = Task & { sentBack: string };
+/** The send-back kind for review comments: they can't be parked. */
+const REVIEW_FEEDBACK = "Review feedback";
 
 /** "A", "A and B", "A, B and C". */
 function listed(items: string[]): string {
@@ -254,7 +251,11 @@ export class ToolHost {
     } catch (error) {
       throw new ToolError((error as Error).message);
     }
-    this.store.updateTask(task.id, { ...patch, status: to });
+    // The send-back's kind lasts only while the task is in progress on it; the wait ends when it leaves review.
+    const clears: Partial<Task> = {};
+    if (task.status === "in_progress" && to !== "in_progress") clears.sentBack = undefined;
+    if (to !== "review") clears.waitingSince = undefined;
+    this.store.updateTask(task.id, { ...clears, ...patch, status: to });
   }
 
   /** The checks someone is hired for: QA, each auditor, the reviewer. */
@@ -914,7 +915,7 @@ export class ToolHost {
     if (!worker || worker.role !== "worker") {
       throw new ToolError(`No worker called "${input.workerName}". Workers: ${this.store.workers().map((w) => w.name).join(", ")}.`);
     }
-    let parked: Task | undefined;
+    let parked: SentBackTask | undefined;
     if (worker.taskId && worker.taskId !== task.id) {
       const current = this.store.task(worker.taskId);
       if (current && isActive(current.status)) {
@@ -954,7 +955,7 @@ export class ToolHost {
       throw new ToolError(`Couldn't set up ${worker.name}'s desk: ${(error as Error).message}`);
     }
     // The send-back waits in review for them, like any other; the next health check hands it over once they're free.
-    if (parked) this.moveTask(parked, "review", { note: `${sentBackKind(parked)} waiting for ${worker.name}`, pr: undefined });
+    if (parked) this.moveTask(parked, "review", { note: `${parked.sentBack} waiting for ${worker.name}`, pr: undefined, waitingSince: Date.now() });
     this.moveTask(task, "assigned", { assigneeId: worker.id, branch, note: null });
     this.store.updateAgent(worker.id, { taskId: task.id, branch });
     this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined));
@@ -1547,7 +1548,8 @@ export class ToolHost {
     await this.reconcileChecks(); // local work: no GitHub needed
     if (this.workspace.githubPausedUntil() > Date.now()) return; // rate-limited: wait it out
     // Longest-waiting first: when several send-backs wait for one builder, the older one is handed over first.
-    const waiting = [...this.store.tasksWithStatus("review", "checks")].sort((a, b) => a.updatedAt - b.updatedAt);
+    // updatedAt moves on every write (health, evidence), so waiting send-backs are ordered by when they began to wait.
+    const waiting = [...this.store.tasksWithStatus("review", "checks")].sort((a, b) => (a.waitingSince ?? a.updatedAt) - (b.waitingSince ?? b.updatedAt));
     for (const task of waiting) {
       if (!task.prUrl) continue;
       const state = await this.workspace.pullRequestState(task.prUrl).catch(() => null);
@@ -1603,7 +1605,7 @@ export class ToolHost {
 
     const who = [...new Set(fresh.map((i) => i.author))].join(", ");
     await this.sendBack(task, {
-      waiting: "Review feedback",
+      waiting: REVIEW_FEEDBACK,
       note: `Addressing review feedback from ${who}`,
       patch: { reviewSeen: seen },
       notice: () => feedbackNotice(task, fresh),
@@ -1670,7 +1672,7 @@ export class ToolHost {
     if (worker.taskId && worker.taskId !== task.id) {
       const note = `${how.waiting} waiting for ${worker.name}`;
       // Forget the health so the problem is seen as new (and sent) once they're free.
-      this.store.updateTask(task.id, { note, pr: undefined });
+      this.store.updateTask(task.id, { note, pr: undefined, waitingSince: task.waitingSince ?? Date.now() });
       return false;
     }
     try {
@@ -1680,7 +1682,7 @@ export class ToolHost {
       this.store.log(worker.id, "error", `Couldn't set up the desk: ${(error as Error).message}`);
       return false;
     }
-    this.moveTask(task, "in_progress", { ...how.patch, note: how.note });
+    this.moveTask(task, "in_progress", { ...how.patch, note: how.note, sentBack: how.waiting });
     this.store.updateAgent(worker.id, { taskId: task.id, branch: task.branch });
     this.notify(worker.id, "Cubicle", how.notice());
     this.notify(this.store.lead().id, "Cubicle", how.leadNote(worker.name));
