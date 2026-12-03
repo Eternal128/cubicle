@@ -196,7 +196,7 @@ export class MemoryWorkspace implements Workspace {
     return [...(this.commits.get(branch) ?? [])].slice(skip).reverse();
   }
 
-  async openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null> {
+  async openPullRequest(branch: string, title: string, body: string, _tip?: string): Promise<PullRequest | null> {
     if (this.options.hasRemote === false) return null;
     const existing = [...this.pullRequests].find(([, pr]) => pr.branch === branch && pr.state === "open");
     if (existing) {

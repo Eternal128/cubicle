@@ -251,9 +251,11 @@ export class GitWorkspace implements Workspace {
       .filter(Boolean);
   }
 
-  async openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null> {
+  async openPullRequest(branch: string, title: string, body: string, tip?: string): Promise<PullRequest | null> {
     if (!this.hasRemote) return null;
-    await exec("git", ["push", "--set-upstream", "origin", `${branch}:${branch}`], this.root);
+    // A commit id can't be an upstream, so --set-upstream only goes with the branch name.
+    const args = tip ? ["origin", `${tip}:refs/heads/${branch}`] : ["--set-upstream", "origin", `${branch}:${branch}`];
+    await exec("git", ["push", ...args], this.root);
     if (!this.hasGh) {
       // Pushed, but no signed-in gh to open the PR: hand back GitHub's own "open a PR" page.
       const slug = this.originUrl ? githubRepoPath(this.originUrl) : null;

@@ -780,9 +780,9 @@ export class ToolHost {
     try {
       await this.finishReport(report, run);
     } catch (error) {
-      // Pushing QA's tests failed: nothing is recorded, and QA fixes it and reports again, as when it failed in the call itself.
+      // The branch moved during the run, or pushing QA's tests failed: nothing is recorded, and QA fixes it and reports again, as when it failed in the call itself.
       const task = this.store.task(report.taskId);
-      if (task?.qaRun) this.store.updateTask(task.id, { qaRun: undefined, checks: (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, note: "QA's tests couldn't be pushed" } : c)) });
+      if (task?.qaRun) this.store.updateTask(task.id, { qaRun: undefined, checks: (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, note: "Nothing was recorded: QA reports again" } : c)) });
       this.notify(report.agentId, "Cubicle", `The tests finished, but nothing was recorded. ${(error as Error).message}\nFix that, then report_tests again.`);
     }
   }
@@ -807,9 +807,15 @@ export class ToolHost {
     }
     const task = still;
 
+    // QA's turn goes on during the run. Every gate judged `head`, so a commit or an edit made since
+    // would skip them: record nothing, push nothing, and have QA report again so the gates run on the new head.
+    if ((await this.workspace.branchHead(branch)) !== head || (await this.workspace.uncommitted(report.agentName)).length > 0) {
+      throw new ToolError("Your branch changed while the tests ran (a new commit or uncommitted edits), so nothing was recorded or pushed. Commit only tests, leave nothing uncommitted, then report_tests again.");
+    }
+
     if (qaChanges.length > 0) {
       try {
-        await this.workspace.openPullRequest(branch, task.title, task.title); // pushes QA's tests to the same PR
+        await this.workspace.openPullRequest(branch, task.title, task.title, head); // pushes exactly the checked tests to the same PR
       } catch (error) {
         throw new ToolError(`Couldn't push your tests: ${(error as Error).message}`);
       }

@@ -200,6 +200,28 @@ describe("GitWorkspace", () => {
     const ws = await open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();
   });
+
+  it("pushes exactly the commit it's given, not a later one on the branch", async () => {
+    const remote = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-remote-")));
+    try {
+      git(remote, "init", "-q", "--bare");
+      git(repo, "remote", "add", "origin", remote);
+      const ws = await open(repo);
+      const desk = await ws.createDesk("Margaret", "feat/qa-tip");
+      writeFileSync(join(desk.path, "a.test.ts"), "test('a', () => {});\n");
+      git(desk.path, "add", ".");
+      git(desk.path, "commit", "-q", "-m", "Add a test");
+      const checked = await ws.branchHead("feat/qa-tip");
+      writeFileSync(join(desk.path, ".env"), "KEY=live\n"); // committed after the checks
+      git(desk.path, "add", "-f", ".");
+      git(desk.path, "commit", "-q", "-m", "Add env");
+      // The push is what's tested; a signed-in gh may then try to open a PR against this local remote.
+      await ws.openPullRequest("feat/qa-tip", "t", "b", checked).catch(() => null);
+      expect(git(remote, "rev-parse", "refs/heads/feat/qa-tip")).toBe(checked);
+    } finally {
+      rmSync(remote, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("GitWorkspace: what a branch changes", () => {
