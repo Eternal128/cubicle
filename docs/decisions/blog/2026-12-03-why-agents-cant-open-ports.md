@@ -1,12 +1,12 @@
 # Why my agents still can't open a port
 
-*2026-12-03 · James William Hanzell · ADR 020*
+*2026-12-03 · James William Hanzell · ADR [020](../020-sandboxed-commands.md)*
 
 With the sandbox on, an agent running `npm test` in Cubicle's own repo saw 148 of 812 tests fail. I expected one setting to fix it. I didn't turn that setting on.
 
 ## The problem
 
-I guessed temp folders and ports. It was nearly all ports: 147 failures said `listen EPERM: operation not permitted 127.0.0.1`. The last was `npm pack`, which passes once npm's cache is somewhere writable.
+[ADR 020](../020-sandboxed-commands.md) puts every agent's commands in Claude Code's sandbox. I guessed temp folders and ports. It was nearly all ports: 147 failures said `listen EPERM: operation not permitted 127.0.0.1`. The last was `npm pack`, which passes once npm's cache is somewhere writable.
 
 ## The option that looked right
 
