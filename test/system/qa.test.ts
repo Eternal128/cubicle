@@ -52,9 +52,10 @@ describe("QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.commit(task.branch!, "Add edge-case tests", ["src/theme.edge.test.ts"]);
     const reply = await app.tools.reportTests("margaret", { result: "pass", testsAdded: ["src/theme.edge.test.ts"], notes: "Edge cases." });
-    expect(reply).toMatch(/`npm test` passed, 1 test file added/);
+    // The demo stack has a build, so Cubicle builds first (see qa-build-first.test.ts).
+    expect(reply).toMatch(/`npm run build && npm test` passed \(Cubicle built first.*\), 1 test file added/);
     const after = app.store.task(task.id)!;
-    expect(after).toMatchObject({ status: "review", qa: { passed: true, verified: true, command: "npm test", exitCode: 0 } });
+    expect(after).toMatchObject({ status: "review", qa: { passed: true, verified: true, command: "npm run build && npm test", exitCode: 0 } });
     expect(after.checks!.find((c) => c.gate === "qa")!.status).toBe("passed");
     expect(Object.keys(after.qaOwned!)).toEqual(["src/theme.edge.test.ts"]);
     expect(app.store.agent("margaret")!.taskId).toBeNull();
