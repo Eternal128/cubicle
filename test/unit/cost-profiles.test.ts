@@ -13,8 +13,8 @@ const review = (changesAsked: number) => ({ changesAsked }) as CodeReview;
 const qa = (passed: boolean) => ({ passed }) as QaResult;
 
 describe("cost profiles", () => {
-  it("default to balanced in the config", () => {
-    expect(configSchema.parse({}).costProfile).toBe("balanced");
+  it("default to economy in the config", () => {
+    expect(configSchema.parse({}).costProfile).toBe("economy");
   });
 
   it("keep Opus for the lead, the last review and security, and give the bulk work to Sonnet", () => {

@@ -60,7 +60,7 @@ describe("settings and the config file", () => {
       env: {},
       keepAgentsRunning: true,
       approvePlans: true,
-      costProfile: "balanced",
+      costProfile: "economy",
       sandbox: { enabled: true, allowedDomains: DEFAULT_ALLOWED_DOMAINS },
       qa: { enabled: false, name: "Margaret" },
       security: { enabled: false, name: "Radia" },

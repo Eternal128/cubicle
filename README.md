@@ -162,7 +162,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 ```json
 {
   "workers": 2,
-  "costProfile": "balanced",
+  "costProfile": "economy",
   "turnBudgetUsd": 1,
   "agentBudgetUsd": 5,
   "workerAllowedTools": ["Bash(make test:*)"],
@@ -176,7 +176,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | --- | --- | --- |
 | `workers` | 2 | How many builders, 1 to 8 |
 | `team` | Ada (frontend), Linus (backend), Grace (testing), Alan (DevOps), Barbara (docs), … | Name, specialty and model for each builder. When set, its length is the team size |
-| `costProfile` | `balanced` | Which model and effort each role gets. `balanced`: Opus plans, does the last review and audits security; Sonnet builds, tests and does the other audits, at medium effort, and redoes sent-back work at high effort. `economy`: Sonnet for all but security, at low effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort |
+| `costProfile` | `economy` | Which model and effort each role gets. `economy`: Sonnet for every role but the security audit (Opus); builders start at low effort and step up when work is sent back. `balanced`: Opus also plans and does the last review, and builders start at medium effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort. Measured in [bench/gates/RESULTS.md](bench/gates/RESULTS.md) |
 | `model` | set by `costProfile` | One model for every agent, over the profile's choice (the profile still sets effort). A model set for a seat, `leadModel` or a checker wins over both |
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it |
@@ -304,7 +304,7 @@ What leaves your machine (no telemetry, ever), how each agent is contained, and 
 ## FAQ
 
 **What does it cost?**
-Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The default `balanced` cost profile keeps Opus for planning, the last review and security, and puts building and testing on Sonnet; each builder and checker also starts every new task with a fresh session, so it doesn't pay to re-read old ones. Set `"costProfile": "max"` for every agent on the top model. The demo costs nothing.
+Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The default `economy` cost profile runs every role on Sonnet except the security audit, which stays on Opus. On Cubicle's benchmark it did every task the all-Opus team did, for about half the cost. Each builder and checker also starts every new task with a fresh session, so it doesn't pay to re-read old ones. Set `"costProfile": "max"` for every agent on the top model. The demo costs nothing.
 
 **Does my code leave my machine?**
 Cubicle runs locally and sends nothing anywhere: no account, no telemetry. The agents are Claude Code, which sends what it reads to Anthropic to do its work, just as when you use Claude Code yourself. Branches and pull requests go to your GitHub. The hosted demo runs entirely in your browser, and a test checks it makes no API calls.
