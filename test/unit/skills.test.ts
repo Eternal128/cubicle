@@ -39,6 +39,10 @@ describe("worker specialties", () => {
     expect(skillTitle(undefined)).toBe("Generalist");
   });
 
+  it("shows these exact titles for the five specialties", () => {
+    expect(SKILL_KEYS.map((key) => skillTitle(key))).toEqual(["Frontend", "Backend", "Testing", "DevOps", "Docs"]);
+  });
+
   it("lets the config name each worker, pick their specialty and model", () => {
     const config = configSchema.parse({ team: [{ name: "Mia", skill: "docs", model: "opus" }, {}] });
     const workers = initialState("acme", config.workers, false, config.team).agents.slice(1);
