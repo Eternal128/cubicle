@@ -30,6 +30,7 @@ Small, obvious choices don't need a post. An ADR, or a good commit message, is e
 | Rule | Detail |
 | --- | --- |
 | File name | `YYYY-MM-DD-<slug>.md`, in this folder. Add a row to the table above, newest last. |
+| Where it shows | Here on GitHub, and on the hosted demo's Blog tab, which reads this folder. Start with `# Title`, then the italic line (`*date · author · ADRs*`), then the opening paragraph: the tab uses them for the list. |
 | Voice | First person, as James. "I tried X. It broke because Y." |
 | Start with the problem | What hurt, with a concrete example, before any solution. |
 | Show the options | What else was on the table, and why it lost. Be fair to it. |

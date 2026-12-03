@@ -55,6 +55,11 @@
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
 - A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
 
+### The website: a way to the repo, and the blog
+
+- The hosted demo's top bar has a **GitHub** button that's always there. The demo note links to the repo too, but once you closed it there was no way back.
+- A **Blog** tab next to **Office** opens the engineering blog: why Cubicle is built the way it is, read from `docs/decisions/blog`. Each post has its contents on the side, links to the decisions on GitHub, and works with the back button and in a shared link (`#/blog/<post>`). The blog loads only when you open it, so the office opens no slower.
+
 ### One ticket, one branch, the whole team on it
 - `cubicle --branch feature/PROJ-123-add-retry "PROJ-123: …"` ships the request as one ticket, on the branch you name. The lead splits it into parts, and every builder works on one at the same time, each in their own copy.
 - Cubicle checks each finished part like a pull request, then folds it into your branch. When two parts change the same lines, the second one goes back to its builder with the conflict to resolve.
