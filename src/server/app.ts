@@ -26,6 +26,8 @@ import { initialState } from "./core/team.js";
 import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
+import { recordHistory } from "./core/history.js";
+import { AgentSdkRuntime } from "./runtime/agent-sdk.js";
 import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
 import { CodexRuntime } from "./runtime/codex.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
@@ -146,6 +148,14 @@ export async function createApp(options: AppOptions): Promise<App> {
   const checkers = Object.fromEntries(CHECKERS.map((c) => [c.role, config[c.role] ?? (demo ? { enabled: true, name: c.name } : undefined)]));
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
   storeRef = store;
+  // Replay reads .cubicle/events.jsonl; runs that don't write it (the demo, or a test's own persistence) keep their history in memory.
+  const eventLog = persistence instanceof FilePersistence ? persistence : null;
+  const memoryHistory = eventLog ? null : recordHistory(store);
+  const history = () => {
+    if (!eventLog) return memoryHistory!();
+    store.saveNow(); // events still waiting to be written
+    return eventLog.readEvents();
+  };
   if (config.officeName) store.setOfficeName(config.officeName);
   store.updateAgent(store.lead().id, { model: config.leadModel ?? null }); // the config decides, even over a saved state
   const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));
@@ -165,7 +175,16 @@ export async function createApp(options: AppOptions): Promise<App> {
           env: config.env,
           passEnv: config.passEnv,
         })
-      : new ClaudeCodeRuntime({
+      : config.runtime === "agent-sdk"
+        ? new AgentSdkRuntime({
+            model: config.model,
+            workerAllowedTools: config.workerAllowedTools,
+            mcpServers: config.mcpServers,
+            env: config.env,
+            sandbox: config.sandbox,
+            passEnv: config.passEnv,
+          })
+        : new ClaudeCodeRuntime({
           runsDir: join(workspace.root, ".cubicle", "runs"),
           command: options.claudeCommand,
           model: config.model,
@@ -207,7 +226,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     resumePlan: () => tools?.resumePlan(),
     reground: (agentId) => tools!.reground(agentId),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
-    agentSkills: () => liveConfig.agentSkills,
+    // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
+    agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
   });
   tools = new ToolHost(
     store,
@@ -264,6 +284,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     detectStack,
     consoles,
     consoleCwd,
+    history,
   });
   await listenOnFreePort(server, options.port).catch((error: unknown) => {
     lock?.release(); // this office never opened: the next try may take the lock
@@ -294,8 +315,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     resumed,
     tightened,
     withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
-    // A Codex turn is a child of this process and can't be picked up again, so it stops with Cubicle.
-    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime !== "codex",
+    // Codex and Agent SDK turns run inside this process and can't be picked up again, so they stop with Cubicle.
+    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime === "claude",
     async ask(request, branch) {
       if (!store.running) orchestrator.start();
       if (branch) await tools.startTicket(request, branch);

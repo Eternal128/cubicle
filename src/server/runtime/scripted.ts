@@ -12,7 +12,7 @@ import type { Store } from "../core/store.js";
 import { type ToolHost, ToolError } from "../core/tool-host.js";
 import type { MemoryWorkspace } from "../workspace/memory.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor } from "../../shared/checkers.js";
-import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, planFor, POLISH_STORE_TASKS, specFor, taskToDrop } from "./demo-planner.js";
+import { choicesFor, criteriaFor, type DemoTask, isSmallTalk, issueFrom, issuePlan, planFor, POLISH_STORE_TASKS, specFor, taskToDrop } from "./demo-planner.js";
 import { summarizeTool } from "./tool-summary.js";
 import type { AgentEvent, AgentRuntime, TurnRequest } from "./types.js";
 
@@ -196,7 +196,8 @@ export class ScriptedRuntime implements AgentRuntime {
     }
 
     if (request) {
-      const plan = planFor(request);
+      const issue = issueFrom(request);
+      const plan = issue ? issuePlan(issue) : planFor(request);
       const open = new Set(store.tasks().filter((t) => t.status !== "done").map((t) => t.title.toLowerCase()));
       const fresh = plan.tasks.filter((t) => !open.has(t.title.toLowerCase()));
 
@@ -215,11 +216,16 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.say(signal, `Excellent. ${plan.intro}`);
 
       const ticket = tools.openTicket();
-      const shape = ticket ? `parts, built at the same time and shipped as one PR on ${ticket.branch}` : "tasks, one PR each";
+      const one = fresh.length === 1;
+      const shape = ticket
+        ? `${one ? "part" : "parts"}, built at the same time and shipped as one PR on ${ticket.branch}`
+        : one
+          ? "task, one PR"
+          : "tasks, one PR each";
       for (const task of fresh) {
         this.scripts.set(task.title, task);
         yield* this.call(signal, "mcp__cubicle__create_task", { title: task.title }, () =>
-          tools.createTask(agent.id, { title: task.title, description: task.description, ...specFor(task) }),
+          tools.createTask(agent.id, { title: task.title, description: task.description, ...specFor(task), ...(issue && !ticket ? { issue: issue.number } : {}) }),
         );
       }
       if (store.tasks().some((t) => t.awaitingApproval)) {
@@ -227,7 +233,7 @@ export class ScriptedRuntime implements AgentRuntime {
         yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
           tools.sendMessage(agent.id, {
             to: "human",
-            text: `Plan: ${fresh.length} ${shape}, for ${plan.topic}. It's in Needs you: click Start and I'll hand them out.`,
+            text: `Plan: ${fresh.length} ${shape}, for ${plan.topic}. It's in Needs you: click Start and I'll hand ${one ? "it" : "them"} out.`,
           }),
         );
         yield { type: "done", costUsd: COST_PER_TURN, summary: `Planned ${fresh.length} tasks for ${plan.topic}; waiting for the go-ahead.` };
@@ -284,7 +290,10 @@ export class ScriptedRuntime implements AgentRuntime {
       yield* this.call(signal, "mcp__cubicle__send_message", { to: "human" }, () =>
         tools.sendMessage(agent.id, {
           to: "human",
-          text: `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge them, and my plan is complete. Mwahaha!`,
+          text:
+            open.length === 1
+              ? "The open task is in review. Its PR has a description and test notes. Merge it, and my plan is complete. Mwahaha!"
+              : `All ${open.length} open tasks are in review. Each PR has a description and test notes. Merge them, and my plan is complete. Mwahaha!`,
         }),
       );
       yield { type: "done", costUsd: COST_PER_TURN, summary: "Everything is in review." };
