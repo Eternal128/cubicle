@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { planMarkdown } from "../../src/server/core/plan.js";
-import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "../../src/server/core/pr-health.js";
+import { checkOutsideReason, checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "../../src/server/core/pr-health.js";
 import { initialState } from "../../src/server/core/team.js";
 import { parseHealth } from "../../src/server/workspace/git.js";
 import type { Task } from "../../src/shared/types.js";
@@ -58,6 +58,79 @@ describe("what Cubicle does with it", () => {
     expect(checksNotice(task, ["test (22)"])).toMatch(/^CI is failing on PR #4 for task_1 "Add search": test \(22\)\.[\s\S]*open_pull_request again/);
     expect(conflictsNotice(task, ["src/a.ts"], "main")).toMatch(/has merge conflicts with main[\s\S]*- src\/a\.ts[\s\S]*<<<<<<</);
     expect(conflictsNotice(task, [], "main")).toMatch(/went cleanly/);
+  });
+});
+
+// What Vercel posted on PR #93: a commit status, which gh returns as a StatusContext.
+const vercel = {
+  __typename: "StatusContext",
+  context: "Vercel",
+  state: "FAILURE",
+  description: 'Resource is limited - try again in 24 hours (more than 100, code: "api-deployments-free-per-day").',
+  targetUrl: "https://vercel.com/docs/limits",
+};
+const testJob = { __typename: "CheckRun", name: "test", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/o/r/actions/runs/1/job/2" };
+const status = (description: string) => ({ context: "ci", state: "FAILURE", description });
+
+describe("a check that failed for a reason outside the code", () => {
+  it("knows Vercel's daily deploy limit", () => {
+    expect(checkOutsideReason(vercel)).toBe("the service's deploy limit was reached");
+    expect(checkOutsideReason({ ...vercel, description: "Resource is limited - try again in 24 hours" })).toBe("the service's deploy limit was reached");
+    expect(checkOutsideReason({ ...vercel, description: "", targetUrl: "https://vercel.com/x?code=api-deployments-free-per-day" })).not.toBeNull();
+  });
+
+  it("treats a failed GitHub Actions test job as the code's", () => {
+    expect(checkOutsideReason(testJob)).toBeNull();
+  });
+
+  it.each([
+    ["API rate limit exceeded for this account", "the service's rate limit was hit"],
+    ["Deployment rate limited, retry in 24 hours", "the service's rate limit was hit"],
+    ["Monthly quota exceeded", "the service's quota or plan limit was reached"],
+    ["You have reached your usage limit", "the service's quota or plan limit was reached"],
+    ["Canceled by Ignored Build Step", "the service cancelled the check"],
+    ["Deployment was skipped", "the service skipped the check"],
+  ])("knows %j", (description, reason) => {
+    expect(checkOutsideReason(status(description))).toBe(reason);
+  });
+
+  it.each([
+    "",
+    "Deployment has failed",
+    "2 tests failed: rate limit exceeded",
+    "Bundle size quota exceeded",
+    "should reject when the rate limit is exceeded",
+    "3 skipped, 1 failed",
+    "Add a rate limit to the API",
+  ])("blames the code when unsure: %j", (description) => {
+    expect(checkOutsideReason(status(description))).toBeNull();
+  });
+
+  it("blames the code for a check run, even a cancelled one, and for a status with no text", () => {
+    expect(checkOutsideReason({ ...testJob, conclusion: "CANCELLED" })).toBeNull();
+    expect(checkOutsideReason({ context: "ci", state: "FAILURE" })).toBeNull();
+  });
+
+  it("counts it as not run, so the other checks decide", () => {
+    const health = parseHealth({ statusCheckRollup: [vercel, { ...testJob, conclusion: "SUCCESS" }] });
+    expect(health).toMatchObject({ checks: "passing", failing: [], outside: [{ name: "Vercel", reason: "the service's deploy limit was reached" }] });
+    expect(withReadiness(health).ready).toBe(true);
+    expect(parseHealth({ statusCheckRollup: [vercel] })).toMatchObject({ checks: "none", failing: [] });
+    expect(parseHealth({ statusCheckRollup: [vercel, { name: "test", status: "IN_PROGRESS" }] }).checks).toBe("pending");
+    expect(parseHealth({ statusCheckRollup: [vercel, testJob] })).toMatchObject({ checks: "failing", failing: ["test"] });
+  });
+
+  it("keeps a failure it can't read as a failure", () => {
+    expect(parseHealth({ statusCheckRollup: [{ context: "ci", state: "ERROR", description: 42 }] })).toMatchObject({ checks: "failing", failing: ["ci"] });
+  });
+
+  it("notices when it appears or clears, including on a task saved without the field", () => {
+    const saved = withReadiness(healthy);
+    const limited = withReadiness({ ...healthy, outside: [{ name: "Vercel", reason: "r" }] });
+    expect(saved.outside).toBeUndefined();
+    expect(samePr(saved, limited)).toBe(false);
+    expect(samePr(limited, saved)).toBe(false);
+    expect(samePr(saved, withReadiness(healthy))).toBe(true);
   });
 });
 

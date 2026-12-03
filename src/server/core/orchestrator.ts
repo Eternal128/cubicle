@@ -37,6 +37,8 @@ export interface OrchestratorOptions {
   costPolicy?: () => { profile: CostProfile; teamModel: string | null };
   /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
   agentSkills?: () => boolean;
+  /** The agent's task, spec and rules again, for the turn after its context was compacted. */
+  reground?: (agentId: string) => Promise<string>;
 }
 
 const BUBBLE_MAX = 80;
@@ -53,6 +55,10 @@ export class Orchestrator {
    * end, and by then opening the PR or handing back a check has freed the agent.
    */
   private turnTask = new Map<string, string>();
+  /** Agents whose context was compacted, with the task they held then. Their next turn gets it again. */
+  private compacted = new Map<string, string>();
+  /** Failed tries at re-sending each agent's task after a compaction. */
+  private regroundFailures = new Map<string, number>();
   /** Cubicle is closing and leaving the agents to finish: start nothing new. */
   private detached = false;
 
@@ -164,7 +170,8 @@ export class Orchestrator {
   restart(agentId: string) {
     const agent = this.requireAgent(agentId);
     this.turns.get(agent.id)?.abort();
-    this.store.updateAgent(agent.id, { sessionId: null, paused: false, status: this.store.running ? "idle" : "off", activity: null });
+    this.compacted.delete(agent.id); // a fresh session has nothing compacted: the restart notice says where to start
+    this.store.updateAgent(agent.id, { sessionId: null, context: undefined, paused: false, status: this.store.running ? "idle" : "off", activity: null });
     this.store.log(agent.id, "system", "Restarted with a fresh session");
     const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
     if (task && (task.status === "assigned" || task.status === "in_progress")) {
@@ -202,6 +209,8 @@ export class Orchestrator {
     this.turns.get(agentId)?.abort();
     this.inboxes.delete(agentId);
     this.budgetWarned.delete(agentId);
+    this.compacted.delete(agentId);
+    this.regroundFailures.delete(agentId);
   }
 
   /**
@@ -344,9 +353,9 @@ export class Orchestrator {
   private freshSessionForNewTask(agent: Agent): Agent {
     if (agent.role === "lead" || !agent.sessionId || !agent.taskId || agent.sessionTaskId === agent.taskId) return agent;
     if (agent.sessionTaskId === undefined) return agent; // a session from before Cubicle tracked this: it's labelled on this turn
-    this.store.updateAgent(agent.id, { sessionId: null, sessionTaskId: null });
+    this.store.updateAgent(agent.id, { sessionId: null, sessionTaskId: null, context: undefined });
     this.store.log(agent.id, "system", `Fresh session for ${agent.taskId}`);
-    return { ...agent, sessionId: null, sessionTaskId: null };
+    return { ...agent, sessionId: null, sessionTaskId: null, context: undefined };
   }
 
   /** This turn's model and effort, from the cost profile. */
@@ -392,9 +401,10 @@ export class Orchestrator {
       const onTask = store.agent(agent.id)?.taskId;
       if (onTask) this.turnTask.set(agent.id, onTask);
       else this.turnTask.delete(agent.id);
+      const again = await this.regrounding(agent.id);
       return await this.consume(agent, this.runtime.runTurn({
         agent: { ...agent },
-        prompt: turnPrompt(agent, inbox),
+        prompt: turnPrompt(agent, [...again, ...inbox]),
         brief,
         cwd,
         mcpUrl: this.options.mcpUrl(agent.id),
@@ -409,6 +419,36 @@ export class Orchestrator {
       store.log(agent.id, "error", (error as Error).message);
     }
     this.finishTurn(agent, failed, controller);
+  }
+
+  /**
+   * After a compaction: the agent's task again, once, ahead of this turn's mail.
+   * Nothing if it has since been freed or moved to another task. A failure is
+   * logged and tried again next turn, without losing this turn's mail.
+   */
+  private async regrounding(agentId: string): Promise<InboxItem[]> {
+    const taskId = this.compacted.get(agentId);
+    if (!taskId || !this.options.reground) return [];
+    if (this.store.agent(agentId)?.taskId !== taskId) {
+      this.compacted.delete(agentId);
+      return [];
+    }
+    try {
+      const text = await this.options.reground(agentId);
+      this.compacted.delete(agentId);
+      this.regroundFailures.delete(agentId);
+      return [{ from: "Cubicle", text }];
+    } catch (error) {
+      // One more try on the next turn, then give up: a failure that keeps happening (a branch
+      // gone, say) shouldn't log on every turn the agent takes.
+      const tries = (this.regroundFailures.get(agentId) ?? 0) + 1;
+      if (tries >= 2) {
+        this.compacted.delete(agentId);
+        this.regroundFailures.delete(agentId);
+      } else this.regroundFailures.set(agentId, tries);
+      this.store.log(agentId, "error", `Couldn't re-send the task: ${(error as Error).message}`);
+      return [];
+    }
   }
 
   /** Applies a turn's events until it ends, then settles the agent's status. */
@@ -454,7 +494,26 @@ export class Orchestrator {
         // The task this session works on: a builder's or checker's next task starts a new one.
         const agent = store.agent(agentId);
         const sessionTaskId = agent && agent.role !== "lead" ? (this.turnTask.get(agentId) ?? agent.taskId) : null;
-        store.updateAgent(agentId, { sessionId: event.sessionId, sessionTaskId });
+        const stale = agent?.sessionId !== event.sessionId ? { context: undefined } : {};
+        store.updateAgent(agentId, { sessionId: event.sessionId, sessionTaskId, ...stale });
+        return false;
+      }
+      case "context": {
+        const last = store.agent(agentId)?.context;
+        // The window size arrives when a turn ends: keep it while the model is the same.
+        const window = last && last.model === event.model ? last.window : null;
+        store.updateAgent(agentId, { context: { used: event.used, model: event.model, window } });
+        return false;
+      }
+      case "context_window": {
+        const last = store.agent(agentId)?.context;
+        if (last?.model === event.model) store.updateAgent(agentId, { context: { ...last, window: event.window } });
+        return false;
+      }
+      case "compaction": {
+        const taskId = store.agent(agentId)?.taskId;
+        if (taskId) this.compacted.set(agentId, taskId);
+        store.log(agentId, "system", "Context compacted");
         return false;
       }
       case "thinking":
