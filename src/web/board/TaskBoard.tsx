@@ -13,12 +13,14 @@ export function TaskBoard({
   tasks,
   agents,
   onSelectAgent,
+  onWhyMerge,
   onClose,
   readOnly = false,
 }: {
   tasks: Task[];
   agents: Agent[];
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
   onClose?: () => void;
   /** Replay: the board as it was, with nothing that acts on the live team. */
   readOnly?: boolean;
@@ -62,6 +64,7 @@ export function TaskBoard({
                     tasks={tasks}
                     agent={agents.find((a) => a.id === task.assigneeId)}
                     onSelectAgent={onSelectAgent}
+                    onWhyMerge={onWhyMerge}
                     onDiff={setDiffId}
                     readOnly={readOnly}
                   />
@@ -105,6 +108,7 @@ function TaskCard({
   tasks,
   agent,
   onSelectAgent,
+  onWhyMerge,
   onDiff,
   readOnly = false,
 }: {
@@ -112,6 +116,7 @@ function TaskCard({
   tasks: Task[];
   agent: Agent | undefined;
   onSelectAgent: (id: string) => void;
+  onWhyMerge: (taskId: string) => void;
   onDiff: (taskId: string) => void;
   readOnly?: boolean;
 }) {
@@ -136,6 +141,19 @@ function TaskCard({
       {task.spec && <SpecSummary task={task} />}
       {task.checks && task.checks.length > 0 && <Checks checks={task.checks} />}
       {task.status === "review" && task.pr && <PrBadges pr={task.pr} />}
+      {task.status === "review" &&
+        task.pr?.outside?.map((c) => (
+          <p key={c.name} className="card-waits">
+            {c.name} check failed for a reason outside the code: {c.reason}
+          </p>
+        ))}
+      {task.status === "review" && task.prUrl && (
+        <p className="card-why">
+          <button className="btn small" aria-haspopup="dialog" aria-label={`Why merge? ${task.title}`} onClick={() => onWhyMerge(task.id)}>
+            Why merge?
+          </button>
+        </p>
+      )}
       <div className="card-meta">
         {agent ? (
           <button className="chip" onClick={() => onSelectAgent(agent.id)} title={`Open ${agent.name}'s activity`}>

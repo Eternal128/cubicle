@@ -3,6 +3,7 @@
 // team and an in-memory repo. No server, no API key, nothing leaves the page.
 // This is the ports-and-adapters design paying off (docs/decisions/003).
 import { Orchestrator } from "../../server/core/orchestrator.js";
+import { StallWatch } from "../../server/core/stalls.js";
 import { Store } from "../../server/core/store.js";
 import { initialState } from "../../server/core/team.js";
 import { ToolError, ToolHost } from "../../server/core/tool-host.js";
@@ -10,7 +11,7 @@ import { TransitionError } from "../../server/core/tasks.js";
 import { ScriptedRuntime } from "../../server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../server/workspace/memory.js";
 import { CHECKERS } from "../../shared/checkers.js";
-import { commentBody, type CommentInput, configSchema, type Settings } from "../../shared/schemas.js";
+import { commentBody, type CommentInput, configSchema, type MessageMode, type Settings } from "../../shared/schemas.js";
 import type { HistoryEvent, Issue, ServerEvent, SetupCheck, TaskDiff } from "../../shared/types.js";
 import { recordHistory } from "../../server/core/history.js";
 import { applySettings, currentSettings } from "../../server/core/settings.js";
@@ -33,6 +34,7 @@ const EVERY_CHECKER = Object.fromEntries(CHECKERS.map((c) => [c.role, { enabled:
 const workspace = new MemoryWorkspace(undefined, undefined, {
   autoMergeMs: AUTO_MERGE_MS,
   reviewFirstPrMs: REVIEW_MS,
+  outsideFailureOnPr: 2,
   readyToMerge: (url) => store.tasks().some((t) => t.prUrl === url && t.status === "review"),
 });
 const store = Store.load(initialState(workspace.repoName, 2, true, undefined, EVERY_CHECKER), null);
@@ -46,8 +48,15 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
   resumePlan: () => tools?.resumePlan(),
+  reground: (agentId) => tools!.reground(agentId),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
   costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),
+  onToolCall: (agentId) => stalls.toolCall(agentId),
+});
+const stalls = new StallWatch(store, {
+  minutes: () => config.nudgeAfterMinutes,
+  now: Date.now,
+  nudge: (agentId) => host.nudge(agentId, "Cubicle"),
 });
 let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
 const host = new ToolHost(
@@ -68,6 +77,7 @@ store.setStack(DEMO_STACK);
 const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 
 setInterval(() => {
+  stalls.check();
   if (store.tasksWithStatus("review", "checks").length > 0 || store.tasks().some((t) => t.pendingComments?.length)) void host.syncPullRequests();
 }, PR_SYNC_MS);
 
@@ -95,10 +105,10 @@ const ensureRunning = () => {
 export const actions = {
   start: () => attempt(() => orchestrator.start()),
   stop: () => attempt(() => orchestrator.stop()),
-  send: (text: string, to?: string) =>
+  send: (text: string, to?: string, mode?: MessageMode) =>
     attempt(() => {
       ensureRunning();
-      host.humanMessage(text, to);
+      host.humanMessage(text, to, mode);
     }),
   answer: (id: string, answer: string) => attempt(() => host.answer(id, answer)),
   nudge: (agentId: string) =>

@@ -11,12 +11,18 @@ const text = (max: number) => z.string().trim().min(1, "Can't be empty").max(max
 
 // ---- REST (UI → server) ----
 
+/** "ask": just answer me. "build": go and get it built (what a message without a mode means). */
+export const messageMode = z.enum(["ask", "build"]);
+export type MessageMode = z.infer<typeof messageMode>;
+
 export const sendMessageBody = z.strictObject({
   /** An agent id. Defaults to the lead. */
   to: z.string().optional(),
   text: text(4000),
   /** Makes the message one ticket, built in parts and shipped on this branch (Cubicle checks the name). */
   branch: z.string().trim().min(1).max(120).optional(),
+  /** Left out: "build". A ticket (a message with a branch) is always built. */
+  mode: messageMode.optional(),
 });
 export type SendMessageBody = z.infer<typeof sendMessageBody>;
 
@@ -278,14 +284,17 @@ export const teamMemberSchema = z.strictObject({
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
-/** Which coding agent CLI runs each turn. Codex is experimental: see docs/decisions/022-codex-runtime.md. */
-export const RUNTIMES = ["claude", "codex"] as const;
+/**
+ * Which coding agent runs each turn. "agent-sdk" is Claude Code through the Agent SDK, paid from an
+ * API key (docs/decisions/025-agent-sdk-runtime.md). Codex is experimental: docs/decisions/022-codex-runtime.md.
+ */
+export const RUNTIMES = ["claude", "agent-sdk", "codex"] as const;
 export type RuntimeKind = (typeof RUNTIMES)[number];
 
 export const configSchema = z
   .strictObject({
-    /** "claude" (Claude Code, the default) or "codex" (OpenAI's Codex CLI, experimental). One choice for the whole team. */
-    runtime: z.enum(RUNTIMES, { message: `runtime is "claude" or "codex".` }).default("claude"),
+    /** "claude" (Claude Code, the default), "agent-sdk" (Claude Code through the Agent SDK, on an API key) or "codex" (OpenAI's Codex CLI, experimental). One choice for the whole team. */
+    runtime: z.enum(RUNTIMES, { message: `runtime is "claude", "agent-sdk" or "codex".` }).default("claude"),
     workers: z.number().int().min(1).max(MAX_WORKERS).default(2),
     /** Name, specialty and model per worker seat. Its length sets the team size when given. */
     team: z.array(teamMemberSchema).min(1).max(MAX_WORKERS).optional(),
@@ -302,12 +311,16 @@ export const configSchema = z
     turnBudgetUsd: z.number().positive().max(50).default(1),
     /** Max total spend per agent, in USD. At the cap the agent stops and asks you. */
     agentBudgetUsd: z.number().positive().max(500).default(5),
+    /** The longest Cubicle waits for a rate limit to reset by itself, in hours. Further off, it asks you. */
+    rateLimitMaxWaitHours: z.number().positive().max(168).default(6),
     /** Extra Claude Code tool rules for workers, e.g. "Bash(make test:*)". */
     workerAllowedTools: z.array(z.string()).default([]),
     /** The branch new work starts from. Defaults to the repo's current branch. */
     baseBranch: z.string().optional(),
     /** A name for the office, shown on the sign and in the tab. */
     officeName: z.string().trim().max(40).optional(),
+    /** An agent with no tool call on its task for this long gets one nudge, then an action item for you. */
+    nudgeAfterMinutes: z.number().positive().max(1440).default(10),
     /** Extra MCP servers agents can use, by name. */
     mcpServers: mcpServers.default({}),
     /** Environment variables for every agent's Claude Code process (API keys for tests, say). */
