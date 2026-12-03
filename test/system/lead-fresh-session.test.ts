@@ -54,9 +54,10 @@ describe("the lead's fresh session", () => {
     orchestrator.notify("lead", "human", "Second");
     await orchestrator.whenIdle();
     expect(turns[1]!.agent.sessionId).toBeNull();
-    expect(turns[1]!.prompt.startsWith("Your session was reset")).toBe(true);
+    // The board is the first item in the inbox, ahead of the mail (as the task re-send after a compaction is).
+    expect(turns[1]!.prompt.startsWith("New in your inbox:\n\nFrom Cubicle:\nYour session was reset")).toBe(true);
     expect(turns[1]!.prompt).toContain(BOARD);
-    expect(turns[1]!.prompt).toContain("Second");
+    expect(turns[1]!.prompt.indexOf(BOARD)).toBeLessThan(turns[1]!.prompt.indexOf("Second"));
     expect(lead(store).sessionId).toBe("s2");
   });
 
