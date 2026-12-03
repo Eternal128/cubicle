@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/core/team.js";
 import { configSchema } from "../../src/shared/schemas.js";
-import { pickTaskFor, skillFor } from "../../src/shared/skills.js";
+import { pickTaskFor, SKILL_KEYS, SKILLS, skillFor, skillTitle } from "../../src/shared/skills.js";
 
 const t = (title: string, description = "") => ({ title, description });
 
@@ -31,6 +31,12 @@ describe("worker specialties", () => {
     expect(pickTaskFor("backend", tasks)?.title).toBe("Tidy things up");
     expect(pickTaskFor("backend", [tasks[0]!])?.title).toBe("Add tests for the cart total");
     expect(pickTaskFor("docs", [])).toBeUndefined();
+  });
+
+  it("titles every specialty, and calls a worker without one a Generalist", () => {
+    for (const key of SKILL_KEYS) expect(skillTitle(key)).toBe(SKILLS[key].title);
+    expect(skillTitle(null)).toBe("Generalist");
+    expect(skillTitle(undefined)).toBe("Generalist");
   });
 
   it("lets the config name each worker, pick their specialty and model", () => {
