@@ -135,7 +135,7 @@ export function hostNpmCache(sandbox: SandboxSettings | undefined, shell: Record
   return shell.npm_config_cache ?? shell.NPM_CONFIG_CACHE ?? join(homedir(), ".npm");
 }
 
-/** Newer Claude Code flagsCubicle uses when the installed version has them. */
+/** Newer Claude Code flags Cubicle uses when the installed version has them. */
 export interface ClaudeFlags {
   /** --effort: how hard the model thinks (the cost profile's per-role effort). */
   effort: boolean;
@@ -198,7 +198,7 @@ export function serversFor(role: Role, servers: Record<string, McpServer> = {}):
 export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { agent?: Pick<TurnRequest["agent"], "role"> }, extra: Record<string, McpServer> = {}, npmCache?: string): string {
   const servers: Record<string, unknown> = {};
   for (const [name, s] of request.agent ? serversFor(request.agent.role, extra) : []) {
-    servers[name] = "command" in s ? { type: "stdio", command: s.command, args: s.args, env: npmCache ? { npm_config_cache: npmCache, ...s.env } : s.env } :{ type: "http", url: s.url, headers: s.headers };
+    servers[name] = "command" in s ? { type: "stdio", command: s.command, args: s.args, env: npmCache ? { npm_config_cache: npmCache, ...s.env } : s.env } : { type: "http", url: s.url, headers: s.headers };
   }
   servers[MCP_SERVER_NAME] = { type: "http", url: request.mcpUrl, headers: { Authorization: `Bearer ${request.mcpToken}` } };
   return JSON.stringify({ mcpServers: servers });

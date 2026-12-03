@@ -65,7 +65,7 @@ describe("the sandbox", () => {
     expect(hostNpmCache(undefined, {})).toBeUndefined();
   });
 
-  it("matches sites exactly,or by a *. entry for subdomains", () => {
+  it("matches sites exactly, or by a *. entry for subdomains", () => {
     const list = ["registry.npmjs.org", "*.stripe.com"];
     expect(allows(list, "registry.npmjs.org")).toBe(true);
     expect(allows(list, "api.stripe.com")).toBe(true);
