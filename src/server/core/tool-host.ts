@@ -1263,14 +1263,14 @@ export class ToolHost {
     this.notify(to.id, "human", text, message.id);
   }
 
-  /** The human asks a stuck or idle agent to carry on. */
-  nudge(agentId: string): void {
+  /** Asks a stuck or idle agent to carry on: the human's button, or Cubicle when it spots a stall. */
+  nudge(agentId: string, from: "human" | "Cubicle" = "human"): void {
     const agent = this.agent(agentId);
     const text = agent.taskId
       ? "Please carry on with your task from where you left off. If something is blocking you, say what with ask_human."
       : "Anything you need from me? If not, carry on.";
-    const message = this.store.addMessage("human", agent.id, text);
-    this.notify(agent.id, "human", text, message.id);
+    const message = this.store.addMessage(from, agent.id, text);
+    this.notify(agent.id, from, text, message.id);
   }
 
   async answer(itemId: string, answer: string): Promise<void> {

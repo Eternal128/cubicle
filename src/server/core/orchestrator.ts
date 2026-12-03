@@ -37,6 +37,8 @@ export interface OrchestratorOptions {
   costPolicy?: () => { profile: CostProfile; teamModel: string | null };
   /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
   agentSkills?: () => boolean;
+  /** An agent called a tool: what the stall watch counts as activity. */
+  onToolCall?: (agentId: string) => void;
 }
 
 const BUBBLE_MAX = 80;
@@ -465,6 +467,7 @@ export class Orchestrator {
         store.updateAgent(agentId, { status: "thinking", activity: bubble(event.text) });
         return false;
       case "tool":
+        this.options.onToolCall?.(agentId);
         store.log(agentId, "tool", event.summary);
         store.updateAgent(agentId, { status: "working", activity: event.summary });
         return false;

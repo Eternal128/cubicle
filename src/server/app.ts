@@ -21,6 +21,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import type { CubicleConfig } from "../shared/schemas.js";
 import { Orchestrator } from "./core/orchestrator.js";
+import { StallWatch } from "./core/stalls.js";
 import { type Persistence, Store } from "./core/store.js";
 import { initialState } from "./core/team.js";
 import { ToolHost } from "./core/tool-host.js";
@@ -207,6 +208,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     resumePlan: () => tools?.resumePlan(),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
     agentSkills: () => liveConfig.agentSkills,
+    onToolCall: (agentId) => stalls.toolCall(agentId),
+  });
+  const stalls = new StallWatch(store, {
+    minutes: () => liveConfig.nudgeAfterMinutes,
+    now: Date.now,
+    nudge: (agentId) => tools?.nudge(agentId, "Cubicle"),
   });
   tools = new ToolHost(
     store,
@@ -276,6 +283,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const resumed = orchestrator.reattach();
 
   const sync = setInterval(() => {
+    stalls.check();
     // Checks also settle without a PR link (no GitHub remote), so they count too.
     if (store.tasksWithStatus("checks").length > 0 || store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
   }, syncMs);

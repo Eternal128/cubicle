@@ -3,6 +3,7 @@
 // team and an in-memory repo. No server, no API key, nothing leaves the page.
 // This is the ports-and-adapters design paying off (docs/decisions/003).
 import { Orchestrator } from "../../server/core/orchestrator.js";
+import { StallWatch } from "../../server/core/stalls.js";
 import { Store } from "../../server/core/store.js";
 import { initialState } from "../../server/core/team.js";
 import { ToolError, ToolHost } from "../../server/core/tool-host.js";
@@ -44,6 +45,12 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   resumePlan: () => tools?.resumePlan(),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
   costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),
+  onToolCall: (agentId) => stalls.toolCall(agentId),
+});
+const stalls = new StallWatch(store, {
+  minutes: () => config.nudgeAfterMinutes,
+  now: Date.now,
+  nudge: (agentId) => host.nudge(agentId, "Cubicle"),
 });
 let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
 const host = new ToolHost(
@@ -64,6 +71,7 @@ store.setStack(DEMO_STACK);
 const consoles = new DemoConsoles((id) => store.agent(id)?.branch ?? null);
 
 setInterval(() => {
+  stalls.check();
   if (store.tasksWithStatus("review", "checks").length > 0) void host.syncPullRequests();
 }, PR_SYNC_MS);
 
