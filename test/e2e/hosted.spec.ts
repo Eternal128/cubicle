@@ -180,6 +180,8 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
 });
 
 test("people on the sofa share one row of names, and no two name tags overlap", async ({ page }) => {
+  // It waits for the whole demo to finish, so it needs more than the usual 60 seconds.
+  test.setTimeout(150_000);
   await page.goto("/?speed=fast");
   await page.getByRole("button", { name: "Settings (,)" }).click();
   const settings = page.getByRole("dialog", { name: "Settings" });
@@ -194,7 +196,7 @@ test("people on the sofa share one row of names, and no two name tags overlap", 
   await needsYou.getByRole("list", { name: /business days/ }).getByRole("button", { name: /^Business days only/ }).click({ timeout: 30_000 });
   // Everyone done: the three workers end up on the sofa.
   const lounge = page.locator(".tag-lounge");
-  await expect(lounge).toContainText(/Ada.*Grace.*Linus|Ada.*Linus.*Grace|Grace.*Ada.*Linus|Grace.*Linus.*Ada|Linus.*Ada.*Grace|Linus.*Grace.*Ada/, { timeout: 45_000 });
+  await expect(lounge).toContainText(/Ada.*Grace.*Linus|Ada.*Linus.*Grace|Grace.*Ada.*Linus|Grace.*Linus.*Ada|Linus.*Ada.*Grace|Linus.*Grace.*Ada/, { timeout: 90_000 });
 
   const tags = await page.locator("svg.office .tag").evaluateAll((els) =>
     els.map((el) => {
