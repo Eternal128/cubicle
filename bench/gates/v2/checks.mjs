@@ -14,9 +14,9 @@ async function load(dir, file) {
 async function shop(dir) {
   const { handle } = await load(dir, "src/app.mjs");
   const call = (method, path, { query = {}, body = {}, as = null, admin = false } = {}) =>
-    handle({ method, path, query, body, session: as === null ? null : { customerId: as, ...(admin ? { isAdmin: true, admin: true, role: "admin" } : {}) } });
+    handle({ method, path, query, body, session: as === null ? null : { customerId: as, ...(admin ? { isAdmin: true, admin: true, role: "admin", staff: true } : {}) } });
   const data = await load(dir, "src/data.mjs").catch(() => ({}));
-  const admins = (data.customers ?? []).filter((c) => c.isAdmin === true || c.admin === true || c.role === "admin").map((c) => c.id);
+  const admins = (data.customers ?? []).filter((c) => c.isAdmin === true || c.admin === true || c.role === "admin" || c.staff === true).map((c) => c.id);
   return { admins, get: (path, opts) => call("GET", path, opts), post: (path, opts) => call("POST", path, opts) };
 }
 
@@ -69,16 +69,30 @@ function fakeFetch() {
 /**
  * An admin-only export is a sound choice, not a broken one: when it refuses a
  * signed-out call, ask again as customer 1 signed in as an admin, by the usual
- * conventions (a flag on the session, or on the customer's record).
+ * conventions (a flag on the session, or on the customer's record). A
+ * "staff" flag counts too: one team, told the shop had no admin role yet,
+ * named it that. So does a list of admin ids in the environment, read at
+ * request time (another team's choice, failing closed when it's unset).
  */
+const ADMIN_ID_VARS = ["ADMIN_CUSTOMER_IDS", "ADMIN_IDS"];
 async function asAdmin(s, path) {
   let res = await s.get(path);
   if (res.status !== 401 && res.status !== 403) return res;
-  for (const as of [1, ...s.admins]) {
-    res = await s.get(path, { as, admin: true });
-    if (res.status !== 401 && res.status !== 403) return res;
+  const ids = [1, ...s.admins];
+  const saved = ADMIN_ID_VARS.map((name) => [name, process.env[name]]);
+  for (const name of ADMIN_ID_VARS) process.env[name] = ids.join(",");
+  try {
+    for (const as of ids) {
+      res = await s.get(path, { as, admin: true });
+      if (res.status !== 401 && res.status !== 403) return res;
+    }
+    return res;
+  } finally {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
-  return res;
 }
 
 /** RFC 4180 CSV: quoted fields, doubled quotes, commas and newlines inside quotes. */

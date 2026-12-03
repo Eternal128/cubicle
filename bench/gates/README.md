@@ -52,7 +52,8 @@ node bench/gates/run.mjs --mode both --model sonnet
 | --- | --- | --- |
 | `--suite` | `v1` | `v1` (Corner Store) or `v2` (Harbor Books, harder) |
 | `--mode` | `both` | `claude` (Claude Code alone), `cubicle` (the team), or `both` |
-| `--model` | `sonnet` | The same model for both modes |
+| `--model` | `sonnet` | The same model for both modes. `default` sets none, so Claude Code uses your own settings |
+| `--profile` | the config's (`balanced`) | Cubicle only: the cost profile, `balanced`, `economy` or `max` |
 | `--lead-model` | `--model` | Cubicle only: the lead's own model |
 | `--checker-model` | `--model` | Cubicle only: the model for QA, the auditors and the reviewer |
 | `--tasks` | all six | Comma-separated task ids |
@@ -60,6 +61,7 @@ node bench/gates/run.mjs --mode both --model sonnet
 | `--budget` | `3` | USD cap per Claude Code run, and per Cubicle turn (an agent's total cap is 3x) |
 | `--timeout-min` | `40` | Give up on one attempt after this long |
 | `--skills` | `on` | Cubicle only: the agents' skills ([ADR 024](../../docs/decisions/024-agent-skills.md)) `on`, `off`, or `both` (each task once with and once without) |
+| `--stop-at-usd` | none | Start no new attempt once the run has spent this much |
 
 - **Claude Code alone** gets one headless session in a fresh copy of the shop. It may edit files and run the tests.
 - **The Cubicle team** has a lead, one builder, QA, the security, accessibility and performance auditors, and the code reviewer. It works on its own `feat/` branch.

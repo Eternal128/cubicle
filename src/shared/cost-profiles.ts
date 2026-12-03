@@ -3,15 +3,17 @@
 // seat, the lead or the whole team always wins over it. Pure data plus one
 // pure function, shared by the server and the Settings window.
 //
-// The idea: keep the strongest model where one decision steers a lot of work
-// (the lead's plan, the last review, a security audit), and give the bulk
-// work (building, testing, routine audits) a cheaper model at medium effort.
-// Cubicle's own checks verify that work, and a builder whose work is sent
-// back tries again at a higher effort, so thinking goes where a check has
-// shown the task is hard.
+// The idea: keep the strongest model for the security audit, where a miss
+// costs most, and give the rest of the work a cheaper model. Cubicle's own
+// checks verify that work, and a builder whose work is sent back tries again
+// at a higher effort, so thinking goes where a check has shown the task is
+// hard. On the gate benchmark, Economy (the default) was clean on 12 of 12
+// tasks for 56% of what every agent on Opus cost; Balanced, which also keeps
+// Opus for the lead and the reviewer, was clean too, for 72%.
 import type { Role } from "./types.js";
 
-export const COST_PROFILES = ["balanced", "economy", "max"] as const;
+/** The default first: Economy, measured in bench/gates/RESULTS.md (Runs 4 to 6). */
+export const COST_PROFILES = ["economy", "balanced", "max"] as const;
 export type CostProfile = (typeof COST_PROFILES)[number];
 
 /** Claude Code's effort levels, lowest first. */
@@ -50,13 +52,13 @@ export const PROFILE_TABLE: Record<Exclude<CostProfile, "max">, Record<Role, Rol
 
 /** What the Settings window says about each profile. */
 export const PROFILE_INFO: Record<CostProfile, { label: string; help: string }> = {
-  balanced: {
-    label: "Balanced (recommended)",
-    help: "Opus plans, does the last review and audits security. Sonnet builds, tests and does the other audits, at medium effort. Work that's sent back is redone at high effort.",
-  },
   economy: {
-    label: "Economy",
-    help: "Sonnet for everyone but the security audit, at low effort, stepping up each time work is sent back. For small, well-tested repos.",
+    label: "Economy (recommended)",
+    help: "Sonnet for everyone but the security audit, which stays on Opus. Builders start at low effort and step up each time work is sent back. On Cubicle's benchmark it did every task Max did, for about half the cost.",
+  },
+  balanced: {
+    label: "Balanced",
+    help: "Opus also plans and does the last review. Sonnet builds, tests and does the other audits, at medium effort, and redoes sent-back work at high effort. About 70% of Max's cost.",
   },
   max: {
     label: "Max",

@@ -6,14 +6,19 @@
 //   (waiting)  (specced)                            (QA…)    (you)
 //
 // plus the way back: reassigning, checks or reviews sending work back to the
-// builder, and a closed PR going back to assigned.
+// builder, and a closed PR going back to assigned. A part of a ticket goes
+// from in progress straight to done: Cubicle folded it into the ticket's
+// branch, and the ticket as a whole goes through checks and review.
+//
+// A ticket itself waits in the backlog while its parts are built, then moves
+// on like any task once Cubicle has assembled it.
 import type { Task, TaskStatus } from "../../shared/types.js";
 
 const ALLOWED: Record<TaskStatus, readonly TaskStatus[]> = {
   backlog: ["spec_ready"],
   spec_ready: ["assigned", "backlog"],
   assigned: ["in_progress", "checks", "review", "spec_ready"],
-  in_progress: ["checks", "review", "assigned", "spec_ready"],
+  in_progress: ["checks", "review", "assigned", "spec_ready", "done"], // done: a part folded into its ticket
   checks: ["review", "in_progress", "assigned", "done"], // in_progress: a check sent it back; done: you merged it anyway
   review: ["done", "assigned", "in_progress"], // in_progress: review feedback went back to the author
   done: [],

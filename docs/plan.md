@@ -144,6 +144,7 @@ cubicle/
 ├── docs/
 │   ├── plan.md                  This file
 │   ├── decisions/               Architecture decision records (ADRs), one per big choice
+│   │   └── blog/                Long-form posts on the hard decisions: options, evidence, costs
 │   └── screenshots/
 ├── .githooks/                   commit-msg + pre-push: feat/ branches, no AI trailers
 ├── .github/workflows/ci.yml     typecheck · test · build · e2e on every PR
@@ -240,6 +241,8 @@ Each gets a short ADR in `docs/decisions/`.
 | 013 | **A QA tester whose work Cubicle checks** | QA writes tests against the spec; Cubicle checks test-only changes, runs the tests itself, and guards QA's tests from builders. (Bet) |
 | 018 | **A code reviewer whose verdict Cubicle checks** | After QA, a read-only reviewer judges the diff against the spec; Cubicle checks the verdict matches the findings and the branch didn't change. (Bet) |
 | 019 | **Auditors, and a room for every checker** | Security, accessibility and performance auditors share the reviewer's checked hand-back; tasks reach the ones they need, in a fixed order. Each checker gets a room; speech shows as one caption line. (Bet) |
+| 023 | **Tickets** | One branch you name, built in parts by every worker at once. Cubicle folds each finished part in, then checks the whole branch and opens one PR. (Proposed) |
+| 024 | **Skills for every agent** | Each role gets Cubicle's editions of agent-skills: a method for how it works, loaded only when needed. The brief wins where a skill disagrees. (Proposed) |
 
 ---
 

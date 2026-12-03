@@ -13,7 +13,7 @@ import { type CliCommand, parseCli } from "./cli-args.js";
 import { loadConfig } from "./config.js";
 import { buildReport, formatReport, reportCsvFiles } from "./core/report.js";
 import { readHistory, writeCsvFiles } from "./report-files.js";
-import { formatChecks, runChecks } from "./doctor.js";
+import { type CheckOptions, formatChecks, runChecks } from "./doctor.js";
 import { realOffice, removeServerFile, writeServerFile } from "./bridge/office.js";
 import { createTeamBridge } from "./bridge/team-bridge.js";
 import { logError, setLogFile } from "./log.js";
@@ -27,6 +27,9 @@ An AI dev team that checks its own work, in an office you can watch.
 Usage
   cubicle [options]              Start the office for this repo
   cubicle "<request>" [options]  Start it with the team already on your request
+  cubicle --branch <name> "<ticket>"
+                                 One ticket, on a branch you name: the whole team
+                                 builds it in parts, and it ships as one PR
   cubicle doctor [--repo p]      Check that everything Cubicle needs is ready
   cubicle mcp                    Cubicle's team as tools for your own Claude Code (see below)
   cubicle report [options]       What the team did, what the checks caught, what it cost
@@ -45,6 +48,9 @@ Options
   --workers <n>     How many workers, 1-8 (default: 2, or .cubicle/config.json)
   --port <n>        Port for the office (default: 4747; the next free one if taken)
   --demo            A simulated team on a made-up repo. No API key, no cost.
+  --branch <name>   Ship the request as one ticket on this branch, e.g.
+                    feature/PROJ-123-add-retry (made from the base branch,
+                    or taken from GitHub if it's already there)
   --no-open         Don't open the browser
 
 Report options
@@ -72,18 +78,23 @@ function envNumber(name: string): number | undefined {
   return process.env[name] && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-/** Is the sandbox on in this repo's config? (A broken config is reported when Cubicle starts; the check assumes the default.) */
-function sandboxOn(repoDir: string): boolean | undefined {
+/**
+ * What the checks need from this repo's config: is the sandbox on, and which
+ * agent CLI runs the team? (A broken config is reported when Cubicle starts;
+ * the checks assume the defaults.)
+ */
+function checkOptions(repoDir: string): CheckOptions {
   try {
-    return loadConfig(repoDir).sandbox.enabled;
+    const config = loadConfig(repoDir);
+    return { sandbox: config.sandbox.enabled, runtime: config.runtime };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
 async function doctor(repoDir: string): Promise<boolean> {
   console.log(`\n  Cubicle ${pkg.version}: checking ${repoDir}`);
-  const { text, ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
+  const { text, ok } = formatChecks(await runChecks(repoDir, undefined, undefined, checkOptions(repoDir)));
   console.log(text);
   return ok;
 }
@@ -98,10 +109,10 @@ async function main() {
     process.exitCode = (await doctor(command.repoDir)) ? 0 : 1;
     return;
   }
-  const { repoDir, demo, port, request } = command;
+  const { repoDir, demo, port, request, branch } = command;
 
   if (!demo) {
-    const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, { sandbox: sandboxOn(repoDir) }));
+    const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, checkOptions(repoDir)));
     if (!ok) {
       await doctor(repoDir);
       throw new Error("Cubicle can't start until the ✗ items are fixed. Or try `cubicle --demo`.");
@@ -128,7 +139,8 @@ async function main() {
   console.log(`\n  Cubicle ${pkg.version}${demo ? "  (demo: simulated team, no cost)" : ""}`);
   console.log(`  Repo:   ${app.workspace.repoName}${demo ? "" : `  (${app.workspace.root})`}`);
   console.log(`  Team:   ${team}`);
-  console.log(`  Office: ${app.url}`);
+  // The port the server really took (reading it back from the URL loses port 80).
+  console.log(`  Office: ${app.url}${port !== 0 && app.port !== port ? `  (port ${port} was busy)` : ""}`);
   if (app.tightened.length > 0) console.log(`\n  Made .cubicle/ private: it holds secrets, and others on this machine could read it.`);
   if (app.withheldEnv.length > 0) {
     const names = app.withheldEnv.length > 6 ? `${app.withheldEnv.slice(0, 6).join(", ")} and ${app.withheldEnv.length - 6} more` : app.withheldEnv.join(", ");
@@ -137,8 +149,12 @@ async function main() {
   }
   if (app.resumed.length > 0) console.log(`\n  Picked back up: ${listNames(app.resumed)} kept working while Cubicle was closed.`);
   if (request) {
-    app.ask(request);
-    console.log(`\n  Asked ${app.store.lead().name}: "${request}". The team is on it; follow along in the office.`);
+    try {
+      await app.ask(request, branch ?? undefined);
+      console.log(`\n  Asked ${app.store.lead().name}: "${request}"${branch ? ` as one ticket on ${branch}` : ""}. The team is on it; follow along in the office.`);
+    } catch (error) {
+      console.log(`\n  Couldn't start that ticket: ${(error as Error).message}`);
+    }
   } else if (unfinished > 0) {
     console.log(`\n  ${unfinished} unfinished task(s) from last time. Click "Start team" to pick them back up.`);
   }

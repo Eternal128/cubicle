@@ -3,6 +3,7 @@ import { configFor, currentSettings, planCheckerChange, planTeamChange } from ".
 import { initialState, makeChecker } from "../../src/server/core/team.js";
 import { configSchema, DEFAULT_ALLOWED_DOMAINS } from "../../src/shared/schemas.js";
 import type { Task } from "../../src/shared/types.js";
+import { mergeSites } from "../../src/web/panels/SettingsModal.js";
 
 const team = () => initialState("acme", 2, false).agents;
 const task = (over: Partial<Task>): Task => ({ id: "t1", title: "Add search", description: "", status: "in_progress", assigneeId: "linus", branch: "feat/x", prUrl: null, note: null, createdAt: 1, updatedAt: 1, ...over });
@@ -60,7 +61,7 @@ describe("settings and the config file", () => {
       env: {},
       keepAgentsRunning: true,
       approvePlans: true,
-      costProfile: "balanced",
+      costProfile: "economy",
       sandbox: { enabled: true, allowedDomains: DEFAULT_ALLOWED_DOMAINS },
       qa: { enabled: false, name: "Margaret" },
       security: { enabled: false, name: "Radia" },
@@ -80,6 +81,10 @@ describe("settings and the config file", () => {
     const form = { team: [{ name: "Ada", skill: "frontend" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
     expect(configFor(form, { ...base, agentSkills: false }).agentSkills).toBe(false);
     expect(configFor(form, base).agentSkills).toBe(true);
+    // The runtime is set in the file only: saving Settings keeps it.
+    const codex = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, runtime: "codex" });
+    expect(codex.runtime).toBe("codex");
+    expect(passing.runtime).toBe("claude");
   });
 
   it("keeps the lead's own model, or none (the team's)", () => {
@@ -120,5 +125,26 @@ describe("hiring and letting go of QA", () => {
     expect(() => planCheckerChange("qa", margaret(), testing, { enabled: true, name: "Hedy" })).toThrow("Let them finish");
     // Once the check is over, it's fine.
     expect(planCheckerChange("qa", margaret(), [task({ status: "review" })], { enabled: false, name: "Margaret" }).removed?.id).toBe("margaret");
+  });
+});
+
+describe("saving the sandbox's websites", () => {
+  const loaded = ["registry.npmjs.org", "pypi.org"];
+
+  it("keeps a site allowed elsewhere after Settings opened", () => {
+    // The human clicked Allow in Needs you (or their Claude did) while the window was open.
+    expect(mergeSites(loaded, loaded, [...loaded, "api.stripe.com"])).toEqual(["registry.npmjs.org", "pypi.org", "api.stripe.com"]);
+  });
+
+  it("still applies the edits made in the window", () => {
+    const latest = [...loaded, "api.stripe.com"];
+    expect(mergeSites(loaded, ["registry.npmjs.org", "*.example.com"], latest)).toEqual(["registry.npmjs.org", "*.example.com", "api.stripe.com"]);
+    // Removing a site here removes it, even though it's still in the latest list.
+    expect(mergeSites(loaded, ["pypi.org"], latest)).toEqual(["pypi.org", "api.stripe.com"]);
+  });
+
+  it("is just the form's list when nothing changed elsewhere", () => {
+    expect(mergeSites(loaded, ["pypi.org", "crates.io"], loaded)).toEqual(["pypi.org", "crates.io"]);
+    expect(mergeSites(loaded, [], loaded)).toEqual([]);
   });
 });

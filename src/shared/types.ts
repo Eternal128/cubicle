@@ -45,7 +45,24 @@ export interface Agent {
   sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
   costUsd: number;
+  /**
+   * Some of this agent's spend isn't in costUsd: its runtime (Codex) reports
+   * tokens but no price. The UI shows the cost as unknown, never as $0.
+   */
+  costUnknown?: true;
+  /** Tokens used so far, for runtimes that report them (Codex). */
+  tokens?: TokenUsage;
+  /** The last running token total the runtime reported for this agent's session, to count only what each turn adds. */
+  sessionTokens?: { sessionId: string; tokens: TokenUsage };
   turns: number;
+}
+
+/** Tokens a model used. Cached input is part of input, and reasoning output part of output, as Codex reports them. */
+export interface TokenUsage {
+  input: number;
+  cachedInput: number;
+  output: number;
+  reasoningOutput: number;
 }
 
 /**
@@ -164,6 +181,16 @@ export interface Task {
   spec?: TaskSpec;
   /** In a plan the human hasn't started yet: it can't be assigned until they do. */
   awaitingApproval?: boolean;
+  /**
+   * A ticket: one branch the human named. The team builds it in parts, at the
+   * same time; Cubicle folds each finished part into this task's branch, then
+   * checks the whole branch and opens one pull request for it.
+   */
+  ticket?: boolean;
+  /** The ticket this task is a part of (its id). A part is built on a private branch and never pushed on its own. */
+  partOf?: string;
+  /** A part: the order it was folded into its ticket (1 for the first). */
+  foldedNo?: number;
   /** The builder's handoff: how each acceptance criterion was met, and how it was tested. */
   build?: BuildReport;
   /** The checks after building, in order. */
@@ -188,6 +215,11 @@ export interface Task {
   turns?: number;
   /** The same cost, split by who spent it: the builder ("worker") and each checker. */
   costByRole?: Partial<Record<Role, number>>;
+  /**
+   * Some turns on this task ran on a runtime that reports no price (Codex),
+   * so costUsd counts only the priced ones and the real cost is higher.
+   */
+  costUnknown?: true;
   /**
    * What Cubicle checked, in Markdown: the plan, each check and the cost.
    * Posted as one comment on the PR (and kept up to date); kept here too, for a branch with no PR.
@@ -243,8 +275,12 @@ export interface ActionItem {
   options?: Choice[];
   /** A plan to approve: these tasks wait until the human picks Start. */
   plan?: { taskIds: string[] };
-  /** A website an agent's sandbox blocked: Allow adds it to the sandbox's list. */
-  website?: { domain: string };
+  /**
+   * A website an agent's sandbox blocked: Allow adds it to the sandbox's list.
+   * `alsoAsked` are other agents who needed the same site while this was open:
+   * they hear the answer too.
+   */
+  website?: { domain: string; alsoAsked?: string[] };
   /**
    * A check and a builder that can't agree (asked for changes too many times,
    * or only about things outside the task): you decide what happens to it.

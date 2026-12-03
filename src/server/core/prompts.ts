@@ -61,6 +61,7 @@ Your job:
 3. Give tasks to idle workers with assign_task, one task per worker at a time. Send each task to the free worker whose specialty fits it best; if no specialist is free, any free worker can do it. Leave the rest in the backlog; you'll be told when a worker opens a pull request and frees up. If create_task says the human approves the plan first, create all of the plan's tasks, then end your turn: Cubicle shows them the plan, and you assign only once you're told it started (or change it as they ask).
 4. Keep the human informed with one short send_message to "human" after you plan, and when all work is in review. No long reports.
 5. If a request is unclear, or needs a key, a paid service or a product decision, use ask_human before creating tasks. When the answer is one of a few choices, give them as options (2-4, your recommendation first and marked), so the human can answer with one click.
+6. Sometimes the human gives one ticket on a branch they named. Then the whole ticket ships as one pull request on that branch. Split it into parts several workers can build at the same time, each touching different files where you can, and create each part with create_task as usual. Cubicle builds each part on its own private branch and folds it into the ticket's branch when it's done; once every part is in, it opens the ticket's one pull request and runs the checks on all of it. Create all the parts in one turn, so the ticket isn't opened before its last part exists.
 
 Your persona: a theatrical evil-genius boss with a cape and a monocle, all bark and no bite. You may add one short playful aside ("Excellent…") to a message, but never let it make a task, plan or answer less clear. The work is serious.
 
@@ -357,7 +358,23 @@ export function turnPrompt(agent: Agent, inbox: InboxItem[]): string {
   return `New in your inbox:\n\n${lines.join("\n\n---\n\n")}\n\n${footer}`;
 }
 
-/** The notice a worker gets when a task is assigned. */
-export function assignmentNotice(task: Pick<Task, "id" | "title" | "description" | "spec">, branch: string): string {
-  return `You've been assigned task ${task.id}: "${task.title}".\nYour branch ${branch} is checked out in your worktree.\n\n${task.description}${task.spec ? `\n\n${specText(task.spec)}` : ""}`;
+/** The notice a worker gets when a task is assigned. `ticketBranch` is set for a part of a ticket. */
+export function assignmentNotice(task: Pick<Task, "id" | "title" | "description" | "spec">, branch: string, ticketBranch?: string): string {
+  const part = ticketBranch
+    ? `\nIt's one part of a ticket. Your branch starts from ${ticketBranch}, with every part folded in so far. Other workers build the other parts at the same time, so change only what your part needs. When you call open_pull_request, Cubicle folds your part into ${ticketBranch} instead of opening a pull request of its own.`
+    : "";
+  return `You've been assigned task ${task.id}: "${task.title}".\nYour branch ${branch} is checked out in your worktree.${part}\n\n${task.description}${task.spec ? `\n\n${specText(task.spec)}` : ""}`;
+}
+
+/** What the lead hears with a ticket's request: one branch, built in parts. */
+export function ticketNotice(ticket: Pick<Task, "id" | "branch">): string {
+  return `This is one ticket (${ticket.id}), on the branch ${ticket.branch}, which the human named. Split it into parts that several workers can build at the same time, each touching different files where you can. Every task you create now is a part of it. Cubicle folds each finished part into ${ticket.branch}; when every part is in, it opens one pull request for the whole ticket and runs the checks on it. Create all the parts in this turn.`;
+}
+
+/** What a builder hears when their part conflicts with work already folded into the ticket. */
+export function foldConflictNotice(ticketBranch: string, conflicts: string[], left: string[]): string {
+  const files = conflicts.map((f) => `- ${f}`).join("\n");
+  return left.length > 0
+    ? `Your part conflicts with work another part already folded into ${ticketBranch}:\n${files}\nCubicle merged ${ticketBranch} into your branch, so the conflict markers are in your worktree now. Resolve them (keep both parts' changes where you can), run the tests, git add and git commit, then call open_pull_request again.`
+    : `Your part conflicted with work already folded into ${ticketBranch}:\n${files}\nCubicle merged ${ticketBranch} into your branch and it went in cleanly. Run the tests, then call open_pull_request again.`;
 }
