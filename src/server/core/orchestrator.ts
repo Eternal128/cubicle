@@ -78,6 +78,8 @@ export class Orchestrator {
   private limits = new Map<string, RateLimit>();
   /** Limited turns in a row, per agent. */
   private limitHits = new Map<string, number>();
+  /** The open "rate limit, what now?" card per agent, so a question that only mentions rate limits isn't taken for it. */
+  private limitAsks = new Map<string, string>();
   /** Cancels each waiting agent's resume timer. */
   private limitTimers = new Map<string, () => void>();
 
@@ -148,7 +150,8 @@ export class Orchestrator {
       );
     }
     const lead = this.store.lead();
-    if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0 && !this.isRateLimited(lead.id)) this.options.resumePlan?.();
+    // Even while rate limited: the notice it sends waits in the inbox until the limit resets.
+    if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0) this.options.resumePlan?.();
     const backlog = this.store.assignable().length;
     const free = this.store.workers().filter((w) => !w.taskId).length;
     if (backlog > 0 && free > 0 && this.pendingMail(lead.id) === 0 && !this.hasOpenQuestion(lead.id)) {
@@ -496,11 +499,12 @@ export class Orchestrator {
     const capHours = this.options.rateLimitMaxWaitHours ?? 6;
     const plan = planRateLimit(limit, this.clock.now(), capHours * 3_600_000, hits);
     if (plan.kind === "ask") {
-      const asked = store.snapshot().actionItems.some((i) => i.agentId === agentId && i.answer === null && i.question.includes("rate limit"));
-      if (!asked) store.addActionItem(agentId, rateLimitQuestion(store.agent(agentId)!.name, plan, capHours));
+      const open = this.limitAsks.get(agentId);
+      const asked = open !== undefined && store.snapshot().actionItems.some((i) => i.id === open && i.answer === null);
+      if (!asked) this.limitAsks.set(agentId, store.addActionItem(agentId, rateLimitQuestion(store.agent(agentId)!.name, plan, capHours)).id);
       return false;
     }
-    store.updateAgent(agentId, { status: "idle", rateLimitedUntil: plan.until, turns });
+    store.updateAgent(agentId, { status: this.hasOpenQuestion(agentId) ? "waiting" : "idle", rateLimitedUntil: plan.until, turns });
     store.log(agentId, "system", restingActivity({ rateLimitedUntil: plan.until })!);
     this.waitUntil(agentId, plan.until);
     return true;

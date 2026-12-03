@@ -170,12 +170,26 @@ describe("rate limits", () => {
     expect(t.lead().activity).toMatch(/^Rate limited: resumes /);
   });
 
+  it("asks about the limit even when an open question only mentions rate limits", async () => {
+    const t = setup([{}]);
+    t.store.addActionItem("lead", "The GitHub API rate limit blocks gh pr view. What should I do?");
+    await t.say("Plan it");
+    expect(t.items().filter((i) => i.answer === null)).toHaveLength(2);
+  });
+
+  it("still shows a waiting agent with an open question as waiting for you", async () => {
+    const t = setup([inAnHour]);
+    t.store.addActionItem("lead", "Which database?");
+    await t.say("Plan it");
+    expect(t.lead()).toMatchObject({ status: "waiting", rateLimitedUntil: START + HOUR });
+  });
+
   it("can be reported by the scripted team", async () => {
-    const runtime = new ScriptedRuntime({ store: Store.load(initialState("repo", 1, true), null), tools: () => null!, workspace: new MemoryWorkspace(), stepMs: 0 });
+    const runtime = new ScriptedRuntime({ store: Store.load(initialState("repo", 1, true), null), tools: () => null!, workspace: new MemoryWorkspace(), stepMs: 0, now: () => START });
     const request = { agent: { id: "lead", role: "lead" }, prompt: "From human:\nsimulate a rate limit", signal: new AbortController().signal };
     const events = [];
     for await (const event of runtime.runTurn(request as unknown as TurnRequest)) events.push(event);
-    expect(events).toMatchObject([{ type: "error", rateLimit: { resetsAt: expect.any(Number) } }]);
+    expect(events).toMatchObject([{ type: "error", rateLimit: { resetsAt: START + 30_000 } }]);
   });
 
   it("defaults the cap to 6 hours", () => {

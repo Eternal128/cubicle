@@ -448,7 +448,9 @@ export class ClaudeCodeRuntime implements AgentRuntime {
           ? "Stopped"
           : (failed?.message ?? (/ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${exit.code}`));
         yield { type: "error", message, ...(!signal.aborted && failed?.rateLimit ? { rateLimit: failed.rateLimit } : {}) };
-        yield { type: "done", costUsd: last?.costUsd ?? 0, summary: null };
+        // A result's cost is the session's running total, so it must say so: added as this
+        // turn's cost, every earlier turn would count again on each failed (or rate-limited) turn.
+        yield last ? { ...last, summary: null } : { type: "done", costUsd: 0, summary: null };
       }
       writeFileSync(join(dir, "consumed"), "");
       rmSync(join(dir, "mcp.json"), { force: true }); // the secret isn't needed once the turn is over

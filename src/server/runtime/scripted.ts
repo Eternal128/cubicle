@@ -27,6 +27,8 @@ export interface ScriptedOptions {
   workspace: MemoryWorkspace;
   /** Milliseconds per step. 0 in tests. */
   stepMs?: number;
+  /** The time, for the pretend rate limit's reset. Tests inject theirs. */
+  now?: () => number;
 }
 
 const COST_PER_TURN = 0.03;
@@ -42,8 +44,8 @@ export function humanRequests(prompt: string): string[] {
 const STARTERS = ["On it!", "Okay, let's do this.", "Starting now.", "Right, let me take a look."];
 
 /** A pretend plan limit that resets in half a minute. */
-async function* rateLimited(): AsyncGenerator<AgentEvent> {
-  yield { type: "error", message: "You've hit a (pretend) rate limit", rateLimit: { resetsAt: Date.now() + 30_000 } };
+async function* rateLimited(now: number): AsyncGenerator<AgentEvent> {
+  yield { type: "error", message: "You've hit a (pretend) rate limit", rateLimit: { resetsAt: now + 30_000 } };
 }
 
 export class ScriptedRuntime implements AgentRuntime {
@@ -60,7 +62,7 @@ export class ScriptedRuntime implements AgentRuntime {
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
     const role = request.agent.role;
     // Type "simulate a rate limit" to the lead to watch it wait one out.
-    if (role === "lead" && humanRequests(request.prompt).some((r) => /^simulate a rate limit$/i.test(r))) return this.tracked(request, rateLimited());
+    if (role === "lead" && humanRequests(request.prompt).some((r) => /^simulate a rate limit$/i.test(r))) return this.tracked(request, rateLimited((this.options.now ?? Date.now)()));
     const turn =
       role === "lead"
         ? this.leadTurn(request)
