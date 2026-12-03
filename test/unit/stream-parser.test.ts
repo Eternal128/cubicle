@@ -30,6 +30,16 @@ describe("StreamParser", () => {
     }
   });
 
+  it("counts null cache figures as none, and keeps the message whatever its model says", () => {
+    const noCache = { input_tokens: 5_000, cache_read_input_tokens: null, cache_creation_input_tokens: null };
+    expect(new StreamParser().feed(reply({}, { usage: noCache }))).toEqual([{ type: "context", used: 5_000, model: "claude-x" }]);
+    const odd = JSON.stringify({ type: "assistant", message: { model: null, content: [{ type: "text", text: "Hi" }], usage } });
+    expect(new StreamParser().feed(odd)).toEqual([
+      { type: "text", text: "Hi" },
+      { type: "context", used: 31_000, model: null },
+    ]);
+  });
+
   it("says nothing for a message with no usage, all zeros, or from a subagent", () => {
     const zeros = { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     const parser = new StreamParser();

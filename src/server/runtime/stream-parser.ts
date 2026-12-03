@@ -22,7 +22,9 @@ const contentBlock = z.looseObject({
 
 // Checked apart from the line itself, so odd usage never drops what the agent said or did.
 const count = z.number().int().nonnegative();
-const requestUsage = z.looseObject({ input_tokens: count, cache_read_input_tokens: count, cache_creation_input_tokens: count });
+// The API sends null for the cache counts when caching isn't in play: none read, none written.
+const cacheCount = count.nullable().transform((n) => n ?? 0);
+const requestUsage = z.looseObject({ input_tokens: count, cache_read_input_tokens: cacheCount, cache_creation_input_tokens: cacheCount });
 const modelUsages = z.record(z.string(), z.unknown());
 const windowUsage = z.looseObject({ contextWindow: z.number().int().positive() });
 
@@ -32,7 +34,7 @@ const line = z.discriminatedUnion("type", [
     type: z.literal("assistant"),
     /** Set on a subagent's messages. */
     parent_tool_use_id: z.unknown().optional(),
-    message: z.looseObject({ content: z.array(contentBlock), model: z.string().optional(), usage: z.unknown().optional() }),
+    message: z.looseObject({ content: z.array(contentBlock), model: z.unknown().optional(), usage: z.unknown().optional() }),
   }),
   z.looseObject({
     type: z.literal("user"),
@@ -123,14 +125,14 @@ export class StreamParser {
   }
 
   /** What the latest request held: new input plus what was read from and written to the cache. */
-  private context(message: { model?: string; usage?: unknown }): AgentEvent[] {
+  private context(message: { model?: unknown; usage?: unknown }): AgentEvent[] {
     if (message.usage === undefined) return [];
     const parsed = requestUsage.safeParse(message.usage);
     const used = parsed.success
       ? parsed.data.input_tokens + parsed.data.cache_read_input_tokens + parsed.data.cache_creation_input_tokens
       : null;
     if (used === 0) return []; // a placeholder message (an API error, say): no request was made
-    this.model = message.model ?? null;
+    this.model = typeof message.model === "string" ? message.model : null;
     return [{ type: "context", used, model: this.model }];
   }
 
