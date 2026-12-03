@@ -43,6 +43,7 @@ export function TopBar({
   onOpenSettings,
   onOpenHelp,
   onCatchUp,
+  onOpenCosts,
   site,
 }: {
   state: TeamState;
@@ -56,6 +57,8 @@ export function TopBar({
   onOpenHelp?: () => void;
   /** Opens what happened since you last caught up. */
   onCatchUp?: () => void;
+  /** The spend opens what the work cost. */
+  onOpenCosts?: () => void;
   /** Only on the hosted demo: its pages (the office and the blog), and a way to Cubicle's repo that's always there. */
   site?: { route: Route };
 }) {
@@ -106,12 +109,23 @@ export function TopBar({
                 {ready} ready to merge
               </button>
             )}
-            <span
-              className="spend"
-              title={costUnknown(state) ? "Total model spend. Codex reports tokens, not a price, so its share is unknown" : "Total model spend this session"}
-            >
-              {spend(totalCost(state), costUnknown(state))}
-            </span>
+            {onOpenCosts ? (
+              <button
+                className="spend spend-btn"
+                onClick={onOpenCosts}
+                title={costUnknown(state) ? "What the work cost ($). Codex reports tokens, not a price, so its share is unknown" : "What the work cost ($)"}
+                aria-label={`Costs: ${spend(totalCost(state), costUnknown(state))} spent ($)`}
+              >
+                {spend(totalCost(state), costUnknown(state))}
+              </button>
+            ) : (
+              <span
+                className="spend"
+                title={costUnknown(state) ? "Total model spend. Codex reports tokens, not a price, so its share is unknown" : "Total model spend this session"}
+              >
+                {spend(totalCost(state), costUnknown(state))}
+              </span>
+            )}
             <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
               <Icon name={state.running ? "stop" : "play"} />
               {state.running ? "Stop team" : "Start team"}

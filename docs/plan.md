@@ -240,6 +240,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 012 | **Checked handoffs** | Spec and build reports with fixed shapes; Cubicle verifies files, rules, criteria, risk and tests itself. One task path; checks per risk tier. |
 | 013 | **A QA tester whose work Cubicle checks** | QA writes tests against the spec; Cubicle checks test-only changes, runs the tests itself, and guards QA's tests from builders. (Bet) |
 | 014 | **The debrief** | One card for what happened while you were away, worked out in the browser from existing state and a remembered visit. Opens by itself after 10+ minutes away if anything happened; <kbd>w</kbd> any time. |
+| 016 | **Cost per task** | A costs panel (top-bar spend, or $) shows what each task cost and who spent it, each agent against their budget, and the average per merged PR. Tasks record start and done times. (Bet) |
 | 018 | **A code reviewer whose verdict Cubicle checks** | After QA, a read-only reviewer judges the diff against the spec; Cubicle checks the verdict matches the findings and the branch didn't change. (Bet) |
 | 019 | **Auditors, and a room for every checker** | Security, accessibility and performance auditors share the reviewer's checked hand-back; tasks reach the ones they need, in a fixed order. Each checker gets a room; speech shows as one caption line. (Bet) |
 | 023 | **Tickets** | One branch you name, built in parts by every worker at once. Cubicle folds each finished part in, then checks the whole branch and opens one PR. (Proposed) |

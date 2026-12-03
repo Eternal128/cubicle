@@ -13,6 +13,7 @@ import { Caption } from "./office/Caption.js";
 import { Office } from "./office/Office.js";
 import {
   AgentDrawer,
+  CostsPanel,
   DebriefCard,
   DebugPanel,
   DrawerSkeleton,
@@ -52,6 +53,7 @@ export function App() {
   const [railOpen, setRailOpen] = useState(true);
   const [railTab, setRailTab] = useState<RailTab>("chat");
   const [debugOpen, setDebugOpen] = useState(false);
+  const [costsOpen, setCostsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(() => !HOSTED_DEMO && !welcomed());
@@ -113,8 +115,8 @@ export function App() {
 
   // Shortcuts: "/" focuses the chat, "c" shows or hides the chat, "b" the task
   // board, "a" the activity feed, 1-9 open an agent, "t" theme, "m" mute,
-  // "w" what happened while you were away, "d" the debug view, "?" the list.
-  // Esc closes whatever is open.
+  // "w" what happened while you were away, "$" what it cost, "d" the debug
+  // view, "?" the list. Esc closes whatever is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // A key a panel already used (a number picking a question's choice) isn't also a shortcut.
@@ -123,6 +125,7 @@ export function App() {
       if (e.key === "Escape") {
         setSelected(null);
         setDebugOpen(false);
+        setCostsOpen(false);
         setHelpOpen(false);
         setSettingsOpen(false);
         if (catchUpRef.current.open) catchUpRef.current.close();
@@ -140,7 +143,13 @@ export function App() {
       else if (e.key === "b") toggleTab("board");
       else if (e.key === "a") toggleTab("activity");
       else if (e.key === "w") catchUpRef.current.show();
-      else if (e.key === "d") setDebugOpen((open) => !open);
+      else if (e.key === "$") {
+        setDebugOpen(false);
+        setCostsOpen((open) => !open);
+      } else if (e.key === "d") {
+        setCostsOpen(false);
+        setDebugOpen((open) => !open);
+      }
       else if (e.key === "?") setHelpOpen((open) => !open);
       else if (e.key === ",") setSettingsOpen(true);
       else if (/^[1-9]$/.test(e.key)) {
@@ -177,6 +186,10 @@ export function App() {
           setRailTab("board");
         }}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenCosts={() => {
+          setDebugOpen(false);
+          setCostsOpen((open) => !open);
+        }}
         onOpenHelp={() => setHelpOpen(true)}
         onCatchUp={catchUp.show}
         site={HOSTED_DEMO ? { route } : undefined}
@@ -195,6 +208,13 @@ export function App() {
           </section>
           <ResumedToast resumed={state.resumed ?? null} />
           <Caption state={state} onSelect={select} />
+          {costsOpen && (
+            <div className="overlay board-sheet">
+              <Suspense fallback={<PanelSkeleton rows={6} />}>
+                <CostsPanel state={state} onClose={() => setCostsOpen(false)} />
+              </Suspense>
+            </div>
+          )}
           {debugOpen && (
             <div className="overlay board-sheet">
               <Suspense fallback={<PanelSkeleton rows={6} />}>

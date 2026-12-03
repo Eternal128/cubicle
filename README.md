@@ -188,7 +188,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `costProfile` | `economy` | Which model and effort each role gets. `economy`: Sonnet for every role but the security audit (Opus); builders start at low effort and step up when work is sent back. `balanced`: Opus also plans and does the last review, and builders start at medium effort. `max`: every agent on `model` (or Claude Code's default), at Claude Code's default effort. Measured in [bench/gates/RESULTS.md](bench/gates/RESULTS.md) |
 | `model` | set by `costProfile` | One model for every agent, over the profile's choice (the profile still sets effort). A model set for a seat, `leadModel` or a checker wins over both |
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
-| `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it |
+| `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. Click the spend in the top bar to see each agent against it, and what each task cost |
 | `qa`, `reviewer`, `security`, `accessibility`, `performance` | not hired | The checkers. `{ "enabled": true }` hires one; `name` and `model` are optional |
 | `testCommand` | the detected test command | The command Cubicle runs to check QA's work |
 | `workerAllowedTools` | none | Extra commands builders may run, like your project's test command |
