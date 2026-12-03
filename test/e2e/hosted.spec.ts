@@ -71,6 +71,11 @@ test("Ask mode, picked by keyboard, gets an answer and no plan", async ({ page }
   await page.locator("#chat-input").press("Enter");
   await expect(page.locator(".msg").filter({ hasText: "Just answering, nothing planned: the board is empty." })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("region", { name: /Needs you/ })).toBeHidden();
+
+  // The choice stays when you look at another tab and come back.
+  await page.getByRole("tab", { name: /Board/ }).click();
+  await page.getByRole("tab", { name: /Chat/ }).click();
+  await expect(mode.getByRole("radio", { name: "Ask" })).toBeChecked();
 });
 
 test("Keep planning on the plan card sends the change you typed", async ({ page }) => {

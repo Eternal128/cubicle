@@ -75,7 +75,9 @@ export class Orchestrator {
   notify(agentId: string, from: string, text: string, messageId?: string, options: { wake?: boolean; nextTurn?: boolean; mode?: MessageMode } = {}) {
     const { mode } = options;
     const agent = this.store.agent(agentId);
-    if (agent && !options.nextTurn && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
+    // An Ask goes live only into an Ask turn: delivered into a Build turn, the question could still become work.
+    const askIntoBuild = mode === "ask" && !agent?.askOnly;
+    if (agent && !options.nextTurn && !askIntoBuild && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
       if (this.runtime.deliver(agentId, id, liveMessage(from, text, askNote(agent.role, mode)))) {
         this.liveSent.set(id, { from, text, mode });
@@ -309,7 +311,11 @@ export class Orchestrator {
       return;
     }
 
-    const items = inbox.splice(0);
+    // Ask and Build mail never share a turn: a turn with any Build mail may plan, and the
+    // question would become work. Take the mail up to where it changes, in order; the rest waits.
+    const firstIsAsk = inbox.find((item) => !item.quiet)?.mode === "ask";
+    const cut = inbox.findIndex((item) => !item.quiet && (item.mode === "ask") !== firstIsAsk);
+    const items = cut === -1 ? inbox.splice(0) : inbox.splice(0, cut);
     const controller = new AbortController();
     this.turns.set(agentId, controller);
     void this.runTurn(agent, items, controller).finally(() => this.turnEnded(agentId));

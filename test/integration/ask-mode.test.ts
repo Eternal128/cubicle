@@ -72,6 +72,8 @@ describe("planning tools in an Ask turn", () => {
     finish.at(-1)!();
     await app.orchestrator.whenIdle();
   };
+  /** Ends this turn when another is due straight after it, so the office won't go idle in between. */
+  const next = () => finish.at(-1)!();
 
   it("refuses create, edit, drop and assign with a plain sentence, then allows them in a Build turn", async () => {
     app.tools.humanMessage("Plan it", undefined, "build");
@@ -106,27 +108,32 @@ describe("planning tools in an Ask turn", () => {
     ["a Build message", () => app.tools.humanMessage("And build this", undefined, "build")],
     ["a message with no mode", () => app.tools.humanMessage("And this")],
     ["other mail", () => app.orchestrator.notify("lead", "Cubicle", "A PR was merged.")],
-  ])("allows planning when %s shares the turn", async (_name, other) => {
+  ])("gives the Ask a turn of its own when %s waits with it", async (_name, other) => {
     app.orchestrator.pause("lead");
     app.tools.humanMessage("What is the plan?", undefined, "ask");
     other();
     app.orchestrator.resume("lead");
     await turn(1);
+    expect(prompts[0]).toContain("What is the plan?");
+    expect((await create("Mixed")).isError).toBe(true);
+    next();
+    await turn(2);
+    expect(prompts[1]).not.toContain("What is the plan?");
     expect((await create("Mixed")).isError).toBeFalsy();
     await end();
   });
 
-  it("lets a turn already planning carry on when an Ask arrives mid-turn, and a Build one lift an Ask turn", async () => {
+  it("keeps an Ask that arrives mid-turn for a turn of its own, and lets a Build one lift an Ask turn", async () => {
     let delivers = true;
     (app.orchestrator as unknown as { runtime: { deliver: () => boolean } }).runtime.deliver = () => delivers;
     app.tools.humanMessage("Plan it");
     await turn(1);
     app.tools.humanMessage("How long?", undefined, "ask");
     expect((await create("Still planning")).isError).toBeFalsy();
-    await end();
+    next();
 
-    app.tools.humanMessage("How long?", undefined, "ask");
     await turn(2);
+    expect(prompts[1]).toContain("From human (Ask mode");
     expect((await create("Nope")).isError).toBe(true);
     app.tools.humanMessage("Actually, build it", undefined, "build");
     expect((await create("Now yes")).isError).toBeFalsy();

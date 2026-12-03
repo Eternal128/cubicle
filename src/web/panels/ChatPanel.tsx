@@ -18,6 +18,9 @@ const MODES: { value: MessageMode; label: string; hint: string }[] = [
   { value: "build", label: "Build", hint: "Go and get it built" },
 ];
 
+/** The chosen mode outlives the panel: switching side-panel tabs unmounts it, and the choice stays until you change it. */
+let keptMode: MessageMode = "build";
+
 export function ChatPanel({
   state,
   inputRef,
@@ -36,7 +39,11 @@ export function ChatPanel({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const [mode, setMode] = useState<MessageMode>("build");
+  const [mode, setModeState] = useState<MessageMode>(keptMode);
+  const setMode = (next: MessageMode) => {
+    keptMode = next;
+    setModeState(next);
+  };
   const [picking, setPicking] = useState(false);
   const listRef = useRef<HTMLOListElement>(null);
   const byId = new Map(state.agents.map((a) => [a.id, a]));
@@ -140,6 +147,7 @@ export function ChatPanel({
                   <label key={m.value} title={m.hint}>
                     <input type="radio" name="chat-mode" value={m.value} checked={mode === m.value} onChange={() => setMode(m.value)} />
                     <span>{m.label}</span>
+                    <span className="sr-only">: {m.hint}</span>
                   </label>
                 ))}
               </fieldset>
