@@ -16,6 +16,7 @@ import { pathToFileURL } from "node:url";
 // the demo's Blog tab shows them, so a new post builds too.
 const NOT_IN_DEMO = [
   /^docs\/(?!decisions\/blog\/)/,
+  /^agent-skills\//,
   /^test\//,
   /^\.github\//,
   /^\.githooks\//,
