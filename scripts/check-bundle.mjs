@@ -11,7 +11,10 @@ import { readdirSync, readFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-const BUDGET_KB = { js: 96, css: 18 };
+// JS was 96 until the debrief: its top-bar button and the small note of when
+// you last looked have to load with the office (the summary and the card load
+// on demand). The one icon set had already taken the office to 95.8.
+const BUDGET_KB = { js: 97, css: 18 };
 
 const dir = process.argv[2] ?? "dist/web";
 const assets = join(dir, "assets");

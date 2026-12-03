@@ -128,6 +128,10 @@
 - Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
 - Sprites and colour palettes are built once per look and reused, so the existing sprite cache finally hits.
 
+### The debrief (bet)
+- Come back to the office after 10 minutes or more and, if anything happened, one card says what: what merged, what's ready for you, questions waiting, what each agent did and what it cost, and the lead's latest note. Press <kbd>w</kbd> or the clock in the top bar to catch up any time.
+- Worked out in the browser from the team's state and your last visit (remembered per repo). No new server state. The card and its summary load only when they're needed, so the office loads as fast as before.
+
 ### What the work cost (bet)
 - Click the spend in the top bar (or press <kbd>$</kbd>) for the costs: the total, the **average per merged PR**, planning and coordination, each task's cost, turns and time taken (hover a cost to see the builder's and each check's share), and each agent's spend against their budget. A cost with an unpriced (Codex) share says so.
 - Tasks now record when work started and when they were done, so the costs show how long each one took.

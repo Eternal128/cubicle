@@ -190,6 +190,55 @@ test("you can message any agent, and see when a busy one has read it", async ({ 
   expect(send!.x + send!.width).toBeLessThanOrEqual(width);
 });
 
+test("you can catch up on what the team did, and it starts over once you have", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  const catchUp = page.getByRole("button", { name: /Catch up/ });
+  await catchUp.click();
+  const card = page.getByRole("dialog", { name: "Since you last caught up" });
+  await expect(card).toContainText("Nothing new since");
+  await card.getByRole("button", { name: "Got it" }).click();
+  await expect(card).toBeHidden();
+
+  await page.locator(".suggestion").first().click();
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("w");
+  await expect(card).toContainText("Dr. Deadline");
+  await expect(card.locator(".debrief-lead")).toContainText("Plan: 3 tasks");
+  await expect(card.locator(".debrief-stats")).toContainText("Spent");
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+
+  // Caught up: what you've seen doesn't come back (the team may have moved on since).
+  await catchUp.click();
+  await expect(card).toBeVisible();
+  await expect(card).not.toContainText("Plan: 3 tasks");
+});
+
+test("coming back after a while, the debrief opens by itself", async ({ page }) => {
+  await page.goto("/?speed=fast");
+  const setVisibility = (state: "hidden" | "visible", skipMs = 0) =>
+    page.evaluate(
+      ([state, skipMs]) => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+        if (skipMs) {
+          const real = Date.now.bind(Date);
+          Date.now = () => real() + Number(skipMs);
+        }
+        document.dispatchEvent(new Event("visibilitychange"));
+      },
+      [state, skipMs] as const,
+    );
+  await page.locator(".suggestion").first().click();
+  await setVisibility("hidden"); // you switch tabs; the team works on
+  await expect(page.locator(".msg").filter({ hasText: "Plan: 3 tasks" })).toBeAttached({ timeout: 30_000 });
+  await setVisibility("visible", 11 * 60_000); // …and come back 11 minutes later
+  const card = page.getByRole("dialog", { name: "While you were away" });
+  await expect(card).toContainText("11 min");
+  await expect(card.locator(".debrief-lead")).toContainText("Plan: 3 tasks");
+  await card.getByRole("button", { name: "Got it" }).click();
+  await expect(card).toBeHidden();
+});
+
 test("the spend in the top bar opens what the work cost, per task and per agent", async ({ page }) => {
   await page.goto("/?speed=fast");
   await page.locator(".suggestion").first().click();
