@@ -224,6 +224,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
     resumePlan: () => tools?.resumePlan(),
+    reground: (agentId) => tools!.reground(agentId),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
     // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
     agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",

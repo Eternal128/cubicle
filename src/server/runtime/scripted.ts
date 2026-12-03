@@ -52,6 +52,14 @@ export class ScriptedRuntime implements AgentRuntime {
 
   constructor(private readonly options: ScriptedOptions) {}
 
+  /** How many compactions each agent's next turn reports. */
+  private compactions = new Map<string, number>();
+
+  /** Makes the agent's next turn report a compacted context, as Claude Code's compact_boundary does. */
+  compactNext(agentId: string, times = 1) {
+    this.compactions.set(agentId, times);
+  }
+
   runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
     const role = request.agent.role;
     const turn =
@@ -80,7 +88,10 @@ export class ScriptedRuntime implements AgentRuntime {
   private async *tracked(request: TurnRequest, turn: AsyncGenerator<AgentEvent>): AsyncGenerator<AgentEvent> {
     this.mail.set(request.agent.id, []);
     this.current.set(request.signal, request.agent.id);
+    const compactions = this.compactions.get(request.agent.id) ?? 0;
+    this.compactions.delete(request.agent.id);
     try {
+      for (let i = 0; i < compactions; i++) yield { type: "compaction" };
       yield* turn;
       yield* this.checkMail(request.signal); // anything that arrived during the last step
     } finally {
