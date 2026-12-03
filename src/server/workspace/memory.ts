@@ -76,12 +76,21 @@ export class MemoryWorkspace implements Workspace {
     private readonly options: MemoryWorkspaceOptions = {},
   ) {}
 
-  async createDesk(workerName: string, branch: string): Promise<Desk> {
+  async createDesk(workerName: string, branch: string, from?: string): Promise<Desk> {
     const before = this.desks.get(workerName);
     const saved = before && before.branch !== branch ? await this.removeDesk(workerName) : null;
     const desk: Desk = { path: `${this.root}/.cubicle/desks/${workerName.toLowerCase()}`, branch, ...(saved ? { saved } : {}) };
     this.desks.set(workerName, desk);
-    if (!this.commits.has(branch)) this.commits.set(branch, []);
+    if (!this.commits.has(branch)) {
+      // A new branch starts from `from`: it has that branch's commits, files and changes.
+      const start = from && from !== this.baseBranch ? from : null;
+      this.commits.set(branch, start ? [...(this.commits.get(start) ?? [])] : []);
+      if (start) {
+        this.commitFiles.set(branch, [...(this.commitFiles.get(start) ?? [])]);
+        this.branchChanges.set(branch, [...(this.branchChanges.get(start) ?? [])]);
+        this.forkedAt.set(branch, { from: start, count: this.commits.get(start)?.length ?? 0 });
+      }
+    }
     return desk;
   }
 
@@ -94,6 +103,45 @@ export class MemoryWorkspace implements Workspace {
 
   async issue(number: number): Promise<Issue | null> {
     return this.issues?.find((i) => i.number === number) ?? null;
+  }
+
+  /** Branches made from another branch than the base: where, and how many commits they started with. */
+  private readonly forkedAt = new Map<string, { from: string; count: number }>();
+  /** Test helper: a ticket branch checked out in the human's own copy (prepareTicketBranch refuses it). */
+  readonly checkedOutHere = new Set<string>();
+  /** Test helper: conflicting files the next fold of a part reports. */
+  readonly conflictsOnFold = new Map<string, string[]>();
+
+  async prepareTicketBranch(branch: string): Promise<void> {
+    if (this.checkedOutHere.has(branch)) {
+      throw new Error(`${branch} is checked out in your own copy of the repo, and Cubicle never works in your copy. Switch it to another branch first (git switch ${this.baseBranch}), then try again.`);
+    }
+    if (!this.commits.has(branch)) this.commits.set(branch, []);
+  }
+
+  async foldBranch(part: string, into: string, message: string): Promise<{ conflicts: string[] }> {
+    const conflicts = this.conflictsOnFold.get(part) ?? [];
+    this.conflictsOnFold.delete(part);
+    if (conflicts.length > 0) return { conflicts };
+    // What the part added on top of what it started from goes onto the ticket's branch, then the merge commit.
+    const skip = this.forkedAt.get(part)?.from === into ? this.forkedAt.get(part)!.count : 0;
+    const added = (this.commits.get(part) ?? []).slice(skip).filter((m) => !(this.commits.get(into) ?? []).includes(m));
+    const files = (this.commitFiles.get(part) ?? []).slice(skip);
+    this.commits.set(into, [...(this.commits.get(into) ?? []), ...added, message]);
+    this.commitFiles.set(into, [...(this.commitFiles.get(into) ?? []), ...files, []]);
+    const changes = new Map([...(this.branchChanges.get(into) ?? []), ...(this.branchChanges.get(part) ?? [])].map((c) => [c.path, c]));
+    this.branchChanges.set(into, [...changes.values()]);
+    const pushed = this.historyPatches.get(part);
+    if (pushed) this.historyPatches.set(into, `${this.historyPatches.get(into) ?? ""}${pushed}`);
+    return { conflicts: [] };
+  }
+
+  async mergeTicket(workerName: string, ticketBranch: string): Promise<{ conflicts: string[] }> {
+    const conflicts = this.conflictsOnMerge.get(workerName) ?? [];
+    this.conflictsOnMerge.delete(workerName);
+    const desk = this.desks.get(workerName);
+    if (desk && conflicts.length === 0) this.commit(desk.branch, `Merge ${ticketBranch}`);
+    return { conflicts };
   }
 
   async removeDesk(workerName: string): Promise<string | null> {
@@ -175,8 +223,10 @@ export class MemoryWorkspace implements Workspace {
     return scripted ?? { exitCode: 0, output: " ✓ all tests passed (demo)" };
   }
 
-  async branchCommits(branch: string): Promise<string[]> {
-    return [...(this.commits.get(branch) ?? [])].reverse();
+  async branchCommits(branch: string, from?: string): Promise<string[]> {
+    const fork = this.forkedAt.get(branch);
+    const skip = from && fork?.from === from ? fork.count : 0;
+    return [...(this.commits.get(branch) ?? [])].slice(skip).reverse();
   }
 
   async openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null> {

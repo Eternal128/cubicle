@@ -1,9 +1,11 @@
 // Pick an open GitHub issue and hand it to the lead. Cubicle fetches the
 // issue itself and quotes it in the hand-off; the task it becomes closes the
-// issue when its pull request merges.
+// issue when its pull request merges. Loaded on demand, with its own styles.
 import { useEffect, useRef, useState } from "react";
 import type { Issue } from "../../shared/types.js";
 import { api } from "../data/client.js";
+import { Icon } from "../ui/Icon.js";
+import "./issue-picker.css";
 
 export function IssuePicker({ leadName, onClose }: { leadName: string; onClose: () => void }) {
   const [issues, setIssues] = useState<Issue[] | null | undefined>(undefined);
@@ -32,7 +34,7 @@ export function IssuePicker({ leadName, onClose }: { leadName: string; onClose: 
       <header className="section-head">
         <h3 id="issues-title">Start from a GitHub issue</h3>
         <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close issues">
-          ×
+          <Icon name="x" />
         </button>
       </header>
       {error && <p className="error small">{error}</p>}

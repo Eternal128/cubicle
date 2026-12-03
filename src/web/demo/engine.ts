@@ -42,6 +42,8 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
   resumePlan: () => tools?.resumePlan(),
+  // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
+  costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),
 });
 let config = configSchema.parse({ workers: 2, ...EVERY_CHECKER });
 const host = new ToolHost(
@@ -50,6 +52,7 @@ const host = new ToolHost(
   (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
   {
     approvePlans: () => config.approvePlans,
+    leadBusy: () => orchestrator.isBusy(store.lead().id),
     sandbox: () => config.sandbox,
     allowWebsite: (domain) => {
       config = { ...config, sandbox: { ...config.sandbox, allowedDomains: [...new Set([...config.sandbox.allowedDomains, domain])] } };

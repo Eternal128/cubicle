@@ -1,18 +1,23 @@
 // The checks' evidence on every PR, through the real tool host with the
 // in-memory repo: one comment, posted when a task passes its checks and kept
 // up to date, never sent back to an agent; on the task when there's no PR.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/server/app.js";
 import { EVIDENCE_MARKER } from "../../src/server/core/evidence.js";
 import { Store } from "../../src/server/core/store.js";
 import { initialState } from "../../src/server/core/team.js";
 import { ToolHost } from "../../src/server/core/tool-host.js";
+import { ScriptedRuntime } from "../../src/server/runtime/scripted.js";
+import type { AgentEvent } from "../../src/server/runtime/types.js";
 import { MemoryWorkspace } from "../../src/server/workspace/memory.js";
 import type { ReviewFinding } from "../../src/shared/types.js";
 import { demoApp } from "../helpers.js";
 
 let app: App | null = null;
-afterEach(() => app?.close());
+afterEach(() => {
+  vi.restoreAllMocks();
+  return app?.close();
+});
 
 const spec = { description: "Context.", goal: "Prices read the same everywhere", acceptance: ["It formats", "It rounds"], risk: "low" as const };
 const handoff = {
@@ -155,5 +160,37 @@ describe("what each task cost, on its PR", () => {
     const team = store.agents().filter((a) => a.role !== "lead").reduce((sum, a) => sum + a.costUsd, 0);
     const onTasks = store.tasks().reduce((sum, t) => sum + (t.costUsd ?? 0), 0);
     expect(onTasks).toBeCloseTo(team, 4);
+  });
+});
+
+describe("what a task cost, when its turns have no price", () => {
+  it("says the cost is unknown on the task and its PR, never $0", async () => {
+    // Every turn ends as a Codex turn does: tokens, no price.
+    const runTurn = ScriptedRuntime.prototype.runTurn;
+    vi.spyOn(ScriptedRuntime.prototype, "runTurn").mockImplementation(async function* (this: ScriptedRuntime, request) {
+      for await (const event of runTurn.call(this, request) as AsyncIterable<AgentEvent>) {
+        yield event.type === "done" ? { ...event, costUsd: null, sessionTotal: true as const } : event;
+      }
+    });
+    app = await demoApp({ checkers: ["qa", "reviewer"] });
+    const { store, tools, orchestrator } = app;
+    const ws = app.workspace as MemoryWorkspace;
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    for (const item of store.snapshot().actionItems.filter((i) => i.answer === null)) tools.answer(item.id, item.options?.[0]?.label ?? "Yes");
+    await orchestrator.whenIdle();
+    expect(store.tasks().length).toBeGreaterThan(0);
+
+    for (const task of store.tasks()) {
+      expect(task.costUnknown, task.title).toBe(true);
+      expect(task.turns, task.title).toBeGreaterThan(0);
+      expect(task.costByRole, task.title).toBeUndefined();
+      if (task.status !== "review") continue;
+      const [comment] = evidenceOn(ws, task.prUrl!);
+      expect(comment!.body).toContain("this task ran on Codex, which reports tokens, not a price.");
+      expect(comment!.body).not.toContain("$0.00");
+    }
+    expect(store.tasks().some((t) => t.status === "review")).toBe(true);
   });
 });

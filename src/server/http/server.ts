@@ -211,7 +211,12 @@ export function createHttpServer(deps: HttpDeps): Server {
       pattern: /^\/api\/messages$/,
       handle: async (req, res) => {
         const body = parse(sendMessageBody, await readJson(req));
+        if (body.branch && body.to) return send(res, 400, { error: "A ticket goes to the lead: leave out `to` when you give a branch." });
         if (!store.running) orchestrator.start();
+        if (body.branch) {
+          const ticket = await tools.startTicket(body.text, body.branch);
+          return send(res, 200, { ok: true, ticketId: ticket.id });
+        }
         tools.humanMessage(body.text, body.to);
         send(res, 200, { ok: true });
       },

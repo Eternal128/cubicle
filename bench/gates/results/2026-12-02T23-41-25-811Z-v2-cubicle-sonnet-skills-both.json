@@ -1,0 +1,132 @@
+{
+  "suite": "v2",
+  "model": "sonnet",
+  "runs": 1,
+  "budgetUsd": 3,
+  "skills": "both",
+  "results": [
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "cubicle",
+      "skills": true,
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 1.055,
+      "escalations": 0,
+      "minutes": 2.1996,
+      "activity": {
+        "skillLoads": {
+          "lead": [
+            "planning and task breakdown"
+          ],
+          "qa": [
+            "test engineering"
+          ],
+          "security": [
+            "security and hardening"
+          ],
+          "reviewer": [
+            "code review and quality"
+          ]
+        },
+        "prOpens": 1,
+        "sendBacks": 0,
+        "builderTurns": 1,
+        "costByRole": {
+          "lead": 0.2669,
+          "worker": 0.2481,
+          "qa": 0.2309,
+          "security": 0.1616,
+          "accessibility": 0,
+          "performance": 0,
+          "reviewer": 0.1475
+        }
+      },
+      "change": {
+        "files": 4,
+        "srcLines": 34,
+        "testLines": 193,
+        "testFiles": [
+          "test/app.test.mjs",
+          "test/coupon.test.mjs"
+        ],
+        "lowered": []
+      },
+      "tests": {
+        "testFiles": 2,
+        "comparable": false,
+        "caught": false,
+        "onGood": "fail",
+        "onBad": "fail"
+      },
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-discount-code-cubicle-skills-jShzf4/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "cubicle",
+      "skills": false,
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.9095000000000001,
+      "escalations": 0,
+      "minutes": 2.1523166666666667,
+      "activity": {
+        "skillLoads": {},
+        "prOpens": 1,
+        "sendBacks": 0,
+        "builderTurns": 1,
+        "costByRole": {
+          "lead": 0.1911,
+          "worker": 0.221,
+          "qa": 0.2223,
+          "security": 0.1459,
+          "accessibility": 0,
+          "performance": 0,
+          "reviewer": 0.1292
+        }
+      },
+      "change": {
+        "files": 4,
+        "srcLines": 32,
+        "testLines": 183,
+        "testFiles": [
+          "test/app.test.mjs",
+          "test/coupon.qa.test.mjs"
+        ],
+        "lowered": []
+      },
+      "tests": {
+        "testFiles": 2,
+        "comparable": false,
+        "caught": false,
+        "onGood": "fail",
+        "onBad": "fail"
+      },
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-discount-code-cubicle-noskills-G7hhQK/.gate-attempt"
+    }
+  ]
+}

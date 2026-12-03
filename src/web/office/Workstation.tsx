@@ -1,7 +1,7 @@
 // One agent's desk: a white desk with monitor(s), keyboard and a personal
 // touch, and an empty chair (the person, drawn in the people layer, covers it
 // when seated). The whole bay is the click target that opens the agent drawer.
-import type { KeyboardEvent, ReactNode } from "react";
+import { type KeyboardEvent, memo, type ReactNode } from "react";
 import { checker, isChecker, noun } from "../../shared/checkers.js";
 import type { Agent } from "../../shared/types.js";
 import { STATUS_LABEL } from "./colors.js";
@@ -71,7 +71,8 @@ export function DeskSet({ desk, on, lead, index }: { desk: Rect; on: boolean; le
   );
 }
 
-export function Workstation({ agent, seat, index, selected, onSelect }: Props) {
+// Memoised so panning the office, and other agents' changes, skip this desk.
+export const Workstation = memo(function Workstation({ agent, seat, index, selected, onSelect }: Props) {
   const { room } = seat;
   const lead = agent.role === "lead";
   const on = agent.status === "thinking" || agent.status === "working";
@@ -101,7 +102,7 @@ export function Workstation({ agent, seat, index, selected, onSelect }: Props) {
       </PixelGroup>
     </g>
   );
-}
+});
 
 /** A desk nobody sits at yet. */
 export function VacantDesk({ room, index }: { room: Rect; index: number }) {
