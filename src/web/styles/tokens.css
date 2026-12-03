@@ -18,7 +18,7 @@
   /* Text */
   --ink: #17171c;
   --ink-2: #4b4b55;
-  --ink-3: #686873; /* 5:1 on white: muted, but still readable (WCAG AA) */
+  --ink-3: #66666f; /* muted, but still readable on every surface (WCAG AA) */
   --on-accent: #ffffff;
 
   /* Brand. The accent means "your turn": primary actions and anything waiting on you. Nothing else wears it. */
@@ -31,6 +31,10 @@
   --working: #1f9d63;
   --waiting: var(--accent);
   --error: #dc3d3d;
+  /* Status colours as small text: darker, so they read on every surface and on their own tint. */
+  --working-text: #166e45;
+  --waiting-text: var(--accent);
+  --error-text: #b03131;
   --off: #c4c4cb;
 
   /* Office */
@@ -217,6 +221,9 @@
   --working: #3ccf8e;
   --waiting: var(--accent);
   --error: #ff6b6b;
+  --working-text: var(--working);
+  --waiting-text: var(--accent);
+  --error-text: var(--error);
   --off: #3d3d47;
 
   --floor: #1c1c23;

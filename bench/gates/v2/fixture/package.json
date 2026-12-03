@@ -1,0 +1,10 @@
+{
+  "name": "harbor-books",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "An online bookshop, used by Cubicle's gate benchmark. No dependencies.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

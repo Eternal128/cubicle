@@ -59,8 +59,12 @@ export interface Workspace {
   /** The branch work starts from and PRs go into. */
   readonly baseBranch: string;
 
-  /** Creates (or reuses) a worker's worktree on `branch`, starting from the base branch. */
-  createDesk(workerName: string, branch: string): Promise<Desk>;
+  /**
+   * Creates (or reuses) a worker's worktree on `branch`. A new branch starts
+   * from `from`: the base branch unless said otherwise (a ticket's part starts
+   * from the ticket's branch).
+   */
+  createDesk(workerName: string, branch: string, from?: string): Promise<Desk>;
   /**
    * Removes a worker's worktree. Keeps the branch, and saves any uncommitted
    * changes first: returns where they went, or null if there were none.
@@ -74,8 +78,29 @@ export interface Workspace {
    */
   lobbyPath(workerName: string): Promise<string>;
 
-  /** Commit messages on the branch that aren't on the base branch. */
-  branchCommits(branch: string): Promise<string[]>;
+  /** Commit messages on the branch that aren't on `from` (the base branch unless said otherwise). */
+  branchCommits(branch: string, from?: string): Promise<string[]>;
+
+  /**
+   * Gets a ticket's branch ready: kept if it exists, taken from GitHub if it's
+   * there, else made from the base branch. Throws a sentence the human can act
+   * on if it can't be used (it's checked out in their own copy, say).
+   */
+  prepareTicketBranch(branch: string): Promise<void>;
+
+  /**
+   * Folds a finished part into its ticket's branch with a merge commit, away
+   * from every desk. On conflicts nothing changes, and the conflicting files
+   * are returned.
+   */
+  foldBranch(part: string, into: string, message: string): Promise<{ conflicts: string[] }>;
+
+  /**
+   * Merges a ticket's branch into a worker's desk (their part), so they can
+   * resolve conflicts with work already folded in. Returns the files left with
+   * conflict markers.
+   */
+  mergeTicket(workerName: string, ticketBranch: string): Promise<{ conflicts: string[] }>;
 
   /**
    * Pushes the branch and opens a PR. Returns null when the repo has no

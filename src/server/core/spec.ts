@@ -127,12 +127,14 @@ export interface CheckNeeds {
 }
 
 // Deliberately specific, like the risk words: "page" alone isn't UI work, and "fast" alone isn't performance work.
+// An endpoint that returns a list (a search API, an export) is performance work even when nobody says "slow":
+// the gate benchmark's unbounded search never reached the performance auditor.
 const UI_WORDS =
   /\b(ui|user interface|buttons?|forms? (fields?|validation|errors?|labels?)|(sign ?up|sign ?in|log ?in|checkout|contact|search|settings) forms?|modals?|dialogs?|menus?|toggles?|page layouts?|navigation|nav bar|screens?|dark mode|light mode|themes?|colou?r contrast|colou?rs?|keyboard|focus|screen readers?|accessib\w*|a11y|aria)\b/i;
 // Web UI, server-rendered templates, and markup in other UI stacks.
 const UI_FILES = /\.(tsx|jsx|vue|svelte|astro|html?|css|scss|sass|less|mdx|erb|hbs|handlebars|ejs|jinja2?|j2|twig|liquid|cshtml|razor|xaml)$|\.blade\.php$/i;
 const PERF_WORDS =
-  /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|(database|db|sql|slow) quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp)\b/i;
+  /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|(database|db|sql|slow) quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp|search (apis?|endpoints?|results?)|(csv|bulk|data) exports?|bulk|unbounded|(returns?|lists?|fetch(es)?|loads?) (all|every)( the)? \w+)\b/i;
 const PERF_FILES = /(^|\/)(vite|webpack|rollup|next|astro)\.config\.[cm]?[jt]s$|(^|\/)(db|queries|sql)\/|\.sql$/i;
 /** "No UI changes", "not a performance fix": said to rule a check out, not in. */
 const RULED_OUT = /\b(no|not( an?)?|without( any)?|nothing (in|on) the)\s+(user[- ]facing |visual )?(ui|user interface|performance|perf|visual)( changes?| work| impact)?\b/gi;

@@ -1,12 +1,12 @@
 import { useState } from "react";
 import type { Task, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
-import { readyToMerge, totalCost } from "../data/reducer.js";
+import { costUnknown, readyToMerge, totalCost } from "../data/reducer.js";
 import type { Connection } from "../data/useTeam.js";
 import { useMuted } from "../sound/useSounds.js";
 import { useTheme } from "./theme.js";
 import { Icon } from "./Icon.js";
-import { usd } from "./time.js";
+import { spend } from "./time.js";
 
 export function Logo() {
   return (
@@ -92,8 +92,11 @@ export function TopBar({
             {ready} ready to merge
           </button>
         )}
-        <span className="spend" title="Total model spend this session">
-          {usd(totalCost(state))}
+        <span
+          className="spend"
+          title={costUnknown(state) ? "Total model spend. Codex reports tokens, not a price, so its share is unknown" : "Total model spend this session"}
+        >
+          {spend(totalCost(state), costUnknown(state))}
         </span>
         <button className={`btn ${state.running ? "" : "primary"}`} onClick={toggleTeam} disabled={busy}>
           <Icon name={state.running ? "stop" : "play"} />

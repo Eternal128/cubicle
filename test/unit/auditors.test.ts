@@ -35,6 +35,12 @@ describe("which auditors read a task", () => {
     ["Make the settings dialog keyboard-friendly", [], true, false],
     ["Paginate the orders list", [], false, true],
     ["Speed up the slow database query for search", [], false, true],
+    // From the gate benchmark: a list endpoint can return everything, though nobody said "slow".
+    ["Add a search API: GET /api/books/search?q=<text> returns the books whose title or author contains the text", [], false, true],
+    ["Add a CSV export for the accounts team: GET /admin/orders.csv lists every order", [], false, true],
+    ["Add bulk delete for old drafts", [], false, true],
+    ["Add a search form to the header", [], true, false],
+    ["Export the helper from index.ts", [], false, false],
     ["Refactor the auth module: no UI changes", [], false, false],
     ["Rename a helper, not a performance fix", [], false, false],
     ["Write it in contrast to the old parser", [], false, false],
