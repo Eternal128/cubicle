@@ -3,6 +3,7 @@
 // set to "merge" after a delay so the demo reaches Done on its own, and the
 // demo's pretend reviewer can leave a comment on the first PR, which then
 // merges only after the author pushes a fix.
+import type { Issue } from "../../shared/types.js";
 import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 interface MemoryPullRequest {
@@ -30,6 +31,28 @@ export interface MemoryWorkspaceOptions {
   /** Demo: this PR number has a check that failed outside the code. */
   outsideFailureOnPr?: number;
 }
+
+/** The pretend repo's open issues. */
+export const DEMO_ISSUES: Omit<Issue, "url">[] = [
+  {
+    number: 14,
+    title: "Cart total shows NaN when the cart is empty",
+    body: "Steps: open the cart with nothing in it. The total says \"$NaN\". It should say $0.00.",
+    labels: ["bug"],
+  },
+  {
+    number: 11,
+    title: "Add a Back to top button on long product lists",
+    body: "On phones the product list gets long. A small button to jump back up would help.",
+    labels: ["enhancement", "good first issue"],
+  },
+  {
+    number: 9,
+    title: "Product cards are hard to read in dark mode",
+    body: "Grey text on a dark grey card. Needs more contrast.",
+    labels: ["bug", "design"],
+  },
+];
 
 /** What the demo's pretend reviewer says. */
 export const DEMO_REVIEW_COMMENT = "Nice work! Could you add a test for the empty case too? Everything else looks good.";
@@ -71,6 +94,17 @@ export class MemoryWorkspace implements Workspace {
       }
     }
     return desk;
+  }
+
+  /** Test and demo helper: the pretend repo's open issues (null: not on GitHub). */
+  issues: Issue[] | null = DEMO_ISSUES.map((i) => ({ ...i, url: `https://github.com/you/${this.repoName}/issues/${i.number}` }));
+
+  async listIssues(): Promise<Issue[] | null> {
+    return this.issues ? this.issues.map((i) => ({ ...i })) : null;
+  }
+
+  async issue(number: number): Promise<Issue | null> {
+    return this.issues?.find((i) => i.number === number) ?? null;
   }
 
   /** Branches made from another branch than the base: where, and how many commits they started with. */
