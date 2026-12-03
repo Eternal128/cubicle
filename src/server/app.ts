@@ -226,6 +226,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
+    deskSettled: (agentId) => tools?.deskSettled(agentId) ?? Promise.resolve(),
     resumePlan: () => tools?.resumePlan(),
     reground: (agentId) => tools!.reground(agentId),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),

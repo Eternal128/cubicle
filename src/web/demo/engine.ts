@@ -47,6 +47,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpUrl: () => "",
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
+  deskSettled: (agentId) => tools?.deskSettled(agentId) ?? Promise.resolve(),
   resumePlan: () => tools?.resumePlan(),
   reground: (agentId) => tools!.reground(agentId),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.

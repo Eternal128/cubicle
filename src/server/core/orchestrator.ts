@@ -37,6 +37,8 @@ export interface OrchestratorOptions {
    * team's model at Claude Code's default effort, as before profiles.
    */
   costPolicy?: () => { profile: CostProfile; teamModel: string | null };
+  /** Resolves once no desk removal is under way for this agent (a turn picks its folder after). Left out: no waiting. */
+  deskSettled?: (agentId: string) => Promise<void>;
   /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
   agentSkills?: () => boolean;
   /** The agent's task, spec and rules again, for the turn after its context was compacted. */
@@ -428,11 +430,41 @@ export class Orchestrator {
     return this.workspace.lobbyPath(agent.name);
   }
 
+  /**
+   * The folder to start in, and the agent record it was worked out from. Read
+   * from the store right now, after any desk removal under way, because the
+   * record at schedule time can be stale: a checker released since then has no
+   * branch, and its desk is gone. If the record changes while the desk is being
+   * made, it's worked out again (a few times at most, then the lobby, which
+   * never fails a turn).
+   */
+  private async startPlace(agentId: string): Promise<{ agent: Agent; cwd: string }> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await this.options.deskSettled?.(agentId); // runTurn waited too; a removal may have started since
+      const agent = this.store.agent(agentId);
+      if (!agent) throw new Error(`Agent ${agentId} is gone`);
+      const cwd = await this.cwdFor(agent);
+      const after = this.store.agent(agentId);
+      if (after && after.branch === agent.branch) return { agent: after, cwd };
+    }
+    const agent = this.store.agent(agentId);
+    if (!agent) throw new Error(`Agent ${agentId} is gone`);
+    return { agent, cwd: await this.workspace.lobbyPath(agent.name) };
+  }
+
   private async runTurn(agent: Agent, inbox: InboxItem[], controller: AbortController) {
     const { store } = this;
     store.updateAgent(agent.id, { status: "thinking", activity: "Reading the inbox" });
+    // A desk being removed (a released checker's) finishes first. Paused or stopped meanwhile, this turn
+    // doesn't start, and its mail goes back to wait.
+    await this.options.deskSettled?.(agent.id);
+    if (controller.signal.aborted || !store.running) {
+      // Not for an agent removed meanwhile: mail nobody can read would keep the team from going quiet.
+      if (store.agent(agent.id)) this.inboxes.set(agent.id, [...inbox, ...(this.inboxes.get(agent.id) ?? [])]);
+      return this.finishTurn(agent, false, controller);
+    }
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
-    agent = this.freshSessionForNewTask(agent);
+    agent = this.freshSessionForNewTask(store.agent(agent.id) ?? agent);
     if (agent.role === "lead") {
       // Quiet news never starts a turn, so it doesn't turn a question into a request to build.
       store.updateAgent(agent.id, { askOnly: inbox.filter((item) => !item.quiet).every((item) => item.mode === "ask") });
@@ -443,7 +475,9 @@ export class Orchestrator {
 
     let failed = false;
     try {
-      const cwd = await this.cwdFor(agent);
+      const place = await this.startPlace(agent.id);
+      agent = place.agent;
+      const { cwd } = place;
       const lead = store.lead();
       const skills = this.options.agentSkills?.() ?? true;
       const brief = briefFor(agent, {

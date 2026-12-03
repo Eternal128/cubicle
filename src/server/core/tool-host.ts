@@ -470,7 +470,7 @@ export class ToolHost {
   private async dispatchQa(task: Task): Promise<void> {
     const qa = this.store.qa();
     if (!qa || !task.branch) return;
-    if (qa.taskId || qa.paused) {
+    if (qa.taskId || qa.paused || this.heldBack(qa)) {
       const note = `Waiting for ${qa.name} (QA)`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
@@ -503,9 +503,29 @@ export class ToolHost {
     if (start && stillMine && now?.status === "checks" && now.checks?.find((c) => c.gate === gate)?.status === "pending") return { task: now, start };
     if (stillMine) {
       this.store.updateAgent(checker.id, { taskId: null, branch: null });
-      await this.workspace.removeDesk(checker.name).catch(() => undefined);
+      await this.removeDesk(checker.name).catch(() => undefined);
     }
     return null;
+  }
+
+  /** Desk removals under way, by worker name. A turn waits for its agent's before it picks a folder. */
+  private readonly removing = new Map<string, Promise<unknown>>();
+
+  /** Removes a desk and remembers it's under way until it's done. */
+  private removeDesk(name: string): Promise<string | null> {
+    const removal = this.workspace.removeDesk(name);
+    const settled = removal.catch(() => undefined);
+    this.removing.set(name, settled);
+    void settled.then(() => {
+      if (this.removing.get(name) === settled) this.removing.delete(name);
+    });
+    return removal;
+  }
+
+  /** Resolves once no desk removal is under way for this agent. */
+  async deskSettled(agentId: string): Promise<void> {
+    const name = this.store.agent(agentId)?.name;
+    while (name && this.removing.has(name)) await this.removing.get(name);
   }
 
   /**
@@ -517,7 +537,7 @@ export class ToolHost {
     try {
       if (builder && builder.branch === task.branch && builder.taskId !== task.id) {
         this.store.updateAgent(builder.id, { branch: null });
-        this.tellSaved(await this.workspace.removeDesk(builder.name)); // work they left uncommitted is saved, and you're told where
+        this.tellSaved(await this.removeDesk(builder.name)); // work they left uncommitted is saved, and you're told where
       }
       this.tellSaved((await this.workspace.createDesk(checker.name, task.branch!)).saved);
       return true;
@@ -543,7 +563,7 @@ export class ToolHost {
   private async dispatchAudit(task: Task, gate: AuditGate): Promise<void> {
     const auditor = this.checkerFor(gate);
     if (!auditor || !task.branch) return;
-    if (auditor.taskId || auditor.paused) {
+    if (auditor.taskId || auditor.paused || this.heldBack(auditor)) {
       const note = `Waiting for ${auditor.name} (${GATE_LABEL[gate]})`;
       if (task.note !== note) this.store.updateTask(task.id, { note });
       return;
@@ -808,7 +828,7 @@ export class ToolHost {
     for (const checker of this.store.checkers()) {
       if (!checker || checker.taskId !== task.id) continue;
       this.store.updateAgent(checker.id, { taskId: null, branch: null });
-      await this.workspace.removeDesk(checker.name).catch(() => undefined);
+      await this.removeDesk(checker.name).catch(() => undefined);
     }
   }
 
@@ -1565,6 +1585,12 @@ export class ToolHost {
     await this.refreshEvidence();
     await this.deliverComments(); // a builder who's now free, or a task that just reached review
     const agent = this.store.agent(agentId);
+    if (agent && agent.status === "error" && this.store.checkers().some((c) => c.id === agentId)) {
+      await this.releaseFailedCheck(agent);
+      return;
+    }
+    this.retriedAfterFailure.delete(agentId);
+    this.keepsFailing.delete(agentId);
     if (agent?.role === "lead") {
       this.offerPlan(agent);
       const ticket = this.openTicket();
@@ -1574,6 +1600,58 @@ export class ToolHost {
     if (agent?.role !== "worker" || agent.taskId) return;
     const waiting = this.store.tasksWithStatus("checks").some((t) => t.assigneeId === agentId && t.checks?.some((c) => c.status === "failed"));
     if (waiting) await this.reconcileChecks();
+  }
+
+  /** Checker id → the task whose check was handed out again after their turn failed. A clean turn clears it. */
+  private readonly retriedAfterFailure = new Map<string, string>();
+  /** Checkers whose turns failed twice on the same check. A clean turn clears it. */
+  private readonly keepsFailing = new Set<string>();
+
+  /**
+   * No check goes to a checker whose turns keep failing, until the human
+   * restarts them (which takes them out of error). A checker in error for any
+   * other reason (a turn that failed after they'd reported, holding nothing)
+   * still gets the next one: nothing about it would loop.
+   */
+  private heldBack(checker: Agent): boolean {
+    return checker.status === "error" && this.keepsFailing.has(checker.id);
+  }
+
+  /**
+   * A checker's turn failed (it couldn't even start, say): it must not sit in
+   * error holding a check marked running that nobody is doing. The check goes
+   * back in the queue and the checker is let go. The first failure hands the
+   * check out again at once. A check that already failed once this way is not
+   * handed out again: failures that repeat (credit, auth, spawn) would loop
+   * forever. It waits, and the checker stays in error so the human sees it.
+   */
+  private async releaseFailedCheck(checker: Agent): Promise<void> {
+    const task = checker.taskId ? this.store.task(checker.taskId) : undefined;
+    const stuck = task?.checks?.filter((c) => c.status === "running" && this.checkerFor(c.gate)?.id === checker.id) ?? [];
+    if (!task || stuck.length === 0) return;
+    // Not read from the check's note: handing the check out again rewrites it.
+    const repeated = this.retriedAfterFailure.get(checker.id) === task.id;
+    if (repeated) {
+      this.retriedAfterFailure.delete(checker.id);
+      this.keepsFailing.add(checker.id);
+    } else this.retriedAfterFailure.set(checker.id, task.id);
+    const note = repeated ? `Waiting: ${checker.name}'s turns keep failing` : "Picked up again";
+    this.store.updateTask(task.id, {
+      checks: task.checks!.map((c) => (stuck.includes(c) ? { ...c, status: "pending" as const, note } : c)),
+    });
+    this.store.updateAgent(checker.id, { taskId: null, branch: null, ...(repeated ? {} : { status: "idle" as const, activity: null }) });
+    this.store.log(
+      checker.id,
+      repeated ? "error" : "system",
+      repeated ? `${checker.name}'s turns keep failing, so ${task.id} waits until they're restarted` : `${checker.name}'s turn failed, so ${task.id} goes back in the queue`,
+    );
+    try {
+      this.tellSaved(await this.removeDesk(checker.name)); // a check they'd started may have left uncommitted work
+    } catch (error) {
+      this.store.log(checker.id, "error", (error as Error).message);
+      this.store.addMessage("Cubicle", "human", `Couldn't clear ${checker.name}'s desk: ${(error as Error).message} It's in .cubicle/desks/${checker.name.toLowerCase()}.`);
+    }
+    if (!repeated) await this.dispatchWaitingChecks();
   }
 
   /**
@@ -1834,7 +1912,7 @@ export class ToolHost {
     if (worker.taskId === task.id) this.store.updateAgent(worker.id, { taskId: null });
     if (worker.branch === task.branch) {
       try {
-        this.tellSaved(await this.workspace.removeDesk(worker.name));
+        this.tellSaved(await this.removeDesk(worker.name));
         this.store.updateAgent(worker.id, { branch: null });
       } catch (error) {
         // The desk (and its work) stays where it was; say so, rather than only in a log.
