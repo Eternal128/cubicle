@@ -25,6 +25,8 @@ export function applyEvent(state: TeamState | null, event: ServerEvent): TeamSta
       return { ...state, agents: upsert(state.agents, event.agent) };
     case "task":
       return { ...state, tasks: upsert(state.tasks, event.task) };
+    case "task_removed":
+      return { ...state, tasks: state.tasks.filter((t) => t.id !== event.taskId) };
     case "message":
       // New messages append; a delivery update (Sent → Seen) replaces the old copy.
       return {
@@ -45,6 +47,11 @@ export function applyEvent(state: TeamState | null, event: ServerEvent): TeamSta
 /** Total model spend across the team, in USD. */
 export function totalCost(state: TeamState): number {
   return state.agents.reduce((sum, a) => sum + a.costUsd, 0);
+}
+
+/** Is part of the team's spend unknown? (Codex agents report tokens, not dollars.) */
+export function costUnknown(state: TeamState): boolean {
+  return state.agents.some((a) => a.costUnknown === true);
 }
 
 /** Pull requests with nothing blocking them: approved (or no review needed), green, no conflicts. */

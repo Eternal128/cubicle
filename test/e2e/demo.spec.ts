@@ -85,6 +85,9 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await page.getByRole("button", { name: /^Ada, worker/ }).click();
   const drawer = page.getByRole("dialog", { name: "Ada" });
   await expect(drawer).toBeVisible();
+  // Ada is the frontend specialist: her own skills come first.
+  await expect(drawer.getByRole("heading", { name: "Skills" })).toBeVisible();
+  await expect(drawer.locator(".skill-list li").first()).toContainText("Frontend UI engineering");
   await expect(drawer.locator(".log-entry").filter({ hasText: "Opening a pull request" }).first()).toBeVisible();
   // A reviewer commented on her first PR; she fixed it and replied before it merged.
   await expect(drawer.locator(".log-entry").filter({ hasText: "Replying to the review" }).first()).toBeVisible();

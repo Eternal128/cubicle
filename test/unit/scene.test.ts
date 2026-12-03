@@ -7,6 +7,7 @@ const at = (id: string, x: number, y: number, pose: Placed["pose"] = "standing",
   y,
   pose,
   facing,
+  lounge: pose === "lounging",
 });
 
 describe("the people layer's scene", () => {
@@ -20,9 +21,14 @@ describe("the people layer's scene", () => {
     expect(scene.order).toEqual(["b", "d", "a", "c"]);
   });
 
-  it("lifts each sofa sitter's tag a row above the one on their left", () => {
-    const scene = sceneOf([at("a", 300, 500, "lounging"), at("b", 240, 500, "lounging"), at("c", 360, 500, "lounging"), at("d", 0, 500, "seated")]);
-    expect(scene.lifts).toEqual({ a: 22, c: 44 });
+  it("puts two or more on the sofa in one row of names, left to right, centred over them", () => {
+    const scene = sceneOf([at("a", 300, 500, "lounging"), at("b", 240, 506, "lounging"), at("c", 360, 500, "lounging"), at("d", 0, 500, "seated")]);
+    expect(scene.sofa).toEqual({ ids: ["b", "a", "c"], x: 300, y: 500 });
+  });
+
+  it("leaves one person on the sofa with their own tag", () => {
+    expect(sceneOf([at("a", 300, 500, "lounging"), at("d", 0, 500, "seated")]).sofa).toBeNull();
+    expect(sceneOf([at("a", 300, 500, "walking"), at("b", 240, 500, "lounging")]).sofa).toBeNull();
   });
 
   it("is the same scene when only positions change", () => {
@@ -31,7 +37,7 @@ describe("the people layer's scene", () => {
     expect(sameScene(before, after)).toBe(true);
   });
 
-  it("is a new scene when the order, a pose, a direction, a tag lift or who is shown changes", () => {
+  it("is a new scene when the order, a pose, a direction, who shares the sofa or who is shown changes", () => {
     const base = sceneOf([at("a", 0, 100, "walking", "right"), at("b", 0, 200)]);
     expect(sameScene(base, sceneOf([at("a", 0, 300, "walking", "right"), at("b", 0, 200)]))).toBe(false);
     expect(sameScene(base, sceneOf([at("a", 0, 100, "standing", "right"), at("b", 0, 200)]))).toBe(false);
@@ -41,6 +47,8 @@ describe("the people layer's scene", () => {
     const sofa = sceneOf([at("a", 0, 500, "lounging"), at("b", 60, 500, "lounging")]);
     const swapped = sceneOf([at("a", 120, 500, "lounging"), at("b", 60, 500, "lounging")]);
     expect(sameScene(sofa, swapped)).toBe(false);
+    const third = sceneOf([at("a", 0, 500, "lounging"), at("b", 60, 500, "lounging"), at("c", 120, 500, "lounging")]);
+    expect(sameScene(sofa, third)).toBe(false);
   });
 
   it("writes a plain SVG translate", () => {

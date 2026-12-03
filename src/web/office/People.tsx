@@ -6,12 +6,12 @@
 // Walking is drawn outside React: each frame writes the new position into the
 // transform of the person's <g> and their name tag's <g>. React re-renders only
 // when the scene (scene.ts) changes: who is shown, the draw order, a pose, a
-// direction, a tag lift. Re-rendering every person on every frame was most of
+// direction, who shares the sofa's row of names. Re-rendering every person on every frame was most of
 // the office's work while the team moved about.
 import { memo, type RefCallback, useCallback, useEffect, useRef, useState } from "react";
 import type { TeamState } from "../../shared/types.js";
 import type { Facing } from "./pixel/person.js";
-import { NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
+import { LoungeTag, NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
 import { latestLine } from "./dialog.js";
 import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
@@ -33,11 +33,10 @@ interface Walker {
   queue: Errand[];
 }
 
-/** Where a person was last drawn, and their tag's lift, so unchanged frames write nothing. */
+/** Where a person was last drawn, so unchanged frames write nothing. */
 interface Drawn {
   x: number;
   y: number;
-  lift: number;
 }
 
 function prefersReducedMotion(): boolean {
@@ -81,7 +80,7 @@ export const People = memo(function People({
         const els = kind === "body" ? bodies.current : tags.current;
         els.set(id, el);
         const d = drawn.current.get(id);
-        if (d) setTransform(el, kind === "body" ? translate(d.x, d.y) : translate(d.x, d.y - d.lift));
+        if (d) setTransform(el, translate(d.x, d.y));
         return () => {
           if (els.get(id) === el) els.delete(id);
         };
@@ -163,20 +162,20 @@ export const People = memo(function People({
           startWalk(w, home, agent.id, null);
         }
 
-        const pose: Pose = w.path ? "walking" : samePlace(w.at, { kind: "desk" }) ? "seated" : w.at.kind === "sofa" ? "lounging" : "standing";
-        placed.push({ id: agent.id, ...onGrid(w.pos), pose, facing: w.facing });
+        const inLounge = !w.path && w.at.kind === "sofa";
+        const pose: Pose = w.path ? "walking" : samePlace(w.at, { kind: "desk" }) ? "seated" : inLounge ? "lounging" : "standing";
+        placed.push({ id: agent.id, ...onGrid(w.pos), pose, facing: w.facing, lounge: inLounge });
       }
 
       const next = sceneOf(placed);
       for (const p of placed) {
-        const lift = next.lifts[p.id] ?? 0;
         const old = drawn.current.get(p.id);
-        if (old && old.x === p.x && old.y === p.y && old.lift === lift) continue;
-        drawn.current.set(p.id, { x: p.x, y: p.y, lift });
+        if (old && old.x === p.x && old.y === p.y) continue;
+        drawn.current.set(p.id, { x: p.x, y: p.y });
         const body = bodies.current.get(p.id);
         const tag = tags.current.get(p.id);
         if (body) setTransform(body, translate(p.x, p.y));
-        if (tag) setTransform(tag, translate(p.x, p.y - lift));
+        if (tag) setTransform(tag, translate(p.x, p.y));
       }
       if (!sameScene(sceneRef.current, next)) {
         sceneRef.current = next;
@@ -198,6 +197,9 @@ export const People = memo(function People({
     const look = scene.looks[id];
     return agent && look ? [{ agent, ...look }] : [];
   });
+  // Two or more on the sofa share one row of names (see LoungeTag); one keeps their own tag.
+  const shared = new Set(scene.sofa?.ids ?? []);
+  const loungers = (scene.sofa?.ids ?? []).flatMap((id) => byId.get(id) ?? []);
   // Drawn at the origin: the frame loop moves each <g> to where its person is.
   return (
     <g className="people">
@@ -211,11 +213,18 @@ export const People = memo(function People({
           <PixelPerson agent={agent} x={0} y={0} pose={pose} facing={facing} />
         </g>
       ))}
-      {shown.map(({ agent, pose }) => (
-        <g key={`tag-${agent.id}`} ref={refFor("tag", agent.id)} className="tag-layer" onClick={() => onSelect(agent.id)}>
-          <NameTag agent={agent} x={0} y={0} showActivity={pose === "seated" && agent.status !== "off"} talking={talking === agent.id} />
+      {scene.sofa && loungers.length >= 2 && (
+        <g className="tag-layer">
+          <LoungeTag agents={loungers} x={scene.sofa.x} y={scene.sofa.y} talking={talking} onSelect={onSelect} />
         </g>
-      ))}
+      )}
+      {shown.map(({ agent, pose }) =>
+        shared.has(agent.id) ? null : (
+          <g key={`tag-${agent.id}`} ref={refFor("tag", agent.id)} className="tag-layer" onClick={() => onSelect(agent.id)}>
+            <NameTag agent={agent} x={0} y={0} showActivity={pose === "seated" && agent.status !== "off"} talking={talking === agent.id} />
+          </g>
+        ),
+      )}
     </g>
   );
 });

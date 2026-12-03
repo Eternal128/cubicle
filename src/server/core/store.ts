@@ -66,7 +66,20 @@ export class Store {
     const agents = initial.agents.map((a) => {
       const old = saved.agents?.find((s) => s.id === a.id);
       return old
-        ? { ...a, sessionId: old.sessionId, costUsd: old.costUsd, turns: old.turns, taskId: old.taskId, branch: old.branch, paused: old.paused ?? false }
+        ? {
+            ...a,
+            sessionId: old.sessionId,
+            sessionTaskId: old.sessionTaskId,
+            costUsd: old.costUsd,
+            turns: old.turns,
+            taskId: old.taskId,
+            branch: old.branch,
+            paused: old.paused ?? false,
+            // Runtimes that report tokens (Codex): what they used, and that their cost is unknown.
+            ...(old.costUnknown ? { costUnknown: true as const } : {}),
+            ...(old.tokens ? { tokens: old.tokens } : {}),
+            ...(old.sessionTokens ? { sessionTokens: old.sessionTokens } : {}),
+          }
         : a;
     });
     return new Store(
@@ -219,14 +232,28 @@ export class Store {
     return task;
   }
 
-  /** A turn's cost, counted toward the task its agent held, and split by the agent's role. */
-  addTaskCost(id: string, role: Role, costUsd: number) {
+  /** Takes a task off the board. Only for one nobody has started: the lead dropped it (ToolHost.dropTask checks). */
+  removeTask(id: string): Task {
+    const task = this.task(id);
+    if (!task) throw new Error(`Unknown task ${id}`);
+    this.state.tasks = this.state.tasks.filter((t) => t.id !== id);
+    this.emit({ type: "task_removed", taskId: id });
+    return task;
+  }
+
+  /**
+   * A turn's cost, counted toward the task its agent held, and split by the
+   * agent's role. Null is a turn with no price (Codex): it counts as a turn,
+   * and marks the task's cost unknown rather than adding $0.
+   */
+  addTaskCost(id: string, role: Role, costUsd: number | null) {
     const task = this.task(id);
     if (!task) return;
     const round = (usd: number) => Math.round(usd * 10_000) / 10_000;
-    task.costUsd = round((task.costUsd ?? 0) + costUsd);
     task.turns = (task.turns ?? 0) + 1;
-    task.costByRole = { ...task.costByRole, [role]: round((task.costByRole?.[role] ?? 0) + costUsd) };
+    task.costUsd = round((task.costUsd ?? 0) + (costUsd ?? 0));
+    if (costUsd === null) task.costUnknown = true;
+    else task.costByRole = { ...task.costByRole, [role]: round((task.costByRole?.[role] ?? 0) + costUsd) };
     this.emit({ type: "task", task: { ...task } });
   }
 
@@ -303,6 +330,16 @@ export class Store {
       at: Date.now(),
     };
     this.state.actionItems.push(item);
+    this.emit({ type: "action", item: { ...item } });
+    return item;
+  }
+
+  /** Another agent needs the website an open question is about: it hears the answer too. */
+  addWebsiteAsker(id: string, agentId: string): ActionItem {
+    const item = this.state.actionItems.find((i) => i.id === id);
+    if (!item?.website) throw new Error(`Action item ${id} isn't about a website`);
+    if (item.agentId === agentId || item.website.alsoAsked?.includes(agentId)) return item;
+    item.website = { ...item.website, alsoAsked: [...(item.website.alsoAsked ?? []), agentId] };
     this.emit({ type: "action", item: { ...item } });
     return item;
   }

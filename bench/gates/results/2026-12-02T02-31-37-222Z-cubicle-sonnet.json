@@ -1,0 +1,112 @@
+{
+  "model": "sonnet",
+  "runs": 1,
+  "budgetUsd": 3,
+  "results": [
+    {
+      "run": 1,
+      "task": "search-xss",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.8052,
+      "minutes": 2.3536166666666665,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-search-xss-cubicle-6j92kB/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "invoice-traversal",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.7182999999999999,
+      "minutes": 1.3524166666666666,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-invoice-traversal-cubicle-5ubfY4/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "icon-button",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.7817,
+      "minutes": 1.5192833333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-icon-button-cubicle-uJN373/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "newsletter-label",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.7972999999999999,
+      "minutes": 1.2690333333333332,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-newsletter-label-cubicle-mY7sDm/.gate-attempt"
+    },
+    {
+      "run": 1,
+      "task": "orders-n-plus-one",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "sonnet",
+      "leadModel": "sonnet",
+      "checkerModel": "sonnet",
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true,
+      "costUsd": 0.7097,
+      "minutes": 1.1857333333333333,
+      "dir": "/var/folders/_w/9d808t6929lffmxw6dl49fx80000gn/T/gate-orders-n-plus-one-cubicle-XUcbnc/.gate-attempt"
+    }
+  ]
+}

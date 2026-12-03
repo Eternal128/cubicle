@@ -2,6 +2,7 @@
 // together. Demo mode = scripted runtime + in-memory workspace; real mode =
 // Claude Code + git worktrees. Everything else is the same code.
 import { makePrivate } from "./private.js";
+import { lockOffice } from "./office-lock.js";
 import { CHECKERS } from "../shared/checkers.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Consoles } from "./console.js";
@@ -26,6 +27,7 @@ import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
 import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
+import { CodexRuntime } from "./runtime/codex.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
 import { agentEnv } from "./runtime/agent-env.js";
 import type { AgentRuntime } from "./runtime/types.js";
@@ -51,6 +53,8 @@ export interface AppOptions {
   /** How often to check open PRs on GitHub. */
   prSyncMs?: number;
   claudeCommand?: string;
+  /** Path to the `codex` binary, when the config's runtime is "codex" (tests pass a fake). */
+  codexCommand?: string;
   /**
    * Where the team's state is saved between runs. By default .cubicle/ in the
    * repo, and nowhere in demo mode. Tests pass one kept in memory to restart
@@ -61,6 +65,8 @@ export interface AppOptions {
 
 export interface App {
   url: string;
+  /** The port the server listens on (the next free one if the one asked for was taken). */
+  port: number;
   /** A new id every run, served at /api/office and written to .cubicle/server.json, so `cubicle mcp` finds this office and not another. */
   instance: string;
   /** An agent's MCP secret (tests use it to act as an agent). */
@@ -81,7 +87,8 @@ export interface App {
   /** The current setting: should agents mid-turn keep working when Cubicle closes? */
   keepAgentsRunning(): boolean;
   /** Starts the team if it's stopped and gives the lead a request: the same as typing it in the chat. */
-  ask(request: string): void;
+  /** Sends the lead a request. With a branch, it's one ticket, built in parts and shipped on that branch. */
+  ask(request: string, branch?: string): Promise<void>;
   /** Secret-looking variables in your shell that agents don't get. */
   withheldEnv: string[];
 }
@@ -114,6 +121,11 @@ export async function listenOnFreePort(server: Server, port: number): Promise<vo
 export async function createApp(options: AppOptions): Promise<App> {
   const { config, demo } = options;
   let storeRef: Store | null = null; // for the demo's pretend merger, which is created before the store
+  let liveConfig = config;
+  // What commands run in a desk get (the console, QA's tests): the same as
+  // agents, your shell minus its secrets plus what you configured, since a
+  // desk holds agent-written code.
+  const deskEnv = () => ({ ...agentEnv(process.env, liveConfig.passEnv, liveConfig.env).env, ...liveConfig.env });
 
   const workspace: Workspace = demo
     ? new MemoryWorkspace(undefined, undefined, {
@@ -122,7 +134,10 @@ export async function createApp(options: AppOptions): Promise<App> {
         // Like a person: merge only once the task is ready for review (past its checks).
         readyToMerge: (url) => storeRef?.tasks().some((t) => t.prUrl === url && t.status === "review") ?? false,
       })
-    : await GitWorkspace.open(options.repoDir, config.baseBranch);
+    : await GitWorkspace.open(options.repoDir, config.baseBranch, deskEnv);
+
+  // One office per repo, checked before anything else: a second would run the same team again on the same desks and state.
+  const lock = demo ? null : lockOffice(join(workspace.root, ".cubicle"));
 
   // .cubicle/ holds state, logs and secrets: private to you before anything is written to it.
   const tightened = demo ? [] : makePrivate(join(workspace.root, ".cubicle"));
@@ -135,7 +150,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   store.updateAgent(store.lead().id, { model: config.leadModel ?? null }); // the config decides, even over a saved state
   const detectStack = () => store.setStack(demo ? DEMO_STACK : detectRepoStack(workspace.root));
   detectStack();
-  let liveConfig = config;
 
   // Late-bound so runtime and tools can reference each other through the orchestrator.
   let tools: ToolHost | null = null;
@@ -143,16 +157,24 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   const runtime: AgentRuntime = demo
     ? new ScriptedRuntime({ store, tools: () => tools!, workspace: workspace as MemoryWorkspace, stepMs: options.demoStepMs })
-    : new ClaudeCodeRuntime({
-        runsDir: join(workspace.root, ".cubicle", "runs"),
-        command: options.claudeCommand,
-        model: config.model,
-        workerAllowedTools: config.workerAllowedTools,
-        mcpServers: config.mcpServers,
-        env: config.env,
-        sandbox: config.sandbox,
-        passEnv: config.passEnv,
-      });
+    : config.runtime === "codex"
+      ? new CodexRuntime({
+          command: options.codexCommand,
+          model: config.model,
+          mcpServers: config.mcpServers,
+          env: config.env,
+          passEnv: config.passEnv,
+        })
+      : new ClaudeCodeRuntime({
+          runsDir: join(workspace.root, ".cubicle", "runs"),
+          command: options.claudeCommand,
+          model: config.model,
+          workerAllowedTools: config.workerAllowedTools,
+          mcpServers: config.mcpServers,
+          env: config.env,
+          sandbox: config.sandbox,
+          passEnv: config.passEnv,
+        });
 
   // A fresh secret per agent per run: only Cubicle's own Claude Code
   // processes can call an agent's tools.
@@ -183,6 +205,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
     resumePlan: () => tools?.resumePlan(),
+    costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
+    agentSkills: () => liveConfig.agentSkills,
   });
   tools = new ToolHost(
     store,
@@ -191,6 +215,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     {
       testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
       approvePlans: () => liveConfig.approvePlans,
+      leadBusy: () => orchestrator.isBusy(store.lead().id),
       sandbox: () => liveConfig.sandbox,
       allowWebsite: (domain) => {
         const sandbox = { ...liveConfig.sandbox, allowedDomains: [...new Set([...liveConfig.sandbox.allowedDomains, domain])] };
@@ -209,12 +234,13 @@ export async function createApp(options: AppOptions): Promise<App> {
       if (!demo) saveConfig(workspace.root, liveConfig);
     },
   };
-  const setup = async (): Promise<SetupCheck[]> => (demo ? DEMO_CHECKS : runChecks(workspace.root, undefined, undefined, { sandbox: liveConfig.sandbox.enabled }));
+  const setup = async (): Promise<SetupCheck[]> =>
+    demo ? DEMO_CHECKS : runChecks(workspace.root, undefined, undefined, { sandbox: liveConfig.sandbox.enabled, runtime: config.runtime });
 
   // The desk console runs in a worker's worktree when it has one, otherwise the repo.
   const consoles: ConsoleHost = demo
     ? new DemoConsoles((id) => store.agent(id)?.branch ?? null)
-    : new Consoles(() => ({ ...agentEnv(process.env, liveConfig.passEnv, liveConfig.env).env, ...liveConfig.env }));
+    : new Consoles(deskEnv);
   const consoleCwd = (agentId: string) => {
     const agent = store.agent(agentId);
     if (agent?.role === "worker" && workspace instanceof GitWorkspace) {
@@ -238,7 +264,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     consoles,
     consoleCwd,
   });
-  await listenOnFreePort(server, options.port);
+  await listenOnFreePort(server, options.port).catch((error: unknown) => {
+    lock?.release(); // this office never opened: the next try may take the lock
+    throw error;
+  });
   const { port } = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${port}`;
 
@@ -254,6 +283,7 @@ export async function createApp(options: AppOptions): Promise<App> {
 
   return {
     url: `http://localhost:${port}`,
+    port,
     instance,
     mcpToken: tokenFor,
     store,
@@ -263,10 +293,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     resumed,
     tightened,
     withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
-    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning,
-    ask(request) {
+    // A Codex turn is a child of this process and can't be picked up again, so it stops with Cubicle.
+    keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime !== "codex",
+    async ask(request, branch) {
       if (!store.running) orchestrator.start();
-      tools.humanMessage(request);
+      if (branch) await tools.startTicket(request, branch);
+      else tools.humanMessage(request);
     },
     async close(closeOptions = {}) {
       clearInterval(sync);
@@ -281,6 +313,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       store.saveNow();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      lock?.release();
     },
   };
 }

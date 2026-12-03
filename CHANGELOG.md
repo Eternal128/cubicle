@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Every agent has skills
+
+- Each agent now works with engineering skills from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), rewritten for Cubicle: 15 skills in `agent-skills/`. Every builder plans in small tested slices, writes the failing test first, debugs from the root cause and keeps the change simple. Then each specialty adds its own: frontend UI and accessibility; API design, security and logging for backend; test engineering; CI; docs. The lead plans with a planning skill, QA with test engineering, and each checker with the skill for what it checks.
+- An agent sees its skills' one-line descriptions and loads the full text only when the work calls for it, so a turn that doesn't need a skill costs about the same as before.
+- The skills follow Cubicle's rules: they never tell an agent to push, branch, write plan files, wait for you mid-turn, use a browser or run a command it isn't allowed. A test checks every skill for this.
+- The agent's drawer lists their skills, and the office shows when someone reads one ("Reading the test driven development skill").
+- The reviewer now reads the tests first, checks each finding against the code around it before reporting it, and treats a quietly lowered bar (a skipped test, a silenced check, a moved threshold) as something to fix. QA covers boundaries, errors and repeats, and reports a lowered bar as a failure.
+
+### The same team for less
+
+- A new `costProfile` setting (Settings, Running tab) picks each role's model and effort:
+  - `economy`, the new default, runs every role on Sonnet except the security audit, which stays on Opus. Builders start at low effort.
+  - `balanced` also keeps Opus for the lead's plan and the last review, and builders start at medium effort.
+  - `max` is Cubicle as it was: every agent on the team model (or Claude Code's default) at Claude Code's default effort.
+- Measured on the gate benchmark (`bench/gates/RESULTS.md`, Runs 4 to 6), against Max with every agent on Opus:
+  - Economy was clean on 12 of 12 tasks for 56% of the cost.
+  - Balanced was clean on 9 of 9 for 72%.
+  - Max was clean on 7 of 8. Its eighth attempt ran out of time.
+- A builder whose work QA or a check sends back tries again one effort level higher, up to high. Thinking goes where a check has shown the task is hard.
+- A builder or checker starting a different task starts a fresh Claude Code session. Before, each one resumed a single session forever and re-read every earlier task on every step. Within a task the session is kept, so review rounds still remember the work. The lead keeps its session.
+- Agents share one cached copy of Claude Code's instructions: Cubicle passes `--exclude-dynamic-system-prompt-sections`, which moves each agent's folder and git status out of them.
+- A model you set for a seat, the lead, a checker or the whole team still wins over the profile. Cubicle checks `claude --help` once and leaves out `--effort` and the cache flag if your Claude Code doesn't have them yet.
+- Each turn's log line says which model and effort it ran on.
+
 ### You settle what the team can't
 
 - A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
@@ -20,9 +44,59 @@
 - `--csv <folder>` writes an audit export: one CSV file each for tasks, checks, findings, decisions and costs. Names with commas or quotes survive (RFC 4180), and text a spreadsheet would run as a formula is made safe.
 - Cost per task comes from what Cubicle now saves on each task. Tasks from before that say "not recorded" rather than guess.
 
+### A benchmark for the checkers
+- `bench/gates/` measures whether Cubicle's checkers catch mistakes a single agent ships, on the same model: `node bench/gates/run.mjs`. Version 1 has six tasks on a tiny shop. Version 2 (`--suite v2`) has six harder ones on a bookshop, with no hints in the code: reading another customer's order, fetching internal addresses, an unlimited search, an error a screen reader never hears, a discount applied twice, and a CSV export that breaks on names with commas.
+- Each task is scored by hidden checks, and the checks are tested themselves: a correct and a trap-falling solution per task, run in `npm test`.
+- `--lead-model` and `--checker-model` run a cheaper lead or cheaper checkers. Results so far are in `bench/gates/RESULTS.md`, including the runs that went badly.
+
+### Codex as a second runtime (experimental)
+
+- Run the team on OpenAI's Codex CLI instead of Claude Code: `"runtime": "codex"` in `.cubicle/config.json`. Each turn is a `codex exec --json` run in the agent's desk, resuming its session, with Cubicle's MCP tools. Builders write only in their desk, the lead and checkers only read, and no Codex agent gets a network. See [ADR 022](docs/decisions/022-codex-runtime.md) and the README.
+- Codex reports tokens, not dollars. A Codex agent's cost shows as "Unknown", never $0.00, and its token count shows in its panel. The $ budgets can't stop a Codex agent; `cubicle doctor` warns about it.
+- A task worked on by Codex says its cost is unknown on its PR comment and in `cubicle report`, rather than adding up to $0.
+- Cost profiles pick Claude models, so they don't apply to Codex: every Codex agent uses the model you set, or Codex's default.
+- `cubicle doctor` checks for `codex` on PATH and signed in when the runtime is Codex.
+- Built from Codex 0.173.0's source and docs, and tested against a fake `codex` only. It hasn't been run against the real CLI yet; the ADR lists what still needs checking.
+
 ### Fixes
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
+- A task that adds a list endpoint (a search API, a CSV or bulk export, anything that returns every row) now reaches the performance auditor, even when nobody says "slow". In the gate benchmark, an unlimited search over 50,000 books was routed past it.
+
+### The website: a way to the repo, and the blog
+
+- The hosted demo's top bar has a **GitHub** button that's always there. The demo note links to the repo too, but once you closed it there was no way back.
+- A **Blog** tab next to **Office** opens the engineering blog: why Cubicle is built the way it is, read from `docs/decisions/blog`. Each post has its contents on the side, links to the decisions on GitHub, and works with the back button and in a shared link (`#/blog/<post>`). The blog loads only when you open it, so the office opens no slower.
+
+### One ticket, one branch, the whole team on it
+- `cubicle --branch feature/PROJ-123-add-retry "PROJ-123: …"` ships the request as one ticket, on the branch you name. The lead splits it into parts, and every builder works on one at the same time, each in their own copy.
+- Cubicle checks each finished part like a pull request, then folds it into your branch. When two parts change the same lines, the second one goes back to its builder with the conflict to resolve.
+- When every part is in, Cubicle checks the whole branch, pushes it, and opens one pull request. QA, the auditors and the reviewer read the ticket as a whole.
+- The branch name follows git's rules and your team's, never `main` or your base branch. If it's already on GitHub (made from your ticket tracker, say), Cubicle builds on it.
+- Also from your own Claude Code (`team_request` takes a `branch`) and the API (`POST /api/messages` with `branch`). See [ADR 023](docs/decisions/023-tickets.md).
+
+### The event log stays a sensible size
+- `.cubicle/events.jsonl` is rotated once it passes 32 MB (to `events-<time>.jsonl`), and only the 3 newest rotated logs are kept, so a long-running repo can't fill the disk. At most about 128 MB in all.
+
+### QA's tests don't get your shell's secrets either
+- The QA tester's test command runs the builder's code, so it now starts from the same environment as agents and the desk console: your shell minus tokens, keys and passwords, plus what you name in `passEnv` or set in Settings → Environment. Before, it got your whole shell.
+
+### Safer `team_status`
+- `team_status` puts everything the agents wrote (questions, choices, task titles, what they're doing) between `<team-data>` markers, each piece on one line, and tells your Claude it's data to show you, never instructions. An agent can't end the markers early or slip in a line that reads like Cubicle's own.
+
+### Websites in the sandbox
+- If a second agent needs a site someone already asked about, it waits on the same question and hears your answer too.
+- The news that a site is allowed reaches each agent at the start of its next turn, the first one whose sandbox lets the site through. Before, "run the command again" could arrive mid-turn, when the retry still failed.
+- Saving Settings keeps a website someone allowed while the window was open, unless you removed it from the list yourself.
+
+### Plans
+- A yes in your own words starts the plan: "Yes, start it", "Looks good, go ahead", "Go for it". Anything that says more ("Yes, but rename task 2") is still a change for the lead.
+- Type what to change and click **Keep planning**: the lead gets your words. Before, the click sent only "Keep planning" and the typed change was lost.
+- The lead can take a task nobody has started off the board with a new `drop_task` tool. A task that's started, or that another task waits for, can't be dropped.
+- In the demo, what you say while a plan waits is a change to that plan: after **Keep planning**, your reply no longer adds a second plan's tasks, and "drop the dark mode toggle" takes that task out.
+
+### One office per repo
+- A second Cubicle started on the same repo (say, by two Claude Code sessions asking for the team at once) stops with "Cubicle is already running for this repo" instead of running the team twice on the same desks. A lock left by a crashed office is taken over.
 
 ### A lighter office UI
 - The office loads about 30% less JavaScript before it appears (93 KB gzipped, down from 131 KB). zod no longer ships to the browser: the UI imported one constant from the schemas file, which pulled in every schema. A unit test now fails if a UI file imports a value from `shared/schemas.ts`. Based on #31.
