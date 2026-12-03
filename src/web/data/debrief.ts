@@ -18,6 +18,8 @@ export interface AgentDebrief {
   name: string;
   turns: number;
   spentUsd: number;
+  /** Some of their spend has no price (Codex), so spentUsd is a floor. */
+  unknown: boolean;
   /** The summary of their latest turn since then, if they took one. */
   lastSaid: string | null;
 }
@@ -35,6 +37,8 @@ export interface Debrief {
   /** Agents that hit a problem since then (an error in their log). */
   problems: string[];
   spentUsd: number;
+  /** Some of that spend has no price (Codex), so spentUsd is a floor. */
+  spentUnknown: boolean;
   /** Agents who took a turn since then. */
   agents: AgentDebrief[];
   /** The lead's latest message to you since then. */
@@ -73,15 +77,23 @@ export function debrief(state: TeamState, visit: Visit, now: number): Debrief {
   const agents = state.agents
     .map((a): AgentDebrief => {
       const said = state.log.filter((l) => l.agentId === a.id && l.kind === "result" && after(l.at)).at(-1);
-      return { id: a.id, name: a.name, turns: since(a.turns, visit.turns[a.id]), spentUsd: since(a.costUsd, visit.cost[a.id]), lastSaid: said?.text ?? null };
+      return {
+        id: a.id,
+        name: a.name,
+        turns: since(a.turns, visit.turns[a.id]),
+        spentUsd: since(a.costUsd, visit.cost[a.id]),
+        unknown: a.costUnknown === true,
+        lastSaid: said?.text ?? null,
+      };
     })
     .filter((a) => a.turns > 0 || a.spentUsd > 0);
   const lead = state.agents.find((a) => a.role === "lead");
   const fromLead = state.messages.filter((m) => m.from === lead?.id && m.to === "human" && after(m.at)).at(-1) ?? null;
   const newlyReady = ready.filter((t) => (visit.ready ? !wasReady.has(t.id) : after(t.updatedAt))).length;
   const spentUsd = agents.reduce((sum, a) => sum + a.spentUsd, 0);
+  const spentUnknown = agents.some((a) => a.unknown);
   const quiet = merged.length === 0 && newlyReady === 0 && agents.length === 0 && problems.length === 0 && !questions.some((q) => after(q.at));
-  return { since: visit.at, now, merged, ready, newlyReady, questions, problems, spentUsd, agents, fromLead, quiet };
+  return { since: visit.at, now, merged, ready, newlyReady, questions, problems, spentUsd, spentUnknown, agents, fromLead, quiet };
 }
 
 /** Opens by itself only after a real absence, and only when there's news. */

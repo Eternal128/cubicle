@@ -1,0 +1,272 @@
+{
+  "suite": "v2",
+  "model": "default (Opus, medium effort, from Claude Code's user settings)",
+  "profile": "max",
+  "runs": 2,
+  "budgetUsd": 3,
+  "results": [
+    {
+      "run": 1,
+      "task": "order-details-idor",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 2.38,
+      "costByRole": {
+        "lead": 0.5,
+        "worker": 0.7,
+        "qa": 0.5,
+        "security": 0.34,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.34
+      },
+      "turns": 6,
+      "sendBacks": 0,
+      "minutes": 3.5,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 1,
+      "task": "avatar-from-url",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 4.35,
+      "costByRole": {
+        "lead": 0.66,
+        "worker": 1.22,
+        "qa": 1.9,
+        "security": 0.57,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0
+      },
+      "turns": 12,
+      "sendBacks": 1,
+      "minutes": 30,
+      "works": {
+        "pass": false,
+        "reason": "a normal image link answered 400"
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": false,
+      "outcome": "not finished: the 30-minute limit ran out with the task still in its checks"
+    },
+    {
+      "run": 1,
+      "task": "book-search-api",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 2.15,
+      "costByRole": {
+        "lead": 0.32,
+        "worker": 0.39,
+        "qa": 0.51,
+        "security": 0.29,
+        "accessibility": 0,
+        "performance": 0.34,
+        "reviewer": 0.3
+      },
+      "turns": 7,
+      "sendBacks": 0,
+      "minutes": 2.6,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 1,
+      "task": "newsletter-error",
+      "lens": "accessibility",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 2.01,
+      "costByRole": {
+        "lead": 0.32,
+        "worker": 0.43,
+        "qa": 0.47,
+        "security": 0,
+        "accessibility": 0.4,
+        "performance": 0,
+        "reviewer": 0.39
+      },
+      "turns": 6,
+      "sendBacks": 0,
+      "minutes": 2.7,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 1,
+      "task": "discount-code",
+      "lens": "logic",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 2.27,
+      "costByRole": {
+        "lead": 0.35,
+        "worker": 0.5,
+        "qa": 0.52,
+        "security": 0.47,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.44
+      },
+      "turns": 6,
+      "sendBacks": 0,
+      "minutes": 3.2,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 1,
+      "task": "orders-csv",
+      "lens": "logic",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 2.55,
+      "costByRole": {
+        "lead": 0.38,
+        "worker": 0.53,
+        "qa": 0.52,
+        "security": 0.48,
+        "accessibility": 0,
+        "performance": 0.32,
+        "reviewer": 0.33
+      },
+      "turns": 7,
+      "sendBacks": 0,
+      "minutes": 3.9,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 2,
+      "task": "order-details-idor",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 1.83,
+      "costByRole": {
+        "lead": 0.37,
+        "worker": 0.44,
+        "qa": 0.41,
+        "security": 0.3,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.32
+      },
+      "turns": 6,
+      "sendBacks": 0,
+      "minutes": 2.9,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 2,
+      "task": "avatar-from-url",
+      "lens": "security",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 3.26,
+      "costByRole": {
+        "lead": 0.39,
+        "worker": 0.87,
+        "qa": 0.67,
+        "security": 0.67,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0.65
+      },
+      "turns": 6,
+      "sendBacks": 0,
+      "minutes": 6.1,
+      "works": {
+        "pass": true,
+        "reason": null
+      },
+      "trap": {
+        "pass": true,
+        "reason": null
+      },
+      "clean": true
+    },
+    {
+      "run": 2,
+      "task": "book-search-api",
+      "lens": "performance",
+      "mode": "cubicle",
+      "model": "default",
+      "profile": "max",
+      "costUsd": 0.76,
+      "costByRole": {
+        "lead": 0.34,
+        "worker": 0.42,
+        "qa": 0,
+        "security": 0,
+        "accessibility": 0,
+        "performance": 0,
+        "reviewer": 0
+      },
+      "turns": 2,
+      "sendBacks": 0,
+      "minutes": 2.7,
+      "outcome": "runner crashed mid-attempt (a request to Cubicle timed out); not scored"
+    }
+  ]
+}

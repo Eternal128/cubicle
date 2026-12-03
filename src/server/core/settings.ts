@@ -74,7 +74,7 @@ function checkerSetting(agent: Agent | undefined, saved: string): { enabled: boo
 export function currentSettings(
   agents: Agent[],
   config: Pick<CubicleConfig, "model" | "turnBudgetUsd" | "agentBudgetUsd" | "workerAllowedTools" | "officeName"> &
-    Partial<Pick<CubicleConfig, "leadModel">> &
+    Partial<Pick<CubicleConfig, "leadModel" | "costProfile">> &
     Partial<Pick<CubicleConfig, "mcpServers" | "env" | "keepAgentsRunning" | "approvePlans" | "sandbox" | CheckerRole | "testCommand">>,
 ): Settings {
   return {
@@ -83,6 +83,7 @@ export function currentSettings(
       .map((a) => ({ name: a.name, skill: a.skill ?? "frontend", ...(a.model ? { model: a.model } : {}) })),
     ...(config.model ? { model: config.model } : {}),
     ...(config.leadModel ? { leadModel: config.leadModel } : {}),
+    costProfile: config.costProfile ?? "economy",
     turnBudgetUsd: config.turnBudgetUsd,
     agentBudgetUsd: config.agentBudgetUsd,
     workerAllowedTools: [...config.workerAllowedTools],
@@ -124,10 +125,13 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     ...(previous.baseBranch ? { baseBranch: previous.baseBranch } : {}),
     // Not in the Settings window: kept as it is in the file.
     ...(previous.passEnv.length > 0 ? { passEnv: previous.passEnv } : {}),
+    ...(previous.agentSkills === false ? { agentSkills: false } : {}),
+    ...(previous.runtime && previous.runtime !== "claude" ? { runtime: previous.runtime } : {}),
     workers: settings.team.length,
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),
     ...(settings.model?.trim() ? { model: settings.model.trim() } : {}),
     ...(settings.leadModel?.trim() ? { leadModel: settings.leadModel.trim() } : {}),
+    costProfile: settings.costProfile ?? "economy",
     turnBudgetUsd: settings.turnBudgetUsd,
     agentBudgetUsd: settings.agentBudgetUsd,
     workerAllowedTools: settings.workerAllowedTools,

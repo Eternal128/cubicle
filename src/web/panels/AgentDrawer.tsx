@@ -1,3 +1,4 @@
+import { AGENT_SKILLS, skillsFor } from "../../shared/agent-skills.js";
 import { checker, isChecker } from "../../shared/checkers.js";
 import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -7,7 +8,7 @@ import { Delivery, deliveryHint } from "./ChatPanel.js";
 import { initials } from "../../shared/names.js";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor, STATUS_LABEL } from "../office/colors.js";
-import { clock, usd } from "../ui/time.js";
+import { clock, spend, tokenCount } from "../ui/time.js";
 
 const KIND_LABEL = { text: "Said", tool: "Did", result: "Result", error: "Problem", system: "Turn" } as const;
 
@@ -86,13 +87,37 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         </div>
         <div>
           <dt>Spent</dt>
-          <dd>{usd(agent.costUsd)}</dd>
+          <dd title={agent.costUnknown ? "Codex reports tokens, not a price, so this cost is unknown" : undefined}>
+            {spend(agent.costUsd, agent.costUnknown === true)}
+          </dd>
         </div>
+        {agent.tokens && (
+          <div>
+            <dt>Tokens</dt>
+            <dd title={`${agent.tokens.input.toLocaleString()} in (${agent.tokens.cachedInput.toLocaleString()} cached), ${agent.tokens.output.toLocaleString()} out`}>
+              {tokenCount(agent.tokens.input)} in · {tokenCount(agent.tokens.output)} out
+            </dd>
+          </div>
+        )}
         <div>
           <dt>Turns</dt>
           <dd>{agent.turns}</dd>
         </div>
       </dl>
+
+      <section className="drawer-skills" aria-labelledby="drawer-skills-title">
+        <h3 id="drawer-skills-title" className="log-title">
+          Skills
+        </h3>
+        <ul className="skill-list">
+          {skillsFor(agent).map((skill) => (
+            <li key={skill} title={`Used ${AGENT_SKILLS[skill].use}`}>
+              {AGENT_SKILLS[skill].title}
+              <span className="sr-only">: used {AGENT_SKILLS[skill].use}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       <div className="drawer-controls" role="group" aria-label={`Control ${agent.name}`}>
         {agent.paused ? (

@@ -1,6 +1,7 @@
 // zod schemas for everything that crosses a boundary: REST bodies from the UI
 // and tool inputs from agents. Server code parses with these; the UI uses the
 // inferred types so both sides agree.
+import { COST_PROFILES } from "./cost-profiles.js";
 import { z } from "zod";
 import { CHECKERS, type CheckerRole, noun } from "./checkers.js";
 import { MAX_WORKERS, WORKER_NAMES } from "./names.js";
@@ -14,6 +15,8 @@ export const sendMessageBody = z.strictObject({
   /** An agent id. Defaults to the lead. */
   to: z.string().optional(),
   text: text(4000),
+  /** Makes the message one ticket, built in parts and shipped on this branch (Cubicle checks the name). */
+  branch: z.string().trim().min(1).max(120).optional(),
 });
 export type SendMessageBody = z.infer<typeof sendMessageBody>;
 
@@ -84,6 +87,10 @@ export const editTaskInput = {
   ...Object.fromEntries(Object.entries(specShape).map(([k, v]) => [k, v.optional()])),
   dependsOn: taskIds,
 } as const;
+
+export const dropTaskInput = {
+  taskId: z.string().describe("The task to drop (nobody has started it)"),
+};
 
 export const assignTaskInput = {
   taskId: z.string().describe("The task id from list_tasks"),
@@ -265,14 +272,26 @@ export const teamMemberSchema = z.strictObject({
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
 
+/** Which coding agent CLI runs each turn. Codex is experimental: see docs/decisions/022-codex-runtime.md. */
+export const RUNTIMES = ["claude", "codex"] as const;
+export type RuntimeKind = (typeof RUNTIMES)[number];
+
 export const configSchema = z
   .strictObject({
+    /** "claude" (Claude Code, the default) or "codex" (OpenAI's Codex CLI, experimental). One choice for the whole team. */
+    runtime: z.enum(RUNTIMES, { message: `runtime is "claude" or "codex".` }).default("claude"),
     workers: z.number().int().min(1).max(MAX_WORKERS).default(2),
     /** Name, specialty and model per worker seat. Its length sets the team size when given. */
     team: z.array(teamMemberSchema).min(1).max(MAX_WORKERS).optional(),
     model: z.string().optional(),
     /** The lead's own model, when it should differ from the team's (planning can often use a cheaper one). */
     leadModel: z.string().trim().min(1).max(60).optional(),
+    /**
+     * Which model and effort each role gets when no model is set for it: see
+     * shared/cost-profiles.ts. "max" is every agent on the team model at
+     * Claude Code's default effort.
+     */
+    costProfile: z.enum(COST_PROFILES).default("economy"),
     /** Max spend for a single turn, in USD. */
     turnBudgetUsd: z.number().positive().max(50).default(1),
     /** Max total spend per agent, in USD. At the cap the agent stops and asks you. */
@@ -296,6 +315,12 @@ export const configSchema = z
     keepAgentsRunning: z.boolean().default(true),
     /** The lead shows you each plan, and nothing is handed out until you click Start. */
     approvePlans: z.boolean().default(true),
+    /**
+     * Each agent loads its role's skills (agent-skills/, ADR 024). Off: agents
+     * work from their briefs alone, as before skills. Not in the Settings
+     * window; the skills benchmark turns it off to compare.
+     */
+    agentSkills: z.boolean().default(true),
     /** Agents' commands run sandboxed, reaching only these websites. */
     sandbox: sandboxSchema.default(DEFAULT_SANDBOX),
     /** The checkers you've hired (qa, security, accessibility, performance, reviewer): see shared/checkers.ts. */
@@ -349,6 +374,7 @@ export const settingsBody = z.strictObject({
     .max(MAX_WORKERS, `At most ${MAX_WORKERS} workers fit in the office.`),
   model: z.string().trim().max(60).optional(),
   leadModel: z.string().trim().max(60).optional(),
+  costProfile: z.enum(COST_PROFILES).default("economy"),
   turnBudgetUsd: z.number().positive().max(50),
   agentBudgetUsd: z.number().positive().max(500),
   workerAllowedTools: z.array(z.string().trim().min(1).max(200)).max(50),
@@ -363,5 +389,4 @@ export const settingsBody = z.strictObject({
 });
 export type Settings = z.infer<typeof settingsBody>;
 
-/** Shown instead of a secret value; saving it back keeps the old value. */
-export const SECRET_MASK = "••••••••";
+export { SECRET_MASK } from "./mask.js";

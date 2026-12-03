@@ -1,10 +1,13 @@
 // The debrief card: what happened while you were away, in one screen. What
 // merged, what's waiting for you, what each agent did and what it cost.
+// Loaded on demand, with its own styles, so the office never pays for it up front.
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Agent } from "../../shared/types.js";
 import { awayFor, firstLine, type Debrief } from "../data/debrief.js";
 import { agentColor } from "../office/colors.js";
-import { clock, usd } from "../ui/time.js";
+import { Icon } from "../ui/Icon.js";
+import { clock, spend } from "../ui/time.js";
+import "./debrief.css";
 
 const MAX_ROWS = 5;
 
@@ -39,7 +42,7 @@ export function DebriefCard({
             </p>
           </div>
           <button className="icon-btn" onClick={onClose} aria-label="Close (Esc)">
-            ×
+            <Icon name="x" />
           </button>
         </header>
 
@@ -47,7 +50,7 @@ export function DebriefCard({
           <Stat label="Merged" value={String(d.merged.length)} />
           <Stat label="Ready for you" value={String(d.ready.length)} note={d.newlyReady > 0 && d.newlyReady < d.ready.length ? `${d.newlyReady} new` : undefined} strong={d.ready.length > 0} />
           <Stat label="Questions" value={String(d.questions.length)} strong={d.questions.length > 0} />
-          <Stat label="Spent" value={usd(d.spentUsd)} />
+          <Stat label="Spent" value={spend(d.spentUsd, d.spentUnknown)} />
         </dl>
 
         {d.quiet ? (
@@ -87,7 +90,7 @@ export function DebriefCard({
                     {t.title}
                     {t.prUrl && (
                       <a href={t.prUrl} target="_blank" rel="noreferrer" className="debrief-pr">
-                        PR #{t.prUrl.split("/").pop()} ↗
+                        PR #{t.prUrl.split("/").pop()} <Icon name="arrow-up-right" />
                       </a>
                     )}
                   </li>
@@ -112,7 +115,7 @@ export function DebriefCard({
                       {a.name}
                     </span>
                     <span className="muted small">
-                      {a.turns === 1 ? "1 turn" : `${a.turns} turns`} · {usd(a.spentUsd)}
+                      {a.turns === 1 ? "1 turn" : `${a.turns} turns`} · {spend(a.spentUsd, a.unknown)}
                     </span>
                     {a.lastSaid && <span className="debrief-said">{firstLine(a.lastSaid)}</span>}
                   </li>

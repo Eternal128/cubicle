@@ -426,6 +426,24 @@ export function demoQuestions(): string[] {
 }
 
 /** True for messages that aren't requests: thanks, greetings, "ok". */
+/** Words too common to tell one task from another. */
+const COMMON = new Set(["the", "and", "for", "with", "add", "make", "build", "new", "page", "please", "task", "that", "this", "its", "from", "into", "our", "your"]);
+
+/**
+ * The task the visitor wants out of the plan: they said drop (remove, skip…)
+ * and named it by some of its title's words. Null when they didn't ask for
+ * that, or it's unclear which task they mean.
+ */
+export function taskToDrop<T extends { title: string }>(said: string, tasks: T[]): T | null {
+  if (!/\b(drop|remove|skip|cut|delete|ditch|scrap|forget|leave out|no need for|don't need|do not need|without)\b/i.test(said)) return null;
+  const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]+/g)?.filter((w) => w.length > 2 && !COMMON.has(w)) ?? []);
+  const wanted = words(said);
+  const scored = tasks.map((task) => ({ task, score: [...words(task.title)].filter((w) => wanted.has(w)).length })).filter((s) => s.score > 0);
+  const best = Math.max(0, ...scored.map((s) => s.score));
+  const top = scored.filter((s) => s.score === best);
+  return top.length === 1 ? top[0]!.task : null;
+}
+
 export function isSmallTalk(text: string): boolean {
   return /^(hi|hey|hello|thanks|thank you|ok|okay|cool|nice|great|yes|no|sure|lol|lmao)\b[\s!.?]*$/i.test(text.trim());
 }

@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
+import { HOSTED_PORT, HOSTED_URL, PORT } from "./test/e2e/ports.js";
 
 // End-to-end test of the built app in demo mode: a real browser, the real
 // server, the scripted team. Run `npm run build` and `npm run build:demo` first.
-const PORT = 4790;
 
 export default defineConfig({
   testDir: "test/e2e",
@@ -25,8 +25,8 @@ export default defineConfig({
     },
     {
       // The hosted demo (what Vercel serves): static files, team in the browser.
-      command: "npx vite preview --outDir ../../dist/demo --port 4791 --strictPort",
-      url: "http://localhost:4791/",
+      command: `npx vite preview --outDir ../../dist/demo --port ${HOSTED_PORT} --strictPort`,
+      url: `${HOSTED_URL}/`,
       reuseExistingServer: false,
     },
   ],

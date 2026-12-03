@@ -168,8 +168,25 @@ const LEGS_SIT = ["..kPPPPPPk..", "..kkkkkkkk..", "............", "............"
 
 export type Frame = "stand" | "stepA" | "stepB" | "typeA" | "typeB" | "sit";
 
-/** The rows for one frame. Side frames face right; flip the sprite for left. */
-export function personRows(style: HairStyle, facing: Facing, frame: Frame, costume?: Costume): string[] {
+// Built rows, by everything that shapes them. The office redraws people every
+// frame they move; handing back the same array for the same frame lets the
+// memoised <Sprite> skip its work and toRuns() find its runs by identity.
+// The key space is small (styles × facings × frames × costumes), so it never needs pruning.
+const rowsCache = new Map<string, readonly string[]>();
+
+/** The rows for one frame. Side frames face right; flip the sprite for left. Same inputs, same (shared, read-only) array. */
+export function personRows(style: HairStyle, facing: Facing, frame: Frame, costume?: Costume): readonly string[] {
+  // Every costume field that's on goes in the key, so a field added later can't share a cached drawing by mistake.
+  const worn = costume ? (Object.keys(costume) as (keyof Costume)[]).filter((k) => costume[k]).sort().join("+") : "";
+  const key = `${style}|${facing}|${frame}|${worn}`;
+  const hit = rowsCache.get(key);
+  if (hit) return hit;
+  const rows = Object.freeze(buildRows(style, facing, frame, costume));
+  rowsCache.set(key, rows);
+  return rows;
+}
+
+function buildRows(style: HairStyle, facing: Facing, frame: Frame, costume?: Costume): string[] {
   let rows: string[];
   if (facing === "left" || facing === "right") {
     const legs = frame === "stepA" ? LEGS_SIDE_STEP : LEGS_SIDE_STAND;
@@ -293,8 +310,22 @@ export function lookFor(name: string): Look {
   return LOOKS[name] ?? FALLBACK;
 }
 
-export function paletteFor(name: string): Palette {
+// One palette per look, built once, for the same reason as rowsCache: a new
+// object every render would defeat the memoised <Sprite>. Keyed on the look,
+// so unknown names (which share the fallback look) share one palette too.
+const paletteCache = new Map<Look, Readonly<Palette>>();
+
+/** The colours for a person. Same name, same (shared, read-only) object. */
+export function paletteFor(name: string): Readonly<Palette> {
   const look = lookFor(name);
+  const hit = paletteCache.get(look);
+  if (hit) return hit;
+  const palette = Object.freeze(buildPalette(look));
+  paletteCache.set(look, palette);
+  return palette;
+}
+
+function buildPalette(look: Look): Palette {
   return {
     k: "#231c2b",
     H: look.hair,
@@ -323,8 +354,8 @@ function shade(hex: string): string {
 }
 
 /** All frames, for tests: every grid must be PERSON_W × PERSON_H. */
-export function allPersonFrames(): string[][] {
-  const out: string[][] = [];
+export function allPersonFrames(): (readonly string[])[] {
+  const out: (readonly string[])[] = [];
   for (const style of ["short", "long", "curly"] as const) {
     for (const facing of ["down", "up", "right"] as const) {
       for (const frame of ["stand", "stepA", "stepB", "typeA", "typeB", "sit"] as const) {
