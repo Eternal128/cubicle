@@ -22,7 +22,11 @@ const contentBlock = z.looseObject({
 
 const line = z.discriminatedUnion("type", [
   z.looseObject({ type: z.literal("system"), subtype: z.string().optional(), session_id: z.string().optional() }),
-  z.looseObject({ type: z.literal("assistant"), message: z.looseObject({ content: z.array(contentBlock) }) }),
+  z.looseObject({
+    type: z.literal("rate_limit_event"),
+    rate_limit_info: z.looseObject({ status: z.string(), resetsAt: z.number().optional() }),
+  }),
+  z.looseObject({ type: z.literal("assistant"), error: z.string().optional(), message: z.looseObject({ content: z.array(contentBlock) }) }),
   z.looseObject({
     type: z.literal("user"),
     isReplay: z.boolean().optional(),
@@ -40,6 +44,11 @@ const line = z.discriminatedUnion("type", [
 
 export class StreamParser {
   private toolNames = new Map<string, string>();
+
+  /** Reset time from the latest rate_limit_event, if it said we're blocked. */
+  private resetsAt: number | undefined;
+  /** Whether the latest assistant message ended on a rate limit. */
+  private limited = false;
 
   /** `cwd` makes file paths in summaries relative to where the agent works. */
   constructor(private readonly cwd?: string) {}
@@ -62,7 +71,14 @@ export class StreamParser {
       case "system":
         return msg.subtype === "init" && msg.session_id ? [{ type: "session", sessionId: msg.session_id }] : [];
 
+      case "rate_limit_event": {
+        const info = msg.rate_limit_info;
+        this.resetsAt = info.status === "rejected" ? info.resetsAt : undefined;
+        return [];
+      }
+
       case "assistant": {
+        this.limited = msg.error === "rate_limit";
         const events: AgentEvent[] = [];
         for (const block of msg.message.content) {
           if (block.type === "thinking") events.push({ type: "thinking" });
@@ -97,7 +113,8 @@ export class StreamParser {
               : msg.subtype === "error_max_turns"
                 ? "Hit the turn limit"
                 : firstLine(msg.result ?? msg.subtype ?? "The turn failed");
-          return [{ type: "error", message: reason }, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: null }];
+          const rateLimit = this.limited ? { rateLimit: this.resetsAt === undefined ? {} : { resetsAt: this.resetsAt } } : {};
+          return [{ type: "error", message: reason, ...rateLimit }, { type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: null }];
         }
         // total_cost_usd is the session's running total, not this turn's: a resumed turn reports every earlier turn too.
         return [{ type: "done", costUsd: msg.total_cost_usd ?? 0, sessionTotal: true, summary: msg.result?.trim() || null }];

@@ -296,6 +296,8 @@ export const configSchema = z
     turnBudgetUsd: z.number().positive().max(50).default(1),
     /** Max total spend per agent, in USD. At the cap the agent stops and asks you. */
     agentBudgetUsd: z.number().positive().max(500).default(5),
+    /** The longest Cubicle waits for a rate limit to reset by itself, in hours. Further off, it asks you. */
+    rateLimitMaxWaitHours: z.number().positive().max(168).default(6),
     /** Extra Claude Code tool rules for workers, e.g. "Bash(make test:*)". */
     workerAllowedTools: z.array(z.string()).default([]),
     /** The branch new work starts from. Defaults to the repo's current branch. */

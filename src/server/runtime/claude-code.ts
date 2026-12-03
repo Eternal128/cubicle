@@ -389,7 +389,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     let offset = 0;
     let echoes = 0;
     let last: Extract<AgentEvent, { type: "done" }> | null = null;
-    let failed: string | null = null;
+    let failed: Extract<AgentEvent, { type: "error" }> | null = null;
     const started = Date.now();
     try {
       for (;;) {
@@ -414,7 +414,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
                 } else if (event.type === "done") {
                   last = event; // only the last result ends the turn
                 } else if (event.type === "error") {
-                  failed = event.message;
+                  failed = event;
                 } else if (!replay) {
                   yield event;
                 }
@@ -430,7 +430,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         const pid = existsSync(join(dir, "runner.pid")) ? Number(readFileSync(join(dir, "runner.pid"), "utf8")) : 0;
         if (pid && !isAlive(pid)) break;
         if (!pid && Date.now() - started > 15_000) {
-          failed = "The turn's runner didn't start.";
+          failed = { type: "error", message: "The turn's runner didn't start." };
           break;
         }
         await wait(POLL_MS);
@@ -446,8 +446,8 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         const stderr = existsSync(join(dir, "err.log")) ? readFileSync(join(dir, "err.log"), "utf8") : "";
         const message = signal.aborted
           ? "Stopped"
-          : (failed ?? (/ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${exit.code}`));
-        yield { type: "error", message };
+          : (failed?.message ?? (/ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${exit.code}`));
+        yield { type: "error", message, ...(!signal.aborted && failed?.rateLimit ? { rateLimit: failed.rateLimit } : {}) };
         yield { type: "done", costUsd: last?.costUsd ?? 0, summary: null };
       }
       writeFileSync(join(dir, "consumed"), "");

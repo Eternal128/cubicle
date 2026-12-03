@@ -25,14 +25,19 @@ export type AgentEvent =
    * counted the same way as the cost (a session total if `sessionTotal`).
    */
   | { type: "done"; costUsd: number | null; sessionTotal?: true; tokens?: TokenUsage; summary: string | null }
-  /** The turn failed. */
-  | { type: "error"; message: string }
+  /** The turn failed. `rateLimit` is set when a rate limit ended it. */
+  | { type: "error"; message: string; rateLimit?: RateLimit }
   /** The agent picked up a message delivered during this turn (see AgentRuntime.deliver). */
   | { type: "seen"; messageId: string }
   /** Claude Code echoed back an input message: the parser's raw signal, turned into "seen" by the runtime. */
   | { type: "input_echo" }
   /** A message delivered as the turn was ending, too late for it: it should start the next turn instead. */
   | { type: "undelivered"; messageId: string };
+
+/** What the runtime knows about the limit that ended a turn. `resetsAt` is as reported: Unix seconds or milliseconds. */
+export interface RateLimit {
+  resetsAt?: number;
+}
 
 export interface TurnRequest {
   agent: Agent;

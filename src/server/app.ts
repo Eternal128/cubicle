@@ -201,6 +201,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const orchestrator = new Orchestrator(store, runtime, workspace, {
     turnBudgetUsd: config.turnBudgetUsd,
     agentBudgetUsd: config.agentBudgetUsd,
+    rateLimitMaxWaitHours: config.rateLimitMaxWaitHours,
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
