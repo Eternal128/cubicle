@@ -35,6 +35,8 @@ export interface OrchestratorOptions {
    * team's model at Claude Code's default effort, as before profiles.
    */
   costPolicy?: () => { profile: CostProfile; teamModel: string | null };
+  /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
+  agentSkills?: () => boolean;
 }
 
 const BUBBLE_MAX = 80;
@@ -377,7 +379,9 @@ export class Orchestrator {
     try {
       const cwd = await this.cwdFor(agent);
       const lead = store.lead();
+      const skills = this.options.agentSkills?.() ?? true;
       const brief = briefFor(agent, {
+        skills,
         repoName: this.workspace.repoName,
         leadName: lead.name,
         workers: store.workers().map((w) => ({ name: w.name, skill: w.skill })),
@@ -397,6 +401,7 @@ export class Orchestrator {
         mcpToken: this.options.mcpToken(agent.id),
         budgetUsd: Math.max(0.01, Math.min(this.options.turnBudgetUsd, remaining)),
         ...(this.options.costPolicy ? { spend } : {}),
+        skills,
         signal: controller.signal,
       }), controller);
     } catch (error) {

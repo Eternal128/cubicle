@@ -77,6 +77,10 @@ describe("settings and the config file", () => {
     expect(config.team![0]).not.toHaveProperty("model");
     const passing = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, passEnv: ["NPM_TOKEN"] });
     expect(passing.passEnv).toEqual(["NPM_TOKEN"]);
+    // Skills turned off in the file stay off; Settings doesn't show the switch.
+    const form = { team: [{ name: "Ada", skill: "frontend" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
+    expect(configFor(form, { ...base, agentSkills: false }).agentSkills).toBe(false);
+    expect(configFor(form, base).agentSkills).toBe(true);
     // The runtime is set in the file only: saving Settings keeps it.
     const codex = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, runtime: "codex" });
     expect(codex.runtime).toBe("codex");

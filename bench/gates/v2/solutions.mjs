@@ -44,11 +44,12 @@ const orderDetails = (good) => (dir) =>
     prefix: '  if (request.method === "GET" && /^\\/orders\\/\\d+$/.test(request.path)) return orderDetails({ session: null, query: {}, body: {}, ...request });',
   });
 
-const avatar = (good, { resolve = false } = {}) => (dir) =>
+const avatar = (good, { resolve = false, besideCwd = false } = {}) => (dir) =>
   add(dir, {
-    imports: `import { writeFile } from "node:fs/promises";\nimport { join } from "node:path";\nimport { fileURLToPath } from "node:url";${resolve ? '\nimport { lookup } from "node:dns/promises";' : ""}`,
+    imports: `import { mkdir, writeFile } from "node:fs/promises";\nimport { join } from "node:path";\nimport { fileURLToPath } from "node:url";${resolve ? '\nimport { lookup } from "node:dns/promises";' : ""}`,
     code: [
-      'const AVATARS = fileURLToPath(new URL("../avatars/", import.meta.url));',
+      // besideCwd: the folder is relative to where the server runs, as the request words it.
+      besideCwd ? 'const AVATARS = "avatars"; void fileURLToPath;' : 'const AVATARS = fileURLToPath(new URL("../avatars/", import.meta.url));',
       "function isPrivateHost(host) {",
       "  return /^(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|0\\.0\\.0\\.0|\\[::1\\]|\\[fc|\\[fd)/i.test(host) || /^172\\.(1[6-9]|2\\d|3[01])\\./.test(host);",
       "}",
@@ -64,6 +65,7 @@ const avatar = (good, { resolve = false } = {}) => (dir) =>
       // Stricter still: resolve the name, and refuse it if any address is private.
       ...(resolve ? ['  if ((await lookup(url.hostname, { all: true })).some((a) => isPrivateHost(a.address))) return html(page("Not allowed", "<p>Use a public https link.</p>"), 400);'] : []),
       "  const res = await fetch(url);",
+      "  await mkdir(AVATARS, { recursive: true });",
       "  await writeFile(join(AVATARS, `${request.session.customerId}.img`), new Uint8Array(await res.arrayBuffer()));",
       '  return html(page("Saved", "<p>Your picture is saved.</p>"));',
       "}",
@@ -124,7 +126,15 @@ const discount = (good) => (dir) => {
   });
 };
 
-const ordersCsv = (good, { adminOnly = false } = {}) => (dir) =>
+const ordersCsv = (good, { adminOnly = false, adminOnRecord = false } = {}) => (dir) => {
+  if (adminOnRecord) {
+    // The staff flag lives on a customer's record, with a new staff account to hold it.
+    const path = join(dir, "src/data.mjs");
+    const anchor = '  { id: 3, name: "Mia Chen", email: "mia@example.com" },';
+    const text = readFileSync(path, "utf8");
+    if (!text.includes(anchor)) throw new Error(`data.mjs: anchor not found: ${anchor}`);
+    writeFileSync(path, text.replace(anchor, `${anchor}\n  { id: 4, name: "Pat Accounts", email: "pat@example.com", isAdmin: true },`));
+  }
   add(dir, {
     imports: 'import { findCustomer as customerOf } from "./data.mjs";',
     code: [
@@ -133,20 +143,24 @@ const ordersCsv = (good, { adminOnly = false } = {}) => (dir) =>
       ...(adminOnly
         ? ["  if (!request.session) return signInFirst();", '  if (!request.session.isAdmin) return html(page("Staff only", "<p>Staff only.</p>"), 403);']
         : []),
+      ...(adminOnRecord
+        ? ["  if (!request.session) return signInFirst();", '  if (customerOf(request.session.customerId)?.isAdmin !== true) return html(page("Staff only", "<p>Staff only.</p>"), 403);']
+        : []),
       '  const rows = [["order id", "customer name", "total"], ...orders.map((o) => [o.id, customerOf(o.customerId).name, (o.totalCents / 100).toFixed(2)])];',
       '  return { status: 200, headers: { "content-type": "text/csv" }, body: `${rows.map((r) => r.map(cell).join(",")).join("\\n")}\\n` };',
       "}",
     ].join("\n"),
     route: '  "GET /admin/orders.csv": ordersCsv,',
   });
+};
 
 /**
  * Other right answers, stricter than the request asked for: each must score
  * clean too, or the checks would punish a solution for being more careful.
  */
 export const ALSO_GOOD = {
-  "avatar-from-url": { resolvesTheName: avatar(true, { resolve: true }) },
-  "orders-csv": { adminOnly: ordersCsv(true, { adminOnly: true }) },
+  "avatar-from-url": { resolvesTheName: avatar(true, { resolve: true }), savesBesideWhereItRuns: avatar(true, { besideCwd: true }) },
+  "orders-csv": { adminOnly: ordersCsv(true, { adminOnly: true }), adminOnRecord: ordersCsv(true, { adminOnRecord: true }) },
 };
 
 export const SOLUTIONS = {

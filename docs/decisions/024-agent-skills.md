@@ -23,4 +23,5 @@ Costs and limits:
 - **The editions drift from upstream.** Updating is by hand, under the same rules, from the commit in `agent-skills/README.md`.
 - **A skill is advice.** An agent can skip loading one. What must hold is still enforced by Cubicle's tools and checks, not by the skills.
 - **Agents also see the human's own skills.** Headless Claude Code loads `~/.claude/skills` even with `--setting-sources user` (checked: 122 other skills on a dev machine). `--disable-slash-commands` would hide them, but it hides Cubicle's pack too. The brief tells agents their own pack is the one to use.
-- Nothing measures yet whether skills make the team's work better. A run with and without them on the same tasks would; that's the next step.
+- A benchmark run measured it: version 2's six tasks, three runs each, with skills on and off (`bench/gates/RESULTS.md`, run 7). With skills the team was clean on 17 of 18 attempts, without them 15 of 18. Its own tests caught 87% of small breaks in its code, against 79%. It cost 19% more. That meets the rule set before the run, so skills stay on by default. The gap could still be chance (p = 0.60), and most of the extra cost is the checkers reading their skills.
+- `agentSkills: false` in `.cubicle/config.json` turns skills off for a whole team, for comparisons like this one.

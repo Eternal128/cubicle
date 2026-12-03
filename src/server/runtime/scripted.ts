@@ -134,7 +134,8 @@ export class ScriptedRuntime implements AgentRuntime {
   }
 
   /** Loads a skill the way a real agent does before it starts: the agent's first, unless a more fitting one is named. */
-  private async *useSkill(signal: AbortSignal, agent: Pick<Agent, "role" | "skill">, skill?: AgentSkill): AsyncGenerator<AgentEvent> {
+  private async *useSkill(signal: AbortSignal, on: boolean | undefined, agent: Pick<Agent, "role" | "skill">, skill?: AgentSkill): AsyncGenerator<AgentEvent> {
+    if (on === false) return; // skills are off for this team: agents work from their briefs
     const name = skill ?? skillsFor(agent)[0];
     if (name) yield* this.call(signal, "Skill", { skill: packSkillId(name) });
   }
@@ -151,7 +152,7 @@ export class ScriptedRuntime implements AgentRuntime {
 
   // ---- lead ----
 
-  private async *leadTurn({ agent, prompt, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
+  private async *leadTurn({ agent, prompt, signal, skills }: TurnRequest): AsyncGenerator<AgentEvent> {
     const { store } = this.options;
     const tools = this.options.tools();
     yield this.session(agent);
@@ -197,7 +198,7 @@ export class ScriptedRuntime implements AgentRuntime {
       }
 
       yield* this.say(signal, "Mwahaha… let me inspect the lair. I mean, the repo.");
-      yield* this.useSkill(signal, agent, "planning-and-task-breakdown");
+      yield* this.useSkill(signal, skills, agent, "planning-and-task-breakdown");
       yield* this.call(signal, "Glob", { pattern: "src/**/*" });
       for (const file of plan.reads) yield* this.call(signal, "Read", { file_path: file });
       yield* this.say(signal, `Excellent. ${plan.intro}`);
@@ -332,7 +333,7 @@ export class ScriptedRuntime implements AgentRuntime {
     return !item ? "unasked" : item.answer === null ? "waiting" : "answered";
   }
 
-  private async *workerTurn({ agent, prompt, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
+  private async *workerTurn({ agent, prompt, signal, skills }: TurnRequest): AsyncGenerator<AgentEvent> {
     const { store, workspace } = this.options;
     const tools = this.options.tools();
     yield this.session(agent);
@@ -367,7 +368,7 @@ export class ScriptedRuntime implements AgentRuntime {
     if (task.status === "assigned") {
       yield* this.say(signal, STARTERS[(agent.turns + task.title.length) % STARTERS.length]!);
       yield* this.call(signal, "mcp__cubicle__get_my_task", {}, () => tools.getMyTask(agent.id));
-      yield* this.useSkill(signal, agent);
+      yield* this.useSkill(signal, skills, agent);
       yield* this.call(signal, "mcp__cubicle__update_task", {}, () =>
         tools.updateTask(agent.id, { status: "in_progress", note: "Reading the code" }),
       );
@@ -463,7 +464,7 @@ export class ScriptedRuntime implements AgentRuntime {
   private qaFound = new Set<string>();
 
   /** The demo's QA tester: writes edge-case tests from the spec, runs them, and reports. */
-  private async *qaTurn({ agent, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
+  private async *qaTurn({ agent, signal, skills }: TurnRequest): AsyncGenerator<AgentEvent> {
     const { store, workspace } = this.options;
     const tools = this.options.tools();
     yield this.session(agent);
@@ -477,7 +478,7 @@ export class ScriptedRuntime implements AgentRuntime {
     const builderTest = script.files.at(-1) ?? "src/app.test.ts";
     const qaTest = builderTest.replace(/(\.test|\.spec)?(\.[jt]sx?)$/, ".edge.test$2");
     yield* this.call(signal, "mcp__cubicle__get_my_task", {});
-    yield* this.useSkill(signal, agent, "test-engineering");
+    yield* this.useSkill(signal, skills, agent, "test-engineering");
     yield* this.say(signal, "Testing it against the spec, edge cases first. Not the happy path.");
     for (const file of script.files.slice(0, -1)) yield* this.call(signal, "Read", { file_path: file });
     yield* this.call(signal, "Write", { file_path: qaTest });
@@ -518,7 +519,7 @@ export class ScriptedRuntime implements AgentRuntime {
   private asked = new Set<string>();
 
   /** The demo's reviewer and auditors: read the spec and the code, and approve or ask for changes. */
-  private async *auditorTurn({ agent, signal }: TurnRequest): AsyncGenerator<AgentEvent> {
+  private async *auditorTurn({ agent, signal, skills }: TurnRequest): AsyncGenerator<AgentEvent> {
     const { store } = this.options;
     const tools = this.options.tools();
     yield this.session(agent);
@@ -532,7 +533,7 @@ export class ScriptedRuntime implements AgentRuntime {
     const script = this.scriptFor(task);
     const lines = ScriptedRuntime.AUDIT_LINES[gate];
     yield* this.call(signal, "mcp__cubicle__get_my_task", {}, () => tools.getMyTask(agent.id));
-    yield* this.useSkill(signal, agent);
+    yield* this.useSkill(signal, skills, agent);
     yield* this.say(signal, lines.start);
     for (const file of [...script.files].reverse()) yield* this.call(signal, "Read", { file_path: file });
     await this.pause(signal);
