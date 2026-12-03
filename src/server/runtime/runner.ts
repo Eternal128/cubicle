@@ -9,11 +9,14 @@
 //   exit.json   how it ended, and any messages that arrived too late
 //   runner.pid  this process, so Cubicle can stop the turn
 //
-// Self-contained (Node built-ins only), so it runs from the built JavaScript or
-// straight from this TypeScript file.
+// Node built-ins plus one local file (atomic-write), so it runs from the built
+// JavaScript or straight from this TypeScript file.
 import { spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+// ".ts" on purpose: node runs this file straight from source (strip-types) and
+// won't map ".js" to ".ts". The build rewrites it to ".js".
+import { writeFileAtomic } from "./atomic-write.ts";
 
 interface RunSpec {
   agentId: string;
@@ -35,7 +38,7 @@ if (!runDir) {
 }
 const file = (name: string) => join(runDir, name);
 const spec = JSON.parse(readFileSync(file("spec.json"), "utf8")) as RunSpec;
-writeFileSync(file("runner.pid"), String(process.pid));
+writeFileAtomic(file("runner.pid"), String(process.pid));
 
 const inputLine = (text: string) => `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } })}\n`;
 
@@ -128,9 +131,7 @@ function finish(code: number | null, error?: string) {
   closed = true;
   readInput(); // anything that came in after the input closed is too late for this turn
   if (!wasClosed) writeFileSync(file("closed"), "");
-  // Write then rename: Cubicle polls for exit.json and must never read it half-written.
-  writeFileSync(file("exit.json.tmp"), JSON.stringify({ code, undelivered, at: Date.now() }));
-  renameSync(file("exit.json.tmp"), file("exit.json"));
+  writeFileAtomic(file("exit.json"), JSON.stringify({ code, undelivered, at: Date.now() }));
   process.exit(0);
 }
 

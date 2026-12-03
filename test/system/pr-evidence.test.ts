@@ -50,6 +50,7 @@ describe("the checks' evidence on the PR", () => {
 
     ws.commit(task.branch ?? store.task(task.id)!.branch!, "Add edge tests", ["test/price.test.ts"]);
     await tools.reportTests("margaret", { result: "pass", testsAdded: ["test/price.test.ts"], notes: "Covered zero." });
+    await tools.whenTestsDone();
     expect(evidenceOn(ws, url)).toEqual([]); // still in review by Edsger
     await tools.submitReview("edsger", { taskId: task.id, verdict: "request_changes", summary: "Close, one thing.", findings: [required, nit], doneWell: ["Clear."] });
     expect(evidenceOn(ws, url)).toEqual([]); // sent back: it hasn't passed
@@ -58,6 +59,7 @@ describe("the checks' evidence on the PR", () => {
     ws.commit(store.task(task.id)!.branch!, "Round half up", ["src/price.ts"]);
     await tools.openPullRequest("ada", handoff);
     await tools.reportTests("margaret", { result: "pass", notes: "Still fine." });
+    await tools.whenTestsDone();
     await tools.submitReview("edsger", { taskId: task.id, verdict: "approve", summary: "Does what the spec asks.", findings: [nit], doneWell: ["Small."] });
     expect(store.task(task.id)!.status).toBe("review");
     const [comment, ...more] = evidenceOn(ws, url);
@@ -67,7 +69,7 @@ describe("the checks' evidence on the PR", () => {
     expect(evidence).toContain("Goal: Prices read the same everywhere");
     expect(evidence).toContain("Risk: **low**.");
     expect(evidence).toContain("### QA: passed (Margaret)");
-    expect(evidence).toMatch(/Cubicle ran `npm test` itself: exit code 0\./);
+    expect(evidence).toMatch(/Cubicle ran `npm run build && npm test` itself: exit code 0\./);
     expect(evidence).toContain("### Review: passed (Edsger)");
     expect(evidence).toContain("Verdict: approved. Does what the spec asks.");
     expect(evidence).toContain("Findings: 1 nit.");
@@ -88,6 +90,7 @@ describe("the checks' evidence on the PR", () => {
     ws.commit(store.task(task.id)!.branch!, "Handle negative prices", ["src/price.ts"]);
     await tools.openPullRequest("ada", handoff);
     await tools.reportTests("margaret", { result: "pass", notes: "Negatives too." });
+    await tools.whenTestsDone();
     await tools.submitReview("edsger", { taskId: task.id, verdict: "approve", summary: "Handles negatives now.", findings: [], doneWell: ["Tidy."] });
     const after = evidenceOn(ws, url);
     expect(after).toHaveLength(1);
@@ -106,6 +109,7 @@ describe("the checks' evidence on the PR", () => {
     ws.commit(store.task(task.id)!.branch!, "Add a price formatter", ["src/price.ts"]);
     await tools.openPullRequest("ada", handoff);
     await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
     expect(store.task(task.id)!.status).toBe("review");
     const [comment] = evidenceOn(ws, store.task(task.id)!.prUrl!);
     expect(comment!.body).toContain("### Review: skipped\nNobody is hired for review.");
@@ -122,6 +126,7 @@ describe("the checks' evidence on the PR", () => {
     ws.commit(store.task(task.id)!.branch!, "Add a price formatter", ["src/price.ts"]);
     await tools.openPullRequest(worker.id, handoff);
     await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
     const done = store.task(task.id)!;
     expect(done).toMatchObject({ status: "review", prUrl: null });
     expect(done.evidence).toContain("## What Cubicle checked");

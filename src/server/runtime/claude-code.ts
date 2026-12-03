@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
+import { z } from "zod";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
 import { agentEnv } from "./agent-env.js";
@@ -94,7 +95,12 @@ export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "
  * start, the agent doesn't run, and it can't retry a command outside it.
  */
 export function agentSettings(sandbox?: SandboxSettings): string {
-  return JSON.stringify({
+  return JSON.stringify(agentSettingsObject(sandbox));
+}
+
+/** agentSettings() as an object, for the Agent SDK, which takes settings in-process. */
+export function agentSettingsObject(sandbox?: SandboxSettings): Record<string, unknown> {
+  return {
     includeCoAuthoredBy: false,
     attribution: { commit: "", pr: "" },
     ...(sandbox?.enabled
@@ -108,7 +114,7 @@ export function agentSettings(sandbox?: SandboxSettings): string {
           },
         }
       : {}),
-  });
+  };
 }
 
 /** Newer Claude Code flags Cubicle uses when the installed version has them. */
@@ -185,13 +191,17 @@ export function mcpConfig(request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { 
  * mcpConfig(): the secret goes in a private file, never on the command line
  * where other users on the machine could read it with `ps`.
  */
-export function claudeArgs(
-  request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">,
-  mcpConfigPath: string,
-  options: ClaudeCodeOptions = {},
-  /** This agent's skill pack, from skillPack(). */
-  pluginDir: string | null = null,
-): string[] {
+/** What one agent may do in a turn: its tools, its permission mode, whose settings apply and its model. */
+export interface TurnRules {
+  readOnly: boolean;
+  allowed: string[];
+  denied: string[];
+  userSettingsOnly: boolean;
+  model: string | undefined;
+}
+
+/** The rules for one turn, shared by the CLI (claudeArgs) and the Agent SDK runtime. */
+export function turnRules(request: Pick<TurnRequest, "agent" | "spend">, options: Pick<ClaudeCodeOptions, "mcpServers" | "workerAllowedTools" | "model"> = {}): TurnRules {
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
   // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
@@ -204,6 +214,17 @@ export function claudeArgs(
   const userSettingsOnly = role === "qa" || isAuditor(role);
   // The cost profile decides when it's given (an agent's or the team's model still wins inside it).
   const model = request.spend ? request.spend.model : request.agent.model || options.model;
+  return { readOnly, allowed, denied, userSettingsOnly, model: model || undefined };
+}
+
+export function claudeArgs(
+  request: Omit<TurnRequest, "signal" | "prompt" | "mcpToken">,
+  mcpConfigPath: string,
+  options: ClaudeCodeOptions = {},
+  /** This agent's skill pack, from skillPack(). */
+  pluginDir: string | null = null,
+): string[] {
+  const { readOnly, allowed, denied, userSettingsOnly, model } = turnRules(request, options);
 
   return [
     "-p",
@@ -389,11 +410,11 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     let offset = 0;
     let echoes = 0;
     let last: Extract<AgentEvent, { type: "done" }> | null = null;
-    let failed: string | null = null;
+    let failed: Extract<AgentEvent, { type: "error" }> | null = null;
     const started = Date.now();
     try {
       for (;;) {
-        const exited = existsSync(join(dir, "exit.json"));
+        const exited = readExit(dir) !== null; // a half-written file counts as not yet
         const size = existsSync(out) ? statSync(out).size : 0;
         if (size > offset) {
           const fd = openSync(out, "r");
@@ -414,7 +435,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
                 } else if (event.type === "done") {
                   last = event; // only the last result ends the turn
                 } else if (event.type === "error") {
-                  failed = event.message;
+                  failed = event;
                 } else if (!replay) {
                   yield event;
                 }
@@ -427,18 +448,16 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         if (exited) break;
         if (this.detached) return; // the turn carries on; the next start reads the rest
         // A runner killed outright never writes exit.json.
-        const pid = existsSync(join(dir, "runner.pid")) ? Number(readFileSync(join(dir, "runner.pid"), "utf8")) : 0;
+        const pid = readPid(dir);
         if (pid && !isAlive(pid)) break;
         if (!pid && Date.now() - started > 15_000) {
-          failed = "The turn's runner didn't start.";
+          failed = { type: "error", message: "The turn's runner didn't start." };
           break;
         }
         await wait(POLL_MS);
       }
 
-      const exit = existsSync(join(dir, "exit.json"))
-        ? (JSON.parse(readFileSync(join(dir, "exit.json"), "utf8")) as { code: number | null; undelivered: string[] })
-        : { code: null, undelivered: [] };
+      const exit = readExit(dir) ?? { code: null, undelivered: [] };
       for (const id of exit.undelivered) yield { type: "undelivered", messageId: id };
       if (last && !failed) {
         yield last;
@@ -446,9 +465,11 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         const stderr = existsSync(join(dir, "err.log")) ? readFileSync(join(dir, "err.log"), "utf8") : "";
         const message = signal.aborted
           ? "Stopped"
-          : (failed ?? (/ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${exit.code}`));
-        yield { type: "error", message };
-        yield { type: "done", costUsd: last?.costUsd ?? 0, summary: null };
+          : (failed?.message ?? (/ENOENT/.test(stderr) ? "Claude Code isn't installed or isn't on PATH." : lastLine(stderr) || `claude exited with code ${exit.code}`));
+        yield { type: "error", message, ...(!signal.aborted && failed?.rateLimit ? { rateLimit: failed.rateLimit } : {}) };
+        // A result's cost is the session's running total, so it must say so: added as this
+        // turn's cost, every earlier turn would count again on each failed (or rate-limited) turn.
+        yield last ? { ...last, summary: null } : { type: "done", costUsd: 0, summary: null };
       }
       writeFileSync(join(dir, "consumed"), "");
       rmSync(join(dir, "mcp.json"), { force: true }); // the secret isn't needed once the turn is over
@@ -462,8 +483,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
 
   /** Stops a turn: the runner and Claude Code share a process group. */
   private stopRun(dir: string) {
-    const pidFile = join(dir, "runner.pid");
-    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
+    const pid = readPid(dir);
     if (!pid) return;
     try {
       process.kill(-pid, "SIGTERM");
@@ -486,6 +506,28 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         // In use or unreadable: leave it.
       }
     }
+  }
+}
+
+const exitFileSchema = z.object({ code: z.number().nullable(), undelivered: z.array(z.string()) });
+
+/** The runner's exit.json, or null if it isn't there yet or doesn't parse and validate: the next poll tries again. */
+export function readExit(dir: string): { code: number | null; undelivered: string[] } | null {
+  try {
+    const parsed = exitFileSchema.safeParse(JSON.parse(readFileSync(join(dir, "exit.json"), "utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null; // missing, or not valid JSON yet
+  }
+}
+
+/** The runner's pid, or 0 (no pid) if runner.pid is missing, empty or not a positive whole number. */
+export function readPid(dir: string): number {
+  try {
+    const text = readFileSync(join(dir, "runner.pid"), "utf8").trim();
+    return /^\d+$/.test(text) ? Number(text) : 0;
+  } catch {
+    return 0;
   }
 }
 
