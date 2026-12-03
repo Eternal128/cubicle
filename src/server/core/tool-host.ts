@@ -78,6 +78,17 @@ function passedEveryCheck(task: Task): boolean {
   return steps.length > 0 && steps.every((c) => c.status === "passed" || c.status === "skipped");
 }
 
+/**
+ * A send-back that can wait in review for its builder without being lost: the
+ * task is on its PR's send-back (not just assigned again), every check passed,
+ * and the health check can send it again later. That needs a PR (a ticket's part
+ * has none) and a problem that is read from GitHub again. Review comments are
+ * not: they are marked as seen when handed over, so parking would drop them.
+ */
+function canWaitForBuilder(task: Task): boolean {
+  return task.status === "in_progress" && !!task.prUrl && passedEveryCheck(task) && sentBackKind(task) !== "Review feedback";
+}
+
 /** What sent a task back, read from the note it was sent back with. */
 function sentBackKind(task: Task): string {
   const note = task.note ?? "";
@@ -907,7 +918,7 @@ export class ToolHost {
     if (worker.taskId && worker.taskId !== task.id) {
       const current = this.store.task(worker.taskId);
       if (current && isActive(current.status)) {
-        if (!passedEveryCheck(current)) {
+        if (!canWaitForBuilder(current)) {
           throw new ToolError(`${worker.name} is busy with ${current.id} ("${current.title}"). Pick a free worker, or wait.`);
         }
         // Only a send-back from outside the code holds them: they're free, once this turn is over.
@@ -1535,7 +1546,9 @@ export class ToolHost {
   async syncPullRequests(): Promise<void> {
     await this.reconcileChecks(); // local work: no GitHub needed
     if (this.workspace.githubPausedUntil() > Date.now()) return; // rate-limited: wait it out
-    for (const task of this.store.tasksWithStatus("review", "checks")) {
+    // Longest-waiting first: when several send-backs wait for one builder, the older one is handed over first.
+    const waiting = [...this.store.tasksWithStatus("review", "checks")].sort((a, b) => a.updatedAt - b.updatedAt);
+    for (const task of waiting) {
       if (!task.prUrl) continue;
       const state = await this.workspace.pullRequestState(task.prUrl).catch(() => null);
       if (state === "merged") {
