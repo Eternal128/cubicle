@@ -110,7 +110,8 @@ export class EnvConflictError extends Error {}
 /** Throws EnvConflictError when a name is sent with a real value and is also in `clearEnv`. */
 export function checkEnvConflict(settings: Pick<Settings, "env" | "clearEnv">): void {
   const sent = settings.env ?? {};
-  const clash = (settings.clearEnv ?? []).find((name) => name in sent && sent[name] !== SECRET_MASK);
+  // Own keys only: a variable may be called "constructor", which every object has.
+  const clash = (settings.clearEnv ?? []).find((name) => Object.hasOwn(sent, name) && sent[name] !== SECRET_MASK);
   if (clash) throw new EnvConflictError(`${clash} is set to a value and also listed to be cleared. Send one or the other.`);
 }
 

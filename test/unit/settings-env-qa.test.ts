@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { configFor, unmask } from "../../src/server/core/settings.js";
+import { checkEnvConflict, configFor, unmask } from "../../src/server/core/settings.js";
 import { configSchema, SECRET_MASK, settingsBody } from "../../src/shared/schemas.js";
-import { removedEnvNames } from "../../src/web/panels/SettingsModal.js";
+import { maskedUnderNewName, removedEnvNames } from "../../src/web/panels/SettingsModal.js";
 
 const saved = () => configSchema.parse({ env: { A_KEY: "real-a", B_KEY: "real-b" } });
 const base = { team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
@@ -116,5 +116,31 @@ describe("which names the window asks to clear", () => {
 
   it("lists every loaded name when the box is emptied", () => {
     expect(removedEnvNames({ A: SECRET_MASK, B: SECRET_MASK }, undefined)).toEqual(["A", "B"]);
+  });
+});
+
+describe("a variable named like something every object has", () => {
+  it("is cleared when the window loaded it and its line is gone", () => {
+    expect(removedEnvNames({ constructor: SECRET_MASK, toString: SECRET_MASK }, {})).toEqual(["constructor", "toString"]);
+  });
+
+  it("can be cleared without being taken for a name that's also given a value", () => {
+    expect(() => checkEnvConflict({ env: {}, clearEnv: ["constructor"] })).not.toThrow();
+    expect(() => checkEnvConflict({ env: { constructor: "x" }, clearEnv: ["constructor"] })).toThrow(/constructor/);
+  });
+});
+
+describe("a masked value under a new name", () => {
+  it("is refused with a sentence naming the new name: the saved value stays with the old one", () => {
+    expect(maskedUnderNewName({ API_KEY: SECRET_MASK }, { API_TOKEN: SECRET_MASK })).toBe(
+      "Type a value for API_TOKEN: renaming a variable doesn't carry its saved value.",
+    );
+    expect(maskedUnderNewName({}, { constructor: SECRET_MASK })).toMatch(/^Type a value for constructor/);
+  });
+
+  it("is fine under its own name, and a typed value is fine under any name", () => {
+    expect(maskedUnderNewName({ API_KEY: SECRET_MASK }, { API_KEY: SECRET_MASK, NEW: "v" })).toBeNull();
+    expect(maskedUnderNewName(undefined, { NEW: "v" })).toBeNull();
+    expect(maskedUnderNewName(undefined, undefined)).toBeNull();
   });
 });

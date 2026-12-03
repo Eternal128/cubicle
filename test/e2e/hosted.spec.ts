@@ -166,6 +166,16 @@ test("Settings shows the detected stack, allows its commands, and takes environm
   await expect(env).toHaveValue("API_KEY=abc");
   await settings.getByRole("button", { name: "Save" }).click();
   await expect(settings.locator(".settings-foot .ok")).toHaveText(/^Saved/); // not the "Saved values show as…" help text
+  // The window starts again from what was saved: the box shows it masked, as it will on reopening.
+  await expect(env).toHaveValue("API_KEY=••••••••");
+
+  // Renamed, the masked value would be dropped without a word: Cubicle asks for a value instead.
+  await env.fill("API_TOKEN=••••••••");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText("Type a value for API_TOKEN: renaming a variable doesn't carry its saved value.")).toBeVisible();
+  await env.fill("API_KEY=••••••••");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.locator(".settings-foot .ok")).toHaveText(/^Saved/);
 
   // Reopened, the secret is masked.
   await page.keyboard.press("Escape");
