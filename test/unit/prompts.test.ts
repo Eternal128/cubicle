@@ -27,7 +27,14 @@ describe("prompts", () => {
     expect(brief).toContain("You're the team's Frontend specialist");
   });
 
-  it("puts the whole inbox in the turn prompt", () => {
+  it("tells builders and QA to install in their own desk before testing", () => {
+    for (const agent of [ada, { ...ada, id: "qa", name: "Margaret", role: "qa" as const }]) {
+      expect(briefFor(agent, ctx), agent.role).toMatch(/no node_modules folder of its own, run npm ci .* before you test/);
+    }
+    expect(briefFor(lead, ctx)).not.toContain("npm ci");
+  });
+
+  it("puts the whole inboxin the turn prompt", () => {
     const prompt = turnPrompt(lead, [
       { from: "human", text: "Add dark mode" },
       { from: "Ada", text: "Opened PR #2" },

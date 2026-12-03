@@ -80,6 +80,10 @@ The last rule matters most. Cubicle's own web server is on loopback and has no l
 
 So on macOS, tests that need a port can't run in a desk. They run in Cubicle's own test run and in CI. The local API still has no login; whether to add one is the owner's decision. Linux hasn't been tested.
 
+### A new desk needs its own install
+
+A desk starts with no `node_modules` and no build. Node then finds your checkout's packages, outside the desk, so Vitest fails with `EPERM` writing `node_modules/.vite-temp`. The package test fails with `expected [...] to include 'dist/server/cli.js'` because nothing is built. Builders and QA are told to run `npm ci` in the desk first, which writes only there and in temp. The sandbox isn't widened for this.
+
 ### npm's cache is in the temp folder
 
 The sandbox blocks writes to `~/.npm`, so with it on, each Claude Code agent's npm cache is `/tmp/claude/npm-cache-<agent>`. A cache set in Settings → Environment wins. This adds no write access, but it carries a risk: `/tmp/claude` is writable by every sandboxed command and shared by all agents. One folder per agent stops accidental sharing, not a hostile agent, which could tamper with another's cache. On a machine with other users, one of them could own that folder first.

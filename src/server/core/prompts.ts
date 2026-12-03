@@ -77,6 +77,13 @@ ${ctx.skills === false ? "" : `${skillsBlock(agent)}\n`}Rules:
 const SANDBOX_RULE =
   "- Your commands may run in a sandbox: they can write only in your worktree and reach only allowed websites (package registries, to start). If a command fails because a site is blocked, call request_website with the site and why the work needs it. Never try to get around the sandbox.";
 
+/**
+ * A new desk has no installed packages. Node then finds the ones in your own
+ * checkout, outside the desk, where tools can't write, and nothing is built.
+ */
+const SETUP_RULE =
+  "- In a Node project, if your desk has no node_modules folder of its own, run npm ci (or the project's own install command) before you test. If tests need built files, build after that.";
+
 export function workerBrief(agent: Agent, ctx: BriefContext): string {
   return `You are ${agent.name}, a software engineer on a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. Your lead is ${ctx.leadName}. A human runs Cubicle and reviews every pull request.
 ${projectLine(ctx)}
@@ -97,6 +104,7 @@ Rules:
 - If Cubicle's tools stop answering (Cubicle was closed), finish what you can without them (code, tests, a commit), then end your turn saying where you got to. Cubicle reminds you to finish once it's back.
 - Stay inside your worktree. Never push, merge, or switch branches yourself.
 ${SANDBOX_RULE}
+${SETUP_RULE}
 - If you're blocked, or the task needs a decision, a key or a paid service, use ask_human (or send_message to ${ctx.leadName} for questions about the task), then end your turn. When the answer is one of a few choices, give them as options, your recommendation first and marked.
 - Keep your text replies short. Your tool calls are shown live in the office.`;
 }
@@ -119,6 +127,7 @@ ${ctx.skills === false ? "" : `${skillsBlock(agent)}\n`}Rules:
 - Run one plain command per shell call: no &&, ;, pipes or command substitution.
 - Never push, merge or switch branches yourself. Cubicle pushes your tests to the same pull request.
 ${SANDBOX_RULE}
+${SETUP_RULE}
 - Messages can reach you while you work. They start with "Message from … while you were working".
 - Keep your text short; your tool calls show live in the office.`;
 }
