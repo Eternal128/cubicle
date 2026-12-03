@@ -12,6 +12,7 @@ Written by James William Hanzell ([@Eternal128](https://github.com/Eternal128)),
 | 2026-12-01 | [Never take an agent's word for it](2026-12-01-never-take-an-agents-word-for-it.md) | [012](../012-checked-handoffs.md), [013](../013-qa-tester.md), [018](../018-code-reviewer.md), [019](../019-auditors-and-rooms.md) |
 | 2026-12-01 | [Sandboxing agents without Docker](2026-12-01-sandboxing-without-docker.md) | [020](../020-sandboxed-commands.md) |
 | 2026-12-01 | [One import cost the office 38 KB](2026-12-01-one-import-cost-38-kb.md) | none (a performance fix) |
+| 2026-12-02 | [One ticket, one branch, the whole team on it](2026-12-02-one-ticket-whole-team.md) | [023](../023-tickets.md), [007](../007-never-merge.md) |
 
 ## When to write one
 
