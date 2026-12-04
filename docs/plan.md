@@ -247,6 +247,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 019 | **Auditors, and a room for every checker** | Security, accessibility and performance auditors share the reviewer's checked hand-back; tasks reach the ones they need, in a fixed order. Each checker gets a room; speech shows as one caption line. (Bet) |
 | 023 | **Tickets** | One branch you name, built in parts by every worker at once. Cubicle folds each finished part in, then checks the whole branch and opens one PR. (Proposed) |
 | 024 | **Skills for every agent** | Each role gets Cubicle's editions of agent-skills: a method for how it works, loaded only when needed. The brief wins where a skill disagrees. (Proposed) |
+| 026 | **Cubicle's run of QA's tests, sandboxed** | The test run that checks QA's word goes in the OS sandbox too, with no network: writes only in the desk and its own temp folder, no key folders. No sandbox, no run. (Proposed) |
 
 ---
 

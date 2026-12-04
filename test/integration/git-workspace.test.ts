@@ -1,6 +1,8 @@
 // The real git adapter against a throwaway repo on disk.
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -481,6 +483,56 @@ describe("GitWorkspace", () => {
       delete process.env.CUBICLE_TEST_API_TOKEN;
     }
   });
+
+  // QA's tests are agent-written code. With the sandbox on, they write only in the desk and a temp folder of
+  // their own, and reach no network, not even this machine's loopback (where Cubicle's API listens).
+  it.skipIf(process.platform === "win32")("runs QA's test command sandboxed: no writes outside the desk, no network", async () => {
+    const server = createServer((_req, res) => res.end("reached"));
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const ws = await open(repo);
+      const desk = await ws.createDesk("Margaret", "feat/qa-sandbox");
+      const outside = join(repo, "escaped.txt"); // your checkout, next to the desk
+      const command = [
+        "echo in > inside.txt",
+        `(echo out > '${outside}') 2>/dev/null`,
+        '(echo t > "$TMPDIR/t") && echo "temp ok"',
+        `node -e "fetch('http://127.0.0.1:${port}').then((r) => r.text()).then(console.log, () => console.log('no network'))"`,
+      ].join("; ");
+      const run = await ws.runInDesk("Margaret", command, 30_000, { sandbox: true }).catch((error: Error) => error);
+      if (run instanceof Error) {
+        // Only where no sandbox starts (Linux without a working bubblewrap, or already inside a sandbox): it refuses, and says why.
+        expect(run.message).toMatch(/^Cubicle won't run QA's tests without a sandbox: .*(bubblewrap|sandbox didn't start)/s);
+      } else {
+        expect(run.output).toContain("temp ok");
+        expect(run.output).toContain("no network");
+        expect(run.output).not.toContain("reached");
+        expect(existsSync(join(desk.path, "inside.txt"))).toBe(true);
+      }
+      expect(existsSync(outside)).toBe(false);
+    } finally {
+      server.close();
+    }
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("doesn't let QA's sandboxed test command read your key folders", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-home-")));
+    mkdirSync(join(home, ".ssh"));
+    writeFileSync(join(home, ".ssh", "id_test"), "PRIVATE-KEY-TEXT\n");
+    const realHome = process.env.HOME;
+    process.env.HOME = home; // os.homedir() reads it, so the sandbox hides this home's key folders
+    try {
+      const ws = await open(repo);
+      await ws.createDesk("Margaret", "feat/qa-keys");
+      const run = await ws.runInDesk("Margaret", `cat '${join(home, ".ssh", "id_test")}' 2>/dev/null; echo done`, 30_000, { sandbox: true }).catch((error: Error) => error);
+      if (run instanceof Error) expect(run.message).toMatch(/^Cubicle won't run QA's tests without a sandbox/); // none starts here: it refused
+      else expect(run).toEqual({ exitCode: 0, output: "done" });
+    } finally {
+      process.env.HOME = realHome;
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await open(repo);

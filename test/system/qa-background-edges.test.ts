@@ -41,7 +41,25 @@ describe("the background test run: edges (QA)", () => {
     await t.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
     await t.tools.whenTestsDone();
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy).toHaveBeenCalledWith("Margaret", "npm test", 600_000);
+    expect(spy).toHaveBeenCalledWith("Margaret", "npm test", 600_000, { sandbox: false }); // no sandbox configured here
+  });
+
+  it("runs the tests in the sandbox while it's on, and outside it once you turn it off", async () => {
+    const t = team({ workers: 2 });
+    let enabled = true;
+    const tools = new ToolHost(t.store, t.ws, t.notify, { testCommand: () => "npm test", sandbox: () => ({ enabled, allowedDomains: [] }) });
+    const spy = vi.spyOn(t.ws, "runInDesk");
+    await t.built("Add theme switch");
+    await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
+    expect(spy).toHaveBeenLastCalledWith("Margaret", "npm test", 600_000, { sandbox: true });
+
+    enabled = false;
+    await t.built("Add dark mode", 1);
+    await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenLastCalledWith("Margaret", "npm test", 600_000, { sandbox: false });
   });
 
   it("records a failure when the run itself can't start", async () => {

@@ -2,12 +2,14 @@
 // the gh CLI for pull requests. Every command runs with an argument list,
 // never through a shell, so task titles can't inject anything.
 import { execFile, spawn } from "node:child_process";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { Issue } from "../../shared/types.js";
 import { checkOutsideReason } from "../core/pr-health.js";
+import { secretPaths, testSandbox } from "./test-sandbox.js";
 import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
@@ -704,16 +706,31 @@ export class GitWorkspace implements Workspace {
     return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
   }
 
-  async runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }> {
+  async runInDesk(workerName: string, command: string, timeoutMs: number, options: { sandbox?: boolean } = {}): Promise<{ exitCode: number | null; output: string }> {
     const cwd = this.deskPath(workerName);
-    const shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };
+    let shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };
     const group = process.platform !== "win32";
+    const env: Record<string, string> = { ...this.commandEnv(), CI: "1", FORCE_COLOR: "0" };
+    // With the sandbox on, the tests (agent-written code) write only in the desk and a temp folder of their own, and
+    // reach no network. Where it can't start, they don't run: unsandboxed is what turning the sandbox off means.
+    let tmp: string | null = null;
+    if (options.sandbox) {
+      const sandbox = testSandbox();
+      if (!sandbox.ok) throw new Error(`Cubicle won't run QA's tests without a sandbox: ${sandbox.reason}`);
+      const desk = realpathSync(cwd);
+      tmp = mkdtempSync(join(realpathSync(tmpdir()), "cubicle-qa-"));
+      shell = sandbox.wrap(command, { desk, tmp, secrets: secretPaths() });
+      Object.assign(env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp });
+    }
+    const cleanUp = () => {
+      if (tmp) rmSync(tmp, { recursive: true, force: true, maxRetries: 2 });
+    };
     return new Promise((resolve) => {
       let output = "";
       let settled = false;
       const keep = (chunk: Buffer) => (output = (output + chunk.toString()).slice(-6000));
       // Its own process group, so a timeout ends everything the tests started (servers, workers).
-      const child = spawn(shell.cmd, shell.args, { cwd, detached: group, env: { ...this.commandEnv(), CI: "1", FORCE_COLOR: "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      const child = spawn(shell.cmd, shell.args, { cwd, detached: group, env, stdio: ["ignore", "pipe", "pipe"] });
       const kill = (signal: NodeJS.Signals) => {
         try {
           if (group && child.pid) process.kill(-child.pid, signal);
@@ -727,6 +744,11 @@ export class GitWorkspace implements Workspace {
         settled = true;
         clearTimeout(timer);
         clearTimeout(hard);
+        try {
+          cleanUp();
+        } catch {
+          // A process the tests left may still hold a file there; temp is cleared by the OS in time.
+        }
         resolve({ exitCode, output: `${output}${extra}`.trim().split("\n").slice(-40).join("\n") });
       };
       child.stdout.on("data", keep);
