@@ -13,6 +13,7 @@ import type { FileChange, ReviewItem, Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
+import { qaCommand, type QaCommand } from "./stack.js";
 import { assignmentNotice, foldConflictNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice, ticketNotice } from "./prompts.js";
 import { partsOf, ticketBuild, ticketOwner, ticketProgress, ticketReady, ticketSpec, ticketTitle } from "./ticket.js";
 import {
@@ -132,6 +133,8 @@ interface QaReport {
   qaChanges: FileChange[];
   input: { result: "pass" | "fail"; testsAdded?: string[]; notes: string; failures?: { test: string; reason: string }[] };
   command: string | null;
+  /** Set when Cubicle builds before the tests: the two halves of `command`. */
+  builtFirst: QaCommand["builtFirst"];
 }
 
 const alreadyRunning = (taskId: string) => new ToolError(`Cubicle is already running the tests for ${taskId}. You'll be told when they finish.`);
@@ -219,9 +222,14 @@ export class ToolHost {
     return () => clearTimeout(timer);
   }
 
-  /** The command Cubicle runs to check QA's work: configured, or the detected test command. */
-  private testCommand(): string | null {
-    return this.options.testCommand ? this.options.testCommand() : (this.store.stack()?.test ?? null);
+  /** The command Cubicle runs to check QA's work: the configured one, else the detected build then test. */
+  private qaCommand(): QaCommand {
+    return qaCommand(this.options.testCommand?.(), this.store.stack());
+  }
+
+  private qaBriefFor(task: Task): string {
+    const { command, builtFirst } = this.qaCommand();
+    return qaBrief(task, command, builtFirst);
   }
 
   /** Does the human approve each plan before it starts? (Settings: "Ask me before starting a plan".) */
@@ -528,7 +536,7 @@ export class ToolHost {
     const checks = (claimed.task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "running" as const, note: `${qa.name} is testing it` } : c));
     this.store.updateTask(task.id, { qaStart: start, checks, note: `${qa.name} is testing it against the spec` });
     this.store.updateAgent(qa.id, { taskId: task.id, branch: task.branch });
-    this.notify(qa.id, "Cubicle", qaBrief(this.store.task(task.id)!, this.testCommand()));
+    this.notify(qa.id, "Cubicle", this.qaBriefFor(this.store.task(task.id)!));
   }
 
   /**
@@ -799,8 +807,8 @@ export class ToolHost {
     if (removed.length > 0) throw new ToolError(`This branch removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}. Put them back.`);
     if (qaChanges.length > 0) await this.refuseSecrets(branch);
 
-    const command = this.testCommand();
-    const report: QaReport = { taskId: task.id, agentId: agent.id, agentName: agent.name, branch, head, qaChanges, input, command };
+    const { command, builtFirst } = this.qaCommand();
+    const report: QaReport = { taskId: task.id, agentId: agent.id, agentName: agent.name, branch, head, qaChanges, input, command, builtFirst };
     // No test command known: QA's word is all there is, so there's nothing to run.
     if (!command) return this.finishReport(report, null);
 
@@ -865,7 +873,7 @@ export class ToolHost {
    * the task. Returns what QA is told.
    */
   private async finishReport(report: QaReport, run: { exitCode: number | null; output: string; timedOut?: boolean } | null): Promise<string> {
-    const { taskId, agentId, branch, head, qaChanges, input, command } = report;
+    const { taskId, agentId, branch, head, qaChanges, input, command, builtFirst } = report;
     // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
     const still = this.store.task(taskId);
     const qaCheck = still?.checks?.find((c) => c.gate === "qa");
@@ -916,10 +924,10 @@ export class ToolHost {
       at: Date.now(),
     };
     const summary = passed
-      ? `${run ? `\`${command}\` passed` : "Passed (no test command to verify with)"}${written.length > 0 ? `, ${written.length} test file${written.length === 1 ? "" : "s"} added` : ""}`
+      ? `${run ? `\`${command}\` passed${builtFirst ? ` (Cubicle built first with \`${builtFirst.build}\`, then ran \`${builtFirst.test}\`)` : ""}` : "Passed (no test command to verify with)"}${written.length > 0 ? `, ${written.length} test file${written.length === 1 ? "" : "s"} added` : ""}`
       : timedOut
         ? `Failed: \`${command}\` didn't finish in 10 minutes`
-        : `Failed: ${result.failures.map((f) => f.test).join(", ") || `\`${command}\` exited with ${run?.exitCode}`}`;
+        : `Failed: ${result.failures.map((f) => f.test).join(", ") || `\`${command}\` exited with ${run?.exitCode}${builtFirst ? ` (the build \`${builtFirst.build}\` runs first: read the output for which part failed)` : ""}`}`;
     const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: passed ? ("passed" as const) : ("failed" as const), note: summary } : c));
     this.store.updateTask(task.id, { qa: result, qaOwned: owned, qaHead: head, qaRun: undefined, checks, note: `QA: ${summary}` });
     await this.releaseChecker(task);
@@ -1185,7 +1193,7 @@ export class ToolHost {
   async getMyTask(agentId: string): Promise<string> {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker", ...CHECKER_ROLES);
-    if (agent.role === "qa") return qaBrief(this.currentTask(agent), this.testCommand());
+    if (agent.role === "qa") return this.qaBriefFor(this.currentTask(agent));
     if (isAuditor(agent.role)) {
       const task = this.currentTask(agent);
       const gate = checker(agent.role).gate as AuditGate;

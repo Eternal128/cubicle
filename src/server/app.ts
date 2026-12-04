@@ -245,7 +245,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     workspace,
     (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
     {
-      testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
+      testCommand: () => liveConfig.testCommand ?? null,
       approvePlans: () => liveConfig.approvePlans,
       leadBusy: () => orchestrator.isBusy(store.lead().id),
       agentBusy: (agentId) => orchestrator.isBusy(agentId),

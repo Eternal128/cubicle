@@ -320,7 +320,7 @@ export function reviewChangesNotice(task: Task, reviewerName: string, gate: Audi
 }
 
 /** What QA is told about a task (its notice, and get_my_task). */
-export function qaBrief(task: Task, testCommand: string | null): string {
+export function qaBrief(task: Task, testCommand: string | null, builtFirst: { build: string; test: string } | null = null): string {
   const evidence = task.build?.criteria.map((c) => `${c.criterion}. ${c.met ? "met" : "NOT met"}: ${c.evidence}`) ?? [];
   return [
     `Test ${task.id}: "${task.title}" on ${task.branch}. It's checked out in your worktree.`,
@@ -331,7 +331,9 @@ export function qaBrief(task: Task, testCommand: string | null): string {
     ...(task.build ? ["", `They tested with: ${task.build.tested.commands.join(", ") || task.build.tested.skipReason}`] : []),
     ...(task.qa && !task.qa.passed ? ["", "You found problems last time; the builder has pushed a fix. Check them again."] : []),
     "",
-    testCommand ? `Cubicle will check your work by running: ${testCommand}` : "No test command is known for this repo, so Cubicle can't run the tests itself: be exact in your report.",
+    testCommand
+      ? `Cubicle will check your work by running: ${testCommand}${builtFirst ? `. Cubicle builds first (\`${builtFirst.build}\`), then runs \`${builtFirst.test}\`.` : ""}`
+      : "No test command is known for this repo, so Cubicle can't run the tests itself: be exact in your report.",
     "Write tests against the spec and its edge cases, change test files only, commit, then report_tests.",
   ].join("\n");
 }

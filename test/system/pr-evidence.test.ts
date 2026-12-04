@@ -69,7 +69,7 @@ describe("the checks' evidence on the PR", () => {
     expect(evidence).toContain("Goal: Prices read the same everywhere");
     expect(evidence).toContain("Risk: **low**.");
     expect(evidence).toContain("### QA: passed (Margaret)");
-    expect(evidence).toMatch(/Cubicle ran `npm test` itself: exit code 0\./);
+    expect(evidence).toMatch(/Cubicle ran `npm run build && npm test` itself: exit code 0\./);
     expect(evidence).toContain("### Review: passed (Edsger)");
     expect(evidence).toContain("Verdict: approved. Does what the spec asks.");
     expect(evidence).toContain("Findings: 1 nit.");

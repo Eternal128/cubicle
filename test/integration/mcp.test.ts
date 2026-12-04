@@ -295,7 +295,7 @@ describe("MCP tools", () => {
       ws.nextRuns.set("Margaret", new Promise((resolve) => (finish = resolve))); // the run stays open until the test lets it end
       const first = await call(margaret, "report_tests", { result: "pass", notes: "Fine." });
       expect(first.isError).toBeFalsy();
-      expect(text(first)).toBe("Cubicle is running `npm test` now. You'll hear the result when it ends.");
+      expect(text(first)).toBe("Cubicle is running `npm run build && npm test` now. You'll hear the result when it ends.");
 
       const second = await call(margaret, "report_tests", { result: "pass", notes: "Fine." });
       expect(second.isError).toBe(true);

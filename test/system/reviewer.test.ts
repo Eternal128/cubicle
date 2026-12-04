@@ -61,7 +61,7 @@ describe("the reviewer", () => {
     const task = await reviewing();
     expect(task).toMatchObject({ status: "checks", note: "Edsger is reviewing the code", reviewStart: `${task.branch}@1` });
     expect(task.checks).toEqual([
-      { gate: "qa", status: "passed", note: "`npm test` passed" },
+      { gate: "qa", status: "passed", note: "`npm run build && npm test` passed (Cubicle built first with `npm run build`, then ran `npm test`)" },
       { gate: "review", status: "running", note: "Edsger is reviewing it" },
     ]);
     expect(app.store.agent("edsger")).toMatchObject({ taskId: task.id, branch: task.branch });
@@ -71,7 +71,7 @@ describe("the reviewer", () => {
     expect(brief).toMatch(/Review task_\w+: "Add a price formatter"/);
     expect(brief).toContain("1. It switches");
     expect(brief).toContain("2. met: theme.test.ts");
-    expect(brief).toMatch(/QA: passed \(Cubicle ran npm test, exit 0\)/);
+    expect(brief).toMatch(/QA: passed \(Cubicle ran npm run build && npm test, exit 0\)/);
     expect(brief).toContain("diff --git a/src/theme.ts b/src/theme.ts");
   });
 
