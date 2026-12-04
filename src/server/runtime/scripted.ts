@@ -545,14 +545,18 @@ export class ScriptedRuntime implements AgentRuntime {
       // What the real run shows: Cubicle runs the tests itself after the report.
       workspace.nextRuns.set(agent.name, { exitCode: 1, output: `✗ ${bug.test}\n  ${bug.reason}\n\nTests  1 failed | 11 passed (12)` });
       yield* this.say(signal, `Found one: ${bug.reason}`);
-      yield* this.call(signal, "mcp__cubicle__report_tests", {}, () =>
-        tools.reportTests(agent.id, { result: "fail", testsAdded: [qaTest], notes: "Edge cases from the spec.", failures: [bug] }),
-      );
+      yield* this.call(signal, "mcp__cubicle__report_tests", {}, async () => {
+        const reply = await tools.reportTests(agent.id, { result: "fail", testsAdded: [qaTest], notes: "Edge cases from the spec.", failures: [bug] });
+        await tools.whenTestsDone(); // the demo's run is instant: the pretend QA waits so its turn ends after the verdict
+        return reply;
+      });
     } else {
       yield* this.say(signal, "Every case in the spec holds up. Passing it on.");
-      yield* this.call(signal, "mcp__cubicle__report_tests", {}, () =>
-        tools.reportTests(agent.id, { result: "pass", testsAdded: [qaTest], notes: "Covered every acceptance criterion and edge case." }),
-      );
+      yield* this.call(signal, "mcp__cubicle__report_tests", {}, async () => {
+        const reply = await tools.reportTests(agent.id, { result: "pass", testsAdded: [qaTest], notes: "Covered every acceptance criterion and edge case." });
+        await tools.whenTestsDone();
+        return reply;
+      });
     }
     yield { type: "done", costUsd: COST_PER_TURN, summary: `Tested "${task.title}".` };
   }

@@ -49,6 +49,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   afterTurn: (agentId) => tools?.afterTurn(agentId),
   deskSettled: (agentId) => tools?.deskSettled(agentId) ?? Promise.resolve(),
   resumePlan: () => tools?.resumePlan(),
+  resumeTestRuns: () => tools?.resumeTestRuns(),
   reground: (agentId) => tools!.reground(agentId),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
   costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),

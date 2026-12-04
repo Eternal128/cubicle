@@ -52,6 +52,7 @@ async function reviewing(worker: "Ada" | "Linus" = "Ada", title = "Add a price f
   ws.commit(branch, "Add a price formatter", ["src/theme.ts"]);
   await app.tools.openPullRequest(worker.toLowerCase(), { ...handoff, title });
   if (app.store.agent("margaret")!.taskId === task.id) await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+  await app.tools.whenTestsDone();
   return app.store.task(task.id)!;
 }
 
@@ -97,6 +98,7 @@ describe("the reviewer", () => {
     await app.tools.openPullRequest("ada", handoff);
     expect(app.store.task(task.id)!.checks!.map((c) => c.status)).toEqual(["running", "pending"]);
     await app.tools.reportTests("margaret", { result: "pass", notes: "Still fine." });
+    await app.tools.whenTestsDone();
     const again = await app.tools.getMyTask("edsger");
     expect(again).toMatch(/You asked for these changes last time. Check each one is fixed:\n- required · correctness · src\/theme.ts:3/);
     await submit(approve);
@@ -166,6 +168,7 @@ describe("the reviewer", () => {
     await app.tools.openPullRequest("ada", handoff);
     ws.nextRuns.set("Margaret", { exitCode: 1, output: "1 failed" });
     await app.tools.reportTests("margaret", { result: "fail", notes: "Reload forgets it.", failures: [{ test: "theme.edge.test.ts", reason: "Forgets on reload" }] });
+    await app.tools.whenTestsDone();
     expect(app.store.task(task.id)).toMatchObject({ status: "in_progress" });
     expect(app.store.agent("edsger")!.taskId).toBeNull(); // the reviewer never saw the failing build
 
@@ -173,6 +176,7 @@ describe("the reviewer", () => {
     await app.tools.openPullRequest("ada", handoff);
     expect(app.store.agent("edsger")!.taskId).toBeNull(); // still QA's turn
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fixed." });
+    await app.tools.whenTestsDone();
     expect(app.store.agent("edsger")!.taskId).toBe(task.id);
     await submit(approve);
     expect(app.store.task(task.id)).toMatchObject({ status: "review", note: "Passed QA and Review: ready for you" });

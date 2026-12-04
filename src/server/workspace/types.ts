@@ -119,8 +119,10 @@ export interface Workspace {
   /**
    * Pushes the branch and opens a PR. Returns null when the repo has no
    * GitHub remote: the branch is then left ready for local review.
+   * With `tip`, pushes exactly that commit to the branch, so a commit made
+   * after the checks can't ride along.
    */
-  openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null>;
+  openPullRequest(branch: string, title: string, body: string, tip?: string): Promise<PullRequest | null>;
 
   pullRequestState(url: string): Promise<PullRequestState>;
 
@@ -184,6 +186,6 @@ export interface Workspace {
    * check of QA's work. The output is cut to its last lines.
    */
   runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }>;
-  /** Files in a worker's desk that aren't committed (changed, deleted or new). */
-  uncommitted(workerName: string): Promise<string[]>;
+  /** Files in a worker's desk that aren't committed (changed, deleted or new). `untracked: false` leaves out new files git doesn't track. */
+  uncommitted(workerName: string, options?: { untracked?: boolean }): Promise<string[]>;
 }

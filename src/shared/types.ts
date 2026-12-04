@@ -242,6 +242,8 @@ export interface Task {
   qaHead?: string;
   /** The branch's last commit when QA picked it up: QA's changes are everything after it. */
   qaStart?: string;
+  /** Set while Cubicle runs the tests for QA's report in the background. A restart loses the run, so it's how Cubicle knows to ask QA again. */
+  qaRun?: { command: string; startedAt: number };
   /** Each auditor's and the reviewer's last verdict on this task. */
   reviews?: Partial<Record<AuditGate, CodeReview>>;
   /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */

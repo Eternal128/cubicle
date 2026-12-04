@@ -55,6 +55,7 @@ describe("a checker freed mid-turn", () => {
     calls.length = 0;
     busy.add("margaret");
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     expect(app.store.agent("margaret")!).toMatchObject({ taskId: null, branch: null });
     expect(calls).not.toContain("removeDesk");
     expect(ws.desks.has("Margaret")).toBe(true);
@@ -64,6 +65,7 @@ describe("a checker freed mid-turn", () => {
     await builtBy("Ada", "First");
     busy.add("margaret");
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     busy.delete("margaret");
     await app.tools.afterTurn("margaret");
     expect(ws.desks.has("Margaret")).toBe(false);
@@ -75,6 +77,7 @@ describe("a checker freed mid-turn", () => {
     calls.length = 0;
     busy.add("margaret");
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     expect(calls).toEqual([]);
     expect(app.store.agent("margaret")!.taskId).toBeNull();
     expect(app.store.task(second.id)!.note).toBe("Waiting for Margaret (QA)");
@@ -99,6 +102,7 @@ describe("a checker freed mid-turn", () => {
 
     busy.add("margaret");
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     busy.delete("margaret");
     await app.tools.afterTurn("margaret");
     expect(app.store.agent("margaret")!.taskId).toBe(second.id);
@@ -109,6 +113,7 @@ describe("a checker freed mid-turn", () => {
     await builtBy("Ada", "First");
     busy.add("margaret");
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     ws.removeDesk = async () => {
       throw new Error("git worktree remove failed.");
     };

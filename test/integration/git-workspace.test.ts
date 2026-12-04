@@ -292,6 +292,16 @@ describe("GitWorkspace", () => {
     });
   });
 
+  it("lists only tracked changes when asked to leave untracked files out", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/tracked");
+    writeFileSync(join(desk.path, "README.md"), "changed\n");
+    mkdirSync(join(desk.path, "coverage"));
+    writeFileSync(join(desk.path, "coverage", "lcov.info"), "x\n");
+    expect(await ws.uncommitted("Ada")).toEqual(["README.md", "coverage/lcov.info"]);
+    expect(await ws.uncommitted("Ada", { untracked: false })).toEqual(["README.md"]);
+  });
+
   it("frees a desk's branch for another desk, keeping its files and uncommitted changes", async () => {
     const ws = await open(repo);
     const qa = await ws.createDesk("Margaret", "feat/shared");
@@ -475,6 +485,28 @@ describe("GitWorkspace", () => {
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();
+  });
+
+  it("pushes exactly the commit it's given, not a later one on the branch", async () => {
+    const remote = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-remote-")));
+    try {
+      git(remote, "init", "-q", "--bare");
+      git(repo, "remote", "add", "origin", remote);
+      const ws = await open(repo);
+      const desk = await ws.createDesk("Margaret", "feat/qa-tip");
+      writeFileSync(join(desk.path, "a.test.ts"), "test('a', () => {});\n");
+      git(desk.path, "add", ".");
+      git(desk.path, "commit", "-q", "-m", "Add a test");
+      const checked = await ws.branchHead("feat/qa-tip");
+      writeFileSync(join(desk.path, ".env"), "KEY=live\n"); // committed after the checks
+      git(desk.path, "add", "-f", ".");
+      git(desk.path, "commit", "-q", "-m", "Add env");
+      // The push is what's tested; a signed-in gh may then try to open a PR against this local remote.
+      await ws.openPullRequest("feat/qa-tip", "t", "b", checked).catch(() => null);
+      expect(git(remote, "rev-parse", "refs/heads/feat/qa-tip")).toBe(checked);
+    } finally {
+      rmSync(remote, { recursive: true, force: true });
+    }
   });
 });
 

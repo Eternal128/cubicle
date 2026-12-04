@@ -194,6 +194,7 @@ export class MemoryWorkspace implements Workspace {
       this.desks.delete(workerName);
       this.detached.delete(workerName);
       this.dirty.delete(workerName); // the folder went aside, files and all
+      this.untracked.delete(workerName);
       const target = `${this.root}/.cubicle/desks/.stale-${workerName.toLowerCase()}-${this.movedAside.length + 1}`;
       this.movedAside.push(target);
       return `${workerName}'s desk folder was left half-removed (it wasn't a working checkout), so Cubicle moved it to ${target} instead of deleting it. Look there for unsaved work, and delete it when you're done.`;
@@ -202,8 +203,9 @@ export class MemoryWorkspace implements Workspace {
     this.desks.delete(workerName);
     this.detached.delete(workerName);
     // Uncommitted files (see `dirty`) are saved before the desk is cleared, as the git workspace does.
-    const files = this.dirty.get(workerName)?.length ?? 0;
+    const files = (this.dirty.get(workerName)?.length ?? 0) + (this.untracked.get(workerName)?.length ?? 0);
     this.dirty.delete(workerName);
+    this.untracked.delete(workerName);
     return files > 0 && branch ? `${workerName} left ${files} uncommitted files on ${branch}. Cubicle saved them before clearing the desk.` : null;
   }
 
@@ -229,13 +231,17 @@ export class MemoryWorkspace implements Workspace {
   /** The files each pretend commit touched, per branch (in order, like commits). */
   readonly commitFiles = new Map<string, string[][]>();
   /** Test and demo helper: the next run in a desk exits with this code and output. */
-  readonly nextRuns = new Map<string, { exitCode: number; output: string }>();
+  /** A promise holds the run open until the test resolves it, so a run can take time. */
+  readonly nextRuns = new Map<string, { exitCode: number; output: string } | Promise<{ exitCode: number; output: string }>>();
   /** Test helper: files left uncommitted in a worker's desk. */
   readonly dirty = new Map<string, string[]>();
 
-  async uncommitted(workerName: string): Promise<string[]> {
-    return [...(this.dirty.get(workerName) ?? [])];
+  async uncommitted(workerName: string, options: { untracked?: boolean } = {}): Promise<string[]> {
+    return [...(this.dirty.get(workerName) ?? []), ...(options.untracked === false ? [] : (this.untracked.get(workerName) ?? []))];
   }
+
+  /** Test helper: new files in a worker's desk that git doesn't track (a test run's coverage output, say). */
+  readonly untracked = new Map<string, string[]>();
 
   async branchHead(branch: string): Promise<string> {
     return `${branch}@${this.commits.get(branch)?.length ?? 0}`;
@@ -292,7 +298,7 @@ export class MemoryWorkspace implements Workspace {
     return [...(this.commits.get(branch) ?? [])].slice(skip).reverse();
   }
 
-  async openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null> {
+  async openPullRequest(branch: string, title: string, body: string, _tip?: string): Promise<PullRequest | null> {
     if (this.options.hasRemote === false) return null;
     const existing = [...this.pullRequests].find(([, pr]) => pr.branch === branch && pr.state === "open");
     if (existing) {
