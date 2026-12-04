@@ -233,6 +233,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
     // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
     agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
+    boardText: () => tools?.listTasks() ?? "",
     onToolCall: (agentId) => stalls.toolCall(agentId),
   });
   const stalls = new StallWatch(store, {

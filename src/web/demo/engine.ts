@@ -53,6 +53,7 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   reground: (agentId) => tools!.reground(agentId),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
   costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),
+  boardText: () => tools?.listTasks() ?? "",
   onToolCall: (agentId) => stalls.toolCall(agentId),
 });
 const stalls = new StallWatch(store, {
