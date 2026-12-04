@@ -29,7 +29,32 @@ describe("MCP tools", () => {
     const leadTools = (await lead.listTools()).tools.map((t) => t.name).sort();
     const workerTools = (await ada.listTools()).tools.map((t) => t.name).sort();
     expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "drop_task", "edit_task", "list_tasks", "send_message"]);
-    expect(workerTools).toEqual(["ask_human", "get_my_task", "list_tasks", "open_pull_request", "reply_to_review", "request_website", "send_message", "update_task"]);
+    expect(workerTools).toEqual(["ask_human", "get_my_task", "get_pr_checks", "list_tasks", "open_pull_request", "reply_to_review", "request_website", "send_message", "update_task"]);
+  });
+
+  it("shows a worker the CI checks on their own task's PR", async () => {
+    expect(text(await call(ada, "get_pr_checks"))).toMatch(/don't have a task/);
+
+    const taskId = /task_\w+/.exec(text(await call(lead, "create_task", { title: "Fix footer", description: "Links.", goal: "Ship it", acceptance: ["It works"], risk: "low" })))![0];
+    await call(lead, "assign_task", { taskId, workerName: "ada" });
+    expect(text(await call(ada, "get_pr_checks"))).toMatch(/no pull request yet/);
+
+    const ws = app.workspace as MemoryWorkspace;
+    ws.commit("feat/fix-footer", "Fix footer");
+    await call(ada, "open_pull_request", { title: "Fix footer", body: "Fixed.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "app.test.ts passes" }] });
+    const url = app.store.task(taskId)!.prUrl!;
+    // The PR is open, so Ada is free again: send the task back to her and read its checks.
+    app.store.updateAgent("ada", { taskId });
+    // Until GitHub's list is set, the demo's checks follow the PR's health: passing.
+    expect(text(await call(ada, "get_pr_checks"))).toBe("Checks on PR #1, as GitHub reports them:\n- CI: passing");
+
+    ws.setChecks(url, [
+      { name: "Vercel", state: "failing", description: "Deployment rate limited — retry in 24 hours", url: null, outside: null },
+      { name: "test (22)", state: "passing", description: null, url: null, outside: null },
+    ]);
+    expect(text(await call(ada, "get_pr_checks"))).toBe(
+      "Checks on PR #1, as GitHub reports them:\n- Vercel: failing — Deployment rate limited — retry in 24 hours\n- test (22): passing",
+    );
   });
 
   it("runs a task from creation to pull request", async () => {

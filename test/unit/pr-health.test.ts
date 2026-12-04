@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { planMarkdown } from "../../src/server/core/plan.js";
 import { checkOutsideReason, checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "../../src/server/core/pr-health.js";
 import { initialState } from "../../src/server/core/team.js";
-import { parseHealth } from "../../src/server/workspace/git.js";
+import { parseChecks, parseHealth } from "../../src/server/workspace/git.js";
 import type { Task } from "../../src/shared/types.js";
 
 const healthy = { review: "none", checks: "passing", failing: [], conflicts: false } as const;
@@ -56,6 +56,7 @@ describe("what Cubicle does with it", () => {
   it("tells the author what failed and what to do", () => {
     const task = { id: "task_1", title: "Add search", branch: "feat/add-search", prUrl: "https://github.com/o/r/pull/4" };
     expect(checksNotice(task, ["test (22)"])).toMatch(/^CI is failing on PR #4 for task_1 "Add search": test \(22\)\.[\s\S]*open_pull_request again/);
+    expect(checksNotice(task, ["test (22)"])).toMatch(/1\. Call get_pr_checks first[\s\S]*what failed and why/);
     expect(conflictsNotice(task, ["src/a.ts"], "main")).toMatch(/has merge conflicts with main[\s\S]*- src\/a\.ts[\s\S]*<<<<<<</);
     expect(conflictsNotice(task, [], "main")).toMatch(/went cleanly/);
   });
@@ -172,5 +173,51 @@ describe("the plan file", () => {
     expect(md).toContain("## Backlog (1)\n\n- [ ] **Add filters** · waits for \"Add search\"");
     expect(md).toContain("- [ ] **Add search** · Ada · `feat/add-search` · [PR](https://x/pull/1) · ready to merge");
     expect(planMarkdown({ ...state, tasks: [] })).toContain("No tasks yet.");
+  });
+});
+
+describe("parseChecks", () => {
+  it("maps check runs and status contexts, keeping a context's description", () => {
+    const checks4 = { context: "Vercel", state: "FAILURE", description: "Deployment rate limited — retry in 24 hours" };
+    const checks = parseChecks({
+      statusCheckRollup: [
+        { name: "test (22)", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "lint", status: "IN_PROGRESS", conclusion: "" },
+        { name: "build", status: "COMPLETED", conclusion: "FAILURE" },
+        { context: "Vercel", state: "FAILURE", description: "Deployment rate limited — retry in 24 hours" },
+        { context: "other", state: "EXPECTED" },
+        { name: "odd", status: "COMPLETED", conclusion: "SOMETHING_NEW" },
+      ],
+    });
+    const plain = { description: null, url: null, outside: null };
+    expect(checks).toEqual([
+      { name: "test (22)", state: "passing", ...plain },
+      { name: "lint", state: "pending", ...plain },
+      { name: "build", state: "failing", ...plain },
+      // Read the same way as parseHealth: this one failed outside the code.
+      { name: "Vercel", state: "failing", description: "Deployment rate limited — retry in 24 hours", url: null, outside: parseHealth({ statusCheckRollup: [checks4] }).outside![0]!.reason },
+      { name: "other", state: "pending", ...plain },
+      { name: "odd", state: "pending", ...plain },
+    ]);
+  });
+
+  it("copes with missing, null and malformed rollups", () => {
+    expect(parseChecks({})).toEqual([]);
+    expect(parseChecks(null)).toEqual([]);
+    expect(parseChecks({ statusCheckRollup: null })).toEqual([]);
+    expect(parseChecks({ statusCheckRollup: "nope" })).toEqual([]);
+    // An entry that can't be read at all counts as failing, as in parseHealth: never as a pass.
+    expect(parseChecks({ statusCheckRollup: [7, null, { name: 5, state: "SUCCESS" }] })).toEqual([
+      { name: "a check", state: "failing", description: null, url: null, outside: null },
+      { name: "a check", state: "failing", description: null, url: null, outside: null },
+      { name: "a check", state: "passing", description: null, url: null, outside: null },
+    ]);
+    expect(parseHealth({ statusCheckRollup: [7] }).checks).toBe("failing");
+  });
+
+  it("agrees with parseHealth about what is failing", () => {
+    const rollup = { statusCheckRollup: [{ name: "a", status: "COMPLETED", conclusion: "TIMED_OUT" }, { context: "v", state: "ERROR" }] };
+    expect(parseChecks(rollup).map((c) => c.state)).toEqual(["failing", "failing"]);
+    expect(parseHealth(rollup)).toMatchObject({ checks: "failing", failing: ["a", "v"] });
   });
 });

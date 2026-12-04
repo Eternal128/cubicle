@@ -4,7 +4,7 @@
 // demo's pretend reviewer can leave a comment on the first PR, which then
 // merges only after the author pushes a fix.
 import type { Issue } from "../../shared/types.js";
-import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
+import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 interface MemoryPullRequest {
   branch: string;
@@ -376,6 +376,25 @@ export class MemoryWorkspace implements Workspace {
   async pullRequestHealth(url: string): Promise<PullRequestHealth> {
     const pr = this.pullRequests.get(url);
     return pr ? { ...pr.health, failing: [...pr.health.failing] } : { review: "none", checks: "none", failing: [], conflicts: false };
+  }
+
+  /** Test and demo helper: the checks GitHub lists on a PR. Until set, they follow the PR's health. */
+  readonly checksByPr = new Map<string, PrCheck[]>();
+
+  setChecks(url: string, checks: PrCheck[]) {
+    this.checksByPr.set(url, checks);
+  }
+
+  async pullRequestChecks(url: string): Promise<PrCheck[]> {
+    const set = this.checksByPr.get(url);
+    if (set) return set.map((c) => ({ ...c }));
+    // The same picture as pullRequestHealth, so a builder sent back for CI sees what failed.
+    const health = await this.pullRequestHealth(url);
+    const check = (name: string, state: PrCheck["state"], outside: string | null = null): PrCheck => ({ name, state, description: null, url: null, outside });
+    const failing = health.failing.map((name) => check(name, "failing"));
+    const outside = (health.outside ?? []).map((o) => check(o.name, "failing", o.reason));
+    const rest = health.checks === "none" || failing.length > 0 ? [] : [check("CI", health.checks === "failing" ? "failing" : health.checks)];
+    return [...failing, ...outside, ...rest];
   }
 
   /** Conflicting files the next mergeBase reports, per worker (tests). */
