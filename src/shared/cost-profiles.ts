@@ -97,3 +97,6 @@ function stepUp(effort: Effort, steps: number, ceiling: Effort = effort): Effort
   const top = EFFORTS.indexOf(ceiling);
   return EFFORTS[Math.min(EFFORTS.indexOf(effort) + Math.max(0, steps), Math.max(top, EFFORTS.indexOf(effort)))]!;
 }
+
+/** What the stream parser says when Claude Code stops a turn at its spending cap. The orchestrator recognises it to give the lead a fresh session. */
+export const TURN_CAP_MESSAGE = "Hit this turn's spending cap";

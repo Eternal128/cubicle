@@ -49,6 +49,7 @@ export function SettingsModal({
   const [loaded, setLoaded] = useState<Settings | null>(null);
   /** Bumped when Save brings in websites allowed elsewhere, so the list shows them. */
   const [sitesVersion, setSitesVersion] = useState(0);
+  const [envVersion, setEnvVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,19 +71,30 @@ export function SettingsModal({
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!form) return;
+    const envError = maskedUnderNewName(loaded?.env, form.env);
+    if (envError) {
+      setError(envError);
+      setSaved(false);
+      return;
+    }
     setBusy(true);
     // Websites can be allowed while this window is open; the form's list would otherwise drop them.
     const latest = await api.getSettings();
     const sites = latest && loaded ? mergeSites(loaded.sandbox.allowedDomains, form.sandbox.allowedDomains, latest.sandbox.allowedDomains) : form.sandbox.allowedDomains;
     const toSave = { ...form, sandbox: { ...form.sandbox, allowedDomains: sites } };
-    const problem = await api.saveSettings(toSave);
+    // A variable is cleared only by name: the ones this window loaded that are no longer in the box.
+    const clearEnv = removedEnvNames(loaded?.env, toSave.env);
+    const problem = await api.saveSettings({ ...toSave, clearEnv });
     setBusy(false);
     setError(problem);
     setSaved(!problem);
     if (problem) return;
-    setForm(toSave);
-    setLoaded(toSave);
-    if (sites.join("\n") !== form.sandbox.allowedDomains.join("\n")) setSitesVersion((v) => v + 1);
+    // Start again from what was saved, as the server has it: the next save's cleared names are worked out from this.
+    const fresh = await api.getSettings();
+    setForm(fresh ?? toSave);
+    setLoaded(fresh ?? toSave);
+    if (fresh) setEnvVersion((v) => v + 1); // the box shows the saved values masked, as on opening
+    if (sites.join("\n") !== (fresh ?? form).sandbox.allowedDomains.join("\n")) setSitesVersion((v) => v + 1);
   };
 
   return (
@@ -245,7 +257,7 @@ export function SettingsModal({
             {tab === "tools" && (
               <>
                 <McpEditor servers={form.mcpServers} onChange={(mcpServers) => update({ mcpServers })} />
-                <EnvEditor env={form.env} onChange={(env) => update({ env })} />
+                <EnvEditor key={envVersion} env={form.env ?? {}} onChange={(env) => update({ env })} />
               </>
             )}
             {tab === "office" && (
@@ -584,6 +596,22 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
       </span>
     </div>
   );
+}
+
+/** The names this window loaded that are gone from the box now: what a save must ask the server to clear. */
+export function removedEnvNames(loaded: Record<string, string> | undefined, edited: Record<string, string> | undefined): string[] {
+  // Own keys only: a variable may be called "constructor", which every object has.
+  return Object.keys(loaded ?? {}).filter((name) => !Object.hasOwn(edited ?? {}, name));
+}
+
+/**
+ * A masked value under a name that has none saved: the line was renamed, or
+ * the mask pasted. The saved value stays with its old name, so saving would
+ * drop it without a word. Returns the sentence to show, or null.
+ */
+export function maskedUnderNewName(loaded: Record<string, string> | undefined, edited: Record<string, string> | undefined): string | null {
+  const name = Object.keys(edited ?? {}).find((key) => edited?.[key] === SECRET_MASK && !Object.hasOwn(loaded ?? {}, key));
+  return name ? `Type a value for ${name}: renaming a variable doesn't carry its saved value.` : null;
 }
 
 /** KEY=value lines. Keeps what you type as-is (half-typed lines too) and sends the parsed variables up. */

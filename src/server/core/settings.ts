@@ -104,8 +104,32 @@ export function currentSettings(
 const mask = (values: Record<string, string>) => Object.fromEntries(Object.keys(values).map((k) => [k, SECRET_MASK]));
 const maskServer = (s: McpServer): McpServer => ("command" in s ? { ...s, env: mask(s.env) } : { ...s, headers: mask(s.headers) });
 
+/** A variable is both given a value and asked to be cleared. The message names it, never its value. */
+export class EnvConflictError extends Error {}
+
+/** Throws EnvConflictError when a name is sent with a real value and is also in `clearEnv`. */
+export function checkEnvConflict(settings: Pick<Settings, "env" | "clearEnv">): void {
+  const sent = settings.env ?? {};
+  // Own keys only: a variable may be called "constructor", which every object has.
+  const clash = (settings.clearEnv ?? []).find((name) => Object.hasOwn(sent, name) && sent[name] !== SECRET_MASK);
+  if (clash) throw new EnvConflictError(`${clash} is set to a value and also listed to be cleared. Send one or the other.`);
+}
+
+/**
+ * The env to save: the saved one, minus the names in `clearEnv`, with each
+ * sent entry applied. A masked entry keeps its saved value (or is dropped
+ * when nothing is saved under that name). A name left out is kept.
+ */
+function mergeEnv(sent: Record<string, string> | undefined, clear: string[] | undefined, saved: Record<string, string> | undefined): Record<string, string> {
+  const merged = { ...saved };
+  for (const name of clear ?? []) delete merged[name];
+  for (const [name, value] of Object.entries(sent ?? {})) if (value !== SECRET_MASK) merged[name] = value;
+  return merged;
+}
+
 /** Puts back the real values behind any masked ones the form sent unchanged. */
 export function unmask(settings: Settings, previous: Pick<CubicleConfig, "mcpServers" | "env">): Settings {
+  checkEnvConflict(settings);
   const keep = (values: Record<string, string>, old: Record<string, string> | undefined) =>
     Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (v === SECRET_MASK ? (old?.[k] !== undefined ? [[k, old[k]]] : []) : [[k, v]])));
   const servers = Object.fromEntries(
@@ -115,7 +139,8 @@ export function unmask(settings: Settings, previous: Pick<CubicleConfig, "mcpSer
       return [name, { ...s, headers: keep(s.headers, old && "url" in old ? old.headers : undefined) }];
     }),
   );
-  return { ...settings, mcpServers: servers, env: keep(settings.env ?? {}, previous.env) };
+  const { clearEnv: _cleared, ...rest } = settings;
+  return { ...rest, mcpServers: servers, env: mergeEnv(settings.env, settings.clearEnv, previous.env) };
 }
 
 /** The config file's contents for these settings, keeping anything Settings doesn't edit. */
@@ -126,6 +151,7 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
     // Not in the Settings window: kept as it is in the file.
     ...(previous.passEnv.length > 0 ? { passEnv: previous.passEnv } : {}),
     ...(previous.agentSkills === false ? { agentSkills: false } : {}),
+    nudgeAfterMinutes: previous.nudgeAfterMinutes,
     ...(previous.runtime && previous.runtime !== "claude" ? { runtime: previous.runtime } : {}),
     workers: settings.team.length,
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),

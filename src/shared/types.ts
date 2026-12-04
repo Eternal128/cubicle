@@ -29,6 +29,8 @@ export interface Agent {
   status: AgentStatus;
   /** One short line for the speech bubble: "Editing src/app.ts". */
   activity: string | null;
+  /** This session's context window use. Absent: not reported yet. */
+  context?: ContextUsage;
   /** The task this agent is on (workers only). */
   taskId: string | null;
   /** Git branch of the agent's worktree (workers only). */
@@ -41,6 +43,11 @@ export interface Agent {
    * re-read, and paid for, on every step of the next one.
    */
   sessionTaskId?: string | null;
+  /**
+   * The lead's current turn was started only by Ask messages, so the planning
+   * tools refuse. Saved, so it still holds for a turn kept running over a restart.
+   */
+  askOnly?: boolean;
   /** The last running cost total Claude Code reported for this agent's session, to count only what each turn adds. */
   sessionCost?: { sessionId: string; usd: number };
   /** Total model spend for this agent, in US dollars. */
@@ -50,11 +57,22 @@ export interface Agent {
    * tokens but no price. The UI shows the cost as unknown, never as $0.
    */
   costUnknown?: true;
+  /** Cubicle stopped this agent at its budget. Stays true after its card is closed, until it can take turns again. */
+  outOfBudget?: boolean;
   /** Tokens used so far, for runtimes that report them (Codex). */
   tokens?: TokenUsage;
   /** The last running token total the runtime reported for this agent's session, to count only what each turn adds. */
   sessionTokens?: { sessionId: string; tokens: TokenUsage };
   turns: number;
+  /** Waiting out a rate limit until this time (epoch ms). */
+  rateLimitedUntil?: number | null;
+}
+
+/** How full the agent's context window was at its latest request. A null is something the runtime didn't report. */
+export interface ContextUsage {
+  used: number | null;
+  model: string | null;
+  window: number | null;
 }
 
 /** Tokens a model used. Cached input is part of input, and reasoning output part of output, as Codex reports them. */
@@ -159,6 +177,22 @@ export interface CheckStep {
   note?: string;
 }
 
+/** A comment you left on a line of a task's diff. Kept in Cubicle only. */
+export interface TaskComment {
+  id: string;
+  path: string;
+  line: number;
+  body: string;
+  at: number;
+}
+
+/** A task branch's change against the base branch, as a patch. */
+export interface TaskDiff {
+  patch: string;
+  /** True when the patch was too long and its end was left out. */
+  cut: boolean;
+}
+
 export interface Task {
   id: string;
   /** Short and human: "Add a dark mode toggle". */
@@ -173,6 +207,16 @@ export interface Task {
   note: string | null;
   /** Review feedback already handled (ids), so each comment goes back to the worker once. */
   reviewSeen?: string[];
+  /**
+   * What sent this task back to its builder ("Failing CI", "Merge conflicts",
+   * "Review feedback"). Set while it is in progress on a send-back and cleared
+   * when it leaves: the note can't say it, because the builder rewrites the note.
+   */
+  sentBack?: string;
+  /** When a send-back began waiting for a busy builder (set once), so the longest-waiting is handed over first. */
+  waitingSince?: number;
+  /** Your comments on the diff that haven't reached the builder yet. */
+  pendingComments?: TaskComment[];
   /** Tasks that must be done (merged) before this one can be assigned. */
   dependsOn?: string[];
   /** The open PR's health, from GitHub: review, checks, conflicts. */
@@ -206,6 +250,8 @@ export interface Task {
   qaHead?: string;
   /** The branch's last commit when QA picked it up: QA's changes are everything after it. */
   qaStart?: string;
+  /** Set while Cubicle runs the tests for QA's report in the background. A restart loses the run, so it's how Cubicle knows to ask QA again. */
+  qaRun?: { command: string; startedAt: number };
   /** Each auditor's and the reviewer's last verdict on this task. */
   reviews?: Partial<Record<AuditGate, CodeReview>>;
   /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */
@@ -230,6 +276,17 @@ export interface Task {
   /** When work on it first started (in progress), and when it was done. */
   startedAt?: number;
   doneAt?: number;
+  /** The GitHub issue this task resolves: its pull request closes it. */
+  issue?: number;
+}
+
+/** An open GitHub issue you can hand to the team. */
+export interface Issue {
+  number: number;
+  title: string;
+  body: string;
+  labels: string[];
+  url: string;
 }
 
 /** How an open pull request is doing. */
@@ -238,6 +295,8 @@ export interface PrStatus {
   checks: "none" | "pending" | "passing" | "failing";
   /** Names of the failing checks. */
   failing: string[];
+  /** Checks that failed for a reason no code change can fix (a service's limit). They count as not run. */
+  outside?: { name: string; reason: string }[];
   conflicts: boolean;
   /** Nothing is blocking it: no conflicts, checks green, approved or no review needed. You can merge. */
   ready: boolean;
@@ -316,6 +375,8 @@ export interface TeamState {
   stack?: ProjectStack | null;
   /** Agents that kept working while Cubicle was closed, picked back up at this start. */
   resumed?: { names: string[]; at: number } | null;
+  /** GitHub issues the human handed to the lead that no task has linked yet. */
+  handedIssues?: number[];
   running: boolean;
   demo: boolean;
   agents: Agent[];
@@ -361,6 +422,9 @@ export type ServerEvent =
   | { type: "action"; item: ActionItem }
   | { type: "log"; entry: LogEntry }
   | { type: "team"; running: boolean };
+
+/** A recorded event and when it happened: one line of .cubicle/events.jsonl, and what replay plays. */
+export type HistoryEvent = ServerEvent & { at: number };
 
 export const TASK_COLUMNS: { status: TaskStatus; label: string; short: string; hint: string }[] = [
   { status: "backlog", label: "Backlog", short: "WAITING", hint: "Waiting on another task to be merged" },

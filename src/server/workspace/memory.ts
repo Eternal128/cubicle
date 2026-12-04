@@ -3,7 +3,8 @@
 // set to "merge" after a delay so the demo reaches Done on its own, and the
 // demo's pretend reviewer can leave a comment on the first PR, which then
 // merges only after the author pushes a fix.
-import type { Desk, FileChange, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
+import type { Issue } from "../../shared/types.js";
+import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 interface MemoryPullRequest {
   branch: string;
@@ -27,7 +28,31 @@ export interface MemoryWorkspaceOptions {
   hasRemote?: boolean;
   /** Demo: a reviewer comments on the first PR this long after it opens. */
   reviewFirstPrMs?: number;
+  /** Demo: this PR number has a check that failed outside the code. */
+  outsideFailureOnPr?: number;
 }
+
+/** The pretend repo's open issues. */
+export const DEMO_ISSUES: Omit<Issue, "url">[] = [
+  {
+    number: 14,
+    title: "Cart total shows NaN when the cart is empty",
+    body: "Steps: open the cart with nothing in it. The total says \"$NaN\". It should say $0.00.",
+    labels: ["bug"],
+  },
+  {
+    number: 11,
+    title: "Add a Back to top button on long product lists",
+    body: "On phones the product list gets long. A small button to jump back up would help.",
+    labels: ["enhancement", "good first issue"],
+  },
+  {
+    number: 9,
+    title: "Product cards are hard to read in dark mode",
+    body: "Grey text on a dark grey card. Needs more contrast.",
+    labels: ["bug", "design"],
+  },
+];
 
 /** What the demo's pretend reviewer says. */
 export const DEMO_REVIEW_COMMENT = "Nice work! Could you add a test for the empty case too? Everything else looks good.";
@@ -54,8 +79,21 @@ export class MemoryWorkspace implements Workspace {
   ) {}
 
   async createDesk(workerName: string, branch: string, from?: string): Promise<Desk> {
+    this.calls.push(`createDesk ${workerName} ${branch}`);
+    if (this.failCreateDesk > 0) {
+      this.failCreateDesk--;
+      throw new Error(`Couldn't set up ${workerName}'s desk (test).`);
+    }
+    // As in git: a branch is checked out in one worktree at a time.
+    for (const [other, desk] of this.desks) {
+      if (other !== workerName && desk.branch === branch && !this.detached.has(other)) {
+        throw new Error(`fatal: '${branch}' is already used by worktree at '${desk.path}'`);
+      }
+    }
     const before = this.desks.get(workerName);
-    const saved = before && before.branch !== branch ? await this.removeDesk(workerName) : null;
+    // A half-removed desk folder is moved aside, whatever branch it was on, as the git workspace does.
+    const saved = this.halfRemoved.has(workerName) || (before && (before.branch !== branch || this.detached.has(workerName))) ? await this.removeDesk(workerName) : null;
+    this.detached.delete(workerName);
     const desk: Desk = { path: `${this.root}/.cubicle/desks/${workerName.toLowerCase()}`, branch, ...(saved ? { saved } : {}) };
     this.desks.set(workerName, desk);
     if (!this.commits.has(branch)) {
@@ -69,6 +107,17 @@ export class MemoryWorkspace implements Workspace {
       }
     }
     return desk;
+  }
+
+  /** Test and demo helper: the pretend repo's open issues (null: not on GitHub). */
+  issues: Issue[] | null = DEMO_ISSUES.map((i) => ({ ...i, url: `https://github.com/you/${this.repoName}/issues/${i.number}` }));
+
+  async listIssues(): Promise<Issue[] | null> {
+    return this.issues ? this.issues.map((i) => ({ ...i })) : null;
+  }
+
+  async issue(number: number): Promise<Issue | null> {
+    return this.issues?.find((i) => i.number === number) ?? null;
   }
 
   /** Branches made from another branch than the base: where, and how many commits they started with. */
@@ -110,16 +159,66 @@ export class MemoryWorkspace implements Workspace {
     return { conflicts };
   }
 
+  /** Test helper: what asked for a desk or a lobby, in order ("createDesk Ada feat/x", "lobbyPath Ada", "removeDesk Ada"). */
+  readonly calls: string[] = [];
+  /** Test helper: the next createDesk calls fail with this many errors. */
+  failCreateDesk = 0;
+  private removeGate: { started: () => void; open: Promise<void> } | null = null;
+
+  /**
+   * Test helper: makes removeDesk slow. It starts, then waits until `release()`
+   * is called, so a test can hold a removal open without any wall-clock wait.
+   * `started` resolves once a removeDesk is waiting.
+   */
+  holdRemoveDesk(): { started: Promise<void>; release: () => void } {
+    let release = () => {};
+    let started = () => {};
+    const open = new Promise<void>((resolve) => (release = resolve));
+    const startedPromise = new Promise<void>((resolve) => (started = resolve));
+    this.removeGate = { started, open };
+    return { started: startedPromise, release: () => { this.removeGate = null; release(); } };
+  }
+
+  /** Test and demo helper: workers whose desk folder is left half-removed (not a working checkout). */
+  readonly halfRemoved = new Set<string>();
+  /** Where half-removed desk folders were moved to, in order (tests). */
+  readonly movedAside: string[] = [];
+
   async removeDesk(workerName: string): Promise<string | null> {
+    this.calls.push(`removeDesk ${workerName}`);
+    if (this.removeGate) {
+      this.removeGate.started();
+      await this.removeGate.open;
+    }
+    if (this.halfRemoved.delete(workerName)) {
+      this.desks.delete(workerName);
+      this.detached.delete(workerName);
+      this.dirty.delete(workerName); // the folder went aside, files and all
+      this.untracked.delete(workerName);
+      const target = `${this.root}/.cubicle/desks/.stale-${workerName.toLowerCase()}-${this.movedAside.length + 1}`;
+      this.movedAside.push(target);
+      return `${workerName}'s desk folder was left half-removed (it wasn't a working checkout), so Cubicle moved it to ${target} instead of deleting it. Look there for unsaved work, and delete it when you're done.`;
+    }
     const branch = this.desks.get(workerName)?.branch;
     this.desks.delete(workerName);
+    this.detached.delete(workerName);
     // Uncommitted files (see `dirty`) are saved before the desk is cleared, as the git workspace does.
-    const files = this.dirty.get(workerName)?.length ?? 0;
+    const files = (this.dirty.get(workerName)?.length ?? 0) + (this.untracked.get(workerName)?.length ?? 0);
     this.dirty.delete(workerName);
+    this.untracked.delete(workerName);
     return files > 0 && branch ? `${workerName} left ${files} uncommitted files on ${branch}. Cubicle saved them before clearing the desk.` : null;
   }
 
+  /** Desks whose HEAD was detached by freeBranch: they no longer hold their branch. */
+  readonly detached = new Set<string>();
+
+  async freeBranch(workerName: string): Promise<void> {
+    this.calls.push(`freeBranch ${workerName}`);
+    if (this.desks.has(workerName)) this.detached.add(workerName);
+  }
+
   async lobbyPath(workerName: string): Promise<string> {
+    this.calls.push(`lobbyPath ${workerName}`);
     return `${this.root}/.cubicle/lobby/${workerName.toLowerCase()}`;
   }
 
@@ -132,13 +231,17 @@ export class MemoryWorkspace implements Workspace {
   /** The files each pretend commit touched, per branch (in order, like commits). */
   readonly commitFiles = new Map<string, string[][]>();
   /** Test and demo helper: the next run in a desk exits with this code and output. */
-  readonly nextRuns = new Map<string, { exitCode: number; output: string }>();
+  /** A promise holds the run open until the test resolves it, so a run can take time. */
+  readonly nextRuns = new Map<string, { exitCode: number; output: string } | Promise<{ exitCode: number; output: string }>>();
   /** Test helper: files left uncommitted in a worker's desk. */
   readonly dirty = new Map<string, string[]>();
 
-  async uncommitted(workerName: string): Promise<string[]> {
-    return [...(this.dirty.get(workerName) ?? [])];
+  async uncommitted(workerName: string, options: { untracked?: boolean } = {}): Promise<string[]> {
+    return [...(this.dirty.get(workerName) ?? []), ...(options.untracked === false ? [] : (this.untracked.get(workerName) ?? []))];
   }
+
+  /** Test helper: new files in a worker's desk that git doesn't track (a test run's coverage output, say). */
+  readonly untracked = new Map<string, string[]>();
 
   async branchHead(branch: string): Promise<string> {
     return `${branch}@${this.commits.get(branch)?.length ?? 0}`;
@@ -171,7 +274,7 @@ export class MemoryWorkspace implements Workspace {
   async branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
     const files = [...new Set((this.commitFiles.get(branch) ?? []).flat().filter((f) => !f.startsWith("!")))];
     const changes = this.branchChanges.get(branch)?.map((c) => c.path) ?? [];
-    const patch = [...new Set([...changes, ...files])].map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ (demo) @@\n+…`).join("\n");
+    const patch = [...new Set([...changes, ...files])].map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -0,0 +1 @@\n+…`).join("\n");
     return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
   }
 
@@ -195,14 +298,14 @@ export class MemoryWorkspace implements Workspace {
     return [...(this.commits.get(branch) ?? [])].slice(skip).reverse();
   }
 
-  async openPullRequest(branch: string, title: string, body: string): Promise<PullRequest | null> {
+  async openPullRequest(branch: string, title: string, body: string, _tip?: string): Promise<PullRequest | null> {
     if (this.options.hasRemote === false) return null;
     const existing = [...this.pullRequests].find(([, pr]) => pr.branch === branch && pr.state === "open");
     if (existing) {
       const [url, pr] = existing;
       // The author pushed again. Checks pass; a pending review waits for the author to answer it (see replyToPullRequest),
       // since a push for something else (a check's changes) doesn't answer the reviewer.
-      pr.health = { ...pr.health, checks: "passing", failing: [], conflicts: false };
+      pr.health = { ...pr.health, checks: "passing", failing: [], outside: undefined, conflicts: false };
       return { url, number: Number(url.split("/").pop()) };
     }
 
@@ -216,7 +319,13 @@ export class MemoryWorkspace implements Workspace {
       state: "open",
       feedback: [],
       awaitingFix: reviewed,
-      health: { review: reviewed ? "pending" : "approved", checks: "passing", failing: [], conflicts: false },
+      health: {
+        review: reviewed ? "pending" : "approved",
+        checks: "passing",
+        failing: [],
+        conflicts: false,
+        ...(number === this.options.outsideFailureOnPr ? { outside: [{ name: "Vercel", reason: "the service's deploy limit was reached" }] } : {}),
+      },
     });
     if (reviewed) {
       later(this.options.reviewFirstPrMs!, () =>
@@ -267,6 +376,25 @@ export class MemoryWorkspace implements Workspace {
   async pullRequestHealth(url: string): Promise<PullRequestHealth> {
     const pr = this.pullRequests.get(url);
     return pr ? { ...pr.health, failing: [...pr.health.failing] } : { review: "none", checks: "none", failing: [], conflicts: false };
+  }
+
+  /** Test and demo helper: the checks GitHub lists on a PR. Until set, they follow the PR's health. */
+  readonly checksByPr = new Map<string, PrCheck[]>();
+
+  setChecks(url: string, checks: PrCheck[]) {
+    this.checksByPr.set(url, checks);
+  }
+
+  async pullRequestChecks(url: string): Promise<PrCheck[]> {
+    const set = this.checksByPr.get(url);
+    if (set) return set.map((c) => ({ ...c }));
+    // The same picture as pullRequestHealth, so a builder sent back for CI sees what failed.
+    const health = await this.pullRequestHealth(url);
+    const check = (name: string, state: PrCheck["state"], outside: string | null = null): PrCheck => ({ name, state, description: null, url: null, outside });
+    const failing = health.failing.map((name) => check(name, "failing"));
+    const outside = (health.outside ?? []).map((o) => check(o.name, "failing", o.reason));
+    const rest = health.checks === "none" || failing.length > 0 ? [] : [check("CI", health.checks === "failing" ? "failing" : health.checks)];
+    return [...failing, ...outside, ...rest];
   }
 
   /** Conflicting files the next mergeBase reports, per worker (tests). */

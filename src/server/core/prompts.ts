@@ -7,6 +7,7 @@ import { BLOCKING, findingLine, GATE_LABEL, specText } from "./spec.js";
 import { MAX_SEND_BACKS } from "./escalation.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor, noun } from "../../shared/checkers.js";
 import { type ProjectStack, stackSummary } from "./stack.js";
+import type { MessageMode } from "../../shared/schemas.js";
 import type { Agent, Task } from "../../shared/types.js";
 
 export interface InboxItem {
@@ -17,6 +18,8 @@ export interface InboxItem {
   text: string;
   /** The chat message this came from, if any (for Sent / Seen in the UI). */
   messageId?: string;
+  /** The human's choice for this message. Left out: "build". */
+  mode?: MessageMode;
 }
 
 export interface BriefContext {
@@ -326,7 +329,7 @@ export function reviewChangesNotice(task: Task, reviewerName: string, gate: Audi
 }
 
 /** What QA is told about a task (its notice, and get_my_task). */
-export function qaBrief(task: Task, testCommand: string | null): string {
+export function qaBrief(task: Task, testCommand: string | null, builtFirst: { build: string; test: string } | null = null): string {
   const evidence = task.build?.criteria.map((c) => `${c.criterion}. ${c.met ? "met" : "NOT met"}: ${c.evidence}`) ?? [];
   return [
     `Test ${task.id}: "${task.title}" on ${task.branch}. It's checked out in your worktree.`,
@@ -337,7 +340,9 @@ export function qaBrief(task: Task, testCommand: string | null): string {
     ...(task.build ? ["", `They tested with: ${task.build.tested.commands.join(", ") || task.build.tested.skipReason}`] : []),
     ...(task.qa && !task.qa.passed ? ["", "You found problems last time; the builder has pushed a fix. Check them again."] : []),
     "",
-    testCommand ? `Cubicle will check your work by running: ${testCommand}` : "No test command is known for this repo, so Cubicle can't run the tests itself: be exact in your report.",
+    testCommand
+      ? `Cubicle will check your work by running: ${testCommand}${builtFirst ? `. Cubicle builds first (\`${builtFirst.build}\`), then runs \`${builtFirst.test}\`.` : ""}`
+      : "No test command is known for this repo, so Cubicle can't run the tests itself: be exact in your report.",
     "Write tests against the spec and its edge cases, change test files only, commit, then report_tests.",
   ].join("\n");
 }
@@ -357,9 +362,18 @@ export function qaFailureNotice(task: Task, qaName: string): string {
   ].join("\n");
 }
 
+/** How an Ask message is marked for the agent reading it. The lead's planning tools also refuse (tool-host.ts). */
+export function askNote(role: Agent["role"], mode: MessageMode | undefined): string | null {
+  if (mode !== "ask") return null;
+  return role === "lead" ? "Ask mode: a question. Answer it with send_message; don't plan or change tasks" : "Ask mode: a question. Answer it with send_message";
+}
+
 /** This turn's prompt: everything that arrived since the last turn. */
 export function turnPrompt(agent: Agent, inbox: InboxItem[]): string {
-  const lines = inbox.map((item) => `From ${item.from}:\n${item.text.trim()}`);
+  const lines = inbox.map((item) => {
+    const note = askNote(agent.role, item.mode);
+    return `From ${item.from}${note ? ` (${note})` : ""}:\n${item.text.trim()}`;
+  });
   const footer =
     agent.role === "lead"
       ? "Act on this with your tools. When you're done, end your turn with a one-line summary."
