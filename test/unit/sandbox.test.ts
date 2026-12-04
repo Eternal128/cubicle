@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { agentSettings, claudeArgs, hostNpmCache, mcpConfig, sandboxEnv, SECRET_FOLDERS, tempWriteFolders } from "../../src/server/runtime/claude-code.js";
+import { agentSettings, claudeArgs, mcpConfig, SECRET_FOLDERS } from "../../src/server/runtime/claude-code.js";
 import { allows } from "../../src/server/core/tool-host.js";
 import { configSchema, DEFAULT_ALLOWED_DOMAINS, websiteDomain } from "../../src/shared/schemas.js";
 import type { Agent } from "../../src/shared/types.js";
@@ -27,7 +27,7 @@ describe("the sandbox", () => {
         failIfUnavailable: true,
         allowUnsandboxedCommands: false,
         network: { allowedDomains: ["registry.npmjs.org"] },
-        filesystem: { denyRead: SECRET_FOLDERS, allowWrite: tempWriteFolders() },
+        filesystem: { denyRead: SECRET_FOLDERS },
       },
     });
     expect(SECRET_FOLDERS).toEqual(expect.arrayContaining(["~/.ssh", "~/.aws", "~/.config/gh"]));
@@ -43,26 +43,9 @@ describe("the sandbox", () => {
     expect(settings).not.toMatch(/allowLocalBinding|0\.0\.0\.0|excludedCommands/);
   });
 
-  it("points npm's cache at the sandbox's temp folder, one per agent", () => {
-    const on = { enabled: true, allowedDomains: [] };
-    expect(sandboxEnv("ada", { sandbox: on })).toEqual({ npm_config_cache: "/tmp/claude/npm-cache-ada" });
-    expect(sandboxEnv("linus", { sandbox: on, env: { A: "1" } })).toEqual({ A: "1", npm_config_cache: "/tmp/claude/npm-cache-linus" });
-  });
-
-  it("leaves npm's cache alone with the sandbox off, or when you chose one", () => {
-    expect(sandboxEnv("ada", {})).toEqual({});
-    expect(sandboxEnv("ada", { sandbox: { enabled: false, allowedDomains: [] }, env: { A: "1" } })).toEqual({ A: "1" });
-    const chosen = { NPM_CONFIG_CACHE: "/my/cache" };
-    expect(sandboxEnv("ada", { sandbox: { enabled: true, allowedDomains: [] }, env: chosen })).toEqual(chosen);
-  });
-
-  it("keeps MCP servers, which run outside the sandbox, off the cache agents can write", () => {
-    const servers = { docs: { command: "npx", args: ["docs"], env: {}, for: ["worker" as const] } };
-    const config = (shellEnv: Record<string, string>) =>
-      JSON.parse(mcpConfig({ ...turn, mcpToken: "t", agent: worker }, servers, hostNpmCache({ enabled: true, allowedDomains: [] }, shellEnv))).mcpServers.docs.env;
-    expect(config({ npm_config_cache: "/home/me/.npm" })).toEqual({ npm_config_cache: "/home/me/.npm" });
-    expect(config({}).npm_config_cache).toBe(join(homedir(), ".npm"));
-    expect(hostNpmCache(undefined, {})).toBeUndefined();
+  it("adds no npm cache for MCP servers: they keep their own environment", () => {
+    const servers = { docs: { command: "npx", args: ["docs"], env: { A: "1" }, for: ["worker" as const] } };
+    expect(JSON.parse(mcpConfig({ ...turn, mcpToken: "t", agent: worker }, servers)).mcpServers.docs.env).toEqual({ A: "1" });
   });
 
   it("matches sites exactly, or by a *. entry for subdomains", () => {

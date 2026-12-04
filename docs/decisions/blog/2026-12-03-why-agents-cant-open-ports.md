@@ -6,7 +6,7 @@ With the sandbox on, an agent running `npm test` in Cubicle's own repo saw 148 o
 
 ## The problem
 
-[ADR 020](../020-sandboxed-commands.md) puts every agent's commands in Claude Code's sandbox. I guessed temp folders and ports. It was nearly all ports: 147 failures said `listen EPERM: operation not permitted 127.0.0.1`. The last was `npm pack`, which passes once npm's cache is somewhere writable.
+[ADR 020](../020-sandboxed-commands.md) puts every agent's commands in Claude Code's sandbox. I guessed temp folders and ports. It was nearly all ports: 147 failures said `listen EPERM: operation not permitted 127.0.0.1`. The last was `npm pack`, which needs a writable npm cache.
 
 ## The option that looked right
 
@@ -25,16 +25,19 @@ A command could listen on `0.0.0.0` and connect to every service on loopback. On
 ## What I did instead
 
 - Left ports blocked. Port tests run in Cubicle's own test run and in CI.
-- Moved each agent's npm cache to temp (`src/server/runtime/claude-code.ts`):
+- Gave the one `npm pack` test its own cache (`test/integration/package.test.ts`):
 
 ```ts
-return { ...env, npm_config_cache: `/tmp/claude/npm-cache-${agentId}` };
+const cache = mkdtempSync(`${tmpdir()}/cubicle-npm-cache-`);
+execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--cache", cache], { cwd: ROOT, encoding: "utf8" });
 ```
 
-Moving the cache had a catch. The variable is set on the whole Claude Code process, and MCP servers run outside the sandbox. An `npx` server would then run packages from a folder agents can write. So those servers are given the real cache back.
+My first try moved every agent's cache to temp with `npm_config_cache`. That variable is set on the whole Claude Code process, not only its sandboxed commands. MCP servers could be given the real cache back, but hooks in your own settings couldn't: they run outside the sandbox, and an `npx` in one would run packages from a folder agents can write. For one test, that wasn't worth it.
+
+I also tried letting commands write to the OS temp folder. Agents' skill packs sit there, so an agent could have rewritten the skills it loads next turn. That came out too.
 
 ## What it costs
 
-Agents on macOS still can't run the whole suite. The cache folder is shared temp, so one agent could tamper with another's. Hooks in your own settings inherit the moved cache.
+Agents on macOS still can't run the whole suite. A project whose tests need npm's cache has to pass one in the command.
 
 I'd look again if the local API had a login. Even then the setting would allow `0.0.0.0`, so that wouldn't be enough by itself.
