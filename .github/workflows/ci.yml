@@ -27,6 +27,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: git config --global user.email "ci@example.com" && git config --global user.name "CI"
+      # The sandbox for Cubicle's run of QA's tests (ADR 026). Ubuntu may refuse it the user namespaces it
+      # needs; the tests then check the refusal instead, and this line says which one ran.
+      - run: sudo apt-get install -y -qq bubblewrap && (bwrap --die-with-parent --unshare-all --ro-bind / / -- /bin/true && echo "bubblewrap starts" || echo "bubblewrap is installed but doesn't start here")
       - run: npm run typecheck
       # Build first: the package test checks what `npm pack` would ship from dist/.
       - run: npm run build

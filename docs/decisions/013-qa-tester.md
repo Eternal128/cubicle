@@ -13,7 +13,7 @@ A hireable `qa` role. When a task reaches checks and QA is free:
 3. Cubicle checks, itself:
    - QA's commits (`qaStart..HEAD`) touch only test files (same test-path rules as the base-branch guard);
    - no AI attribution, no base-branch tests removed;
-   - it **runs the test command** (Settings → Running, else the detected one) in QA's worktree and goes by the exit code: QA can't pass a task whose tests fail. With no test command, the result is marked unverified.
+   - it **runs the test command** (Settings → Running, else the detected one) in QA's worktree and goes by the exit code: QA can't pass a task whose tests fail. With no test command, the result is marked unverified. Since [ADR 026](026-sandboxed-qa-test-run.md), that run is in the OS sandbox while the sandbox is on.
 4. It pushes QA's tests to the same PR, records each test file's git object id as QA-owned, and either moves on (next check, or to you) or sends the task back to the builder with the failures and the output's tail.
 5. A builder's later push is refused if any QA-owned file's object id changed or the file is gone, quoting the diff.
 

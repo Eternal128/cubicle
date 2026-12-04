@@ -124,7 +124,7 @@ const SECRET_SCAN_CHARS = 8_000_000;
 export interface ToolHostOptions {
   testCommand?: () => string | null;
   approvePlans?: () => boolean;
-  /** The sandbox as configured now. Without it, there's no sandbox to ask past. */
+  /** The sandbox as configured now. Without it, there's no sandbox to ask past, and QA's tests run outside one. */
   sandbox?: () => SandboxSettings;
   /** Adds a website to the sandbox's list (and saves it), after the human allows it. */
   allowWebsite?: (domain: string) => void;
@@ -873,8 +873,9 @@ export class ToolHost {
     const limit = new Promise<"timeout">((resolve) => {
       stop = this.startTimer(TEST_LIMIT_MS, () => resolve("timeout"));
     });
+    // In the OS sandbox while it's on, like the agents' own commands: the branch's scripts and tests are agent-written (ADR 026).
     const started = this.workspace
-      .runInDesk(report.agentName, command, TEST_LIMIT_MS)
+      .runInDesk(report.agentName, command, TEST_LIMIT_MS, { sandbox: this.options.sandbox?.().enabled ?? false })
       .catch((error: unknown) => ({ exitCode: null, output: `Couldn't run the tests: ${(error as Error).message}` }));
     const outcome = await Promise.race([started, limit]);
     stop();

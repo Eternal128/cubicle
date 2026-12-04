@@ -232,6 +232,9 @@ export const sandboxSchema = z.strictObject({
 export type SandboxSettings = z.infer<typeof sandboxSchema>;
 export const DEFAULT_SANDBOX: SandboxSettings = { enabled: true, allowedDomains: DEFAULT_ALLOWED_DOMAINS };
 
+/** Folders with credentials that sandboxed commands may not read: agents' commands, and Cubicle's run of QA's tests. */
+export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.azure", "~/.kube", "~/.docker", "~/.netrc"];
+
 export const requestWebsiteInput = {
   domain: websiteDomain.describe("The site a command needs and the sandbox blocked, e.g. api.stripe.com"),
   why: text(300).describe("Why the work needs it, in a sentence the human can judge"),
