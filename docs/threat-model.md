@@ -69,6 +69,30 @@ The builders and QA still hold all three legs, in a narrowed form. That's what t
 - **The report's export holds task text and review findings.** `cubicle report --json` and `--csv <folder>` write task titles and descriptions, questions and your answers, and what the checkers found (which can describe a security hole in detail). They are only written where you say, on your machine, and CSV files are made readable only by you. Text that a spreadsheet would run as a formula gets a leading `'`, because agents write it and repo text can steer agents. Don't commit the export or share it more widely than the code.
 - **Your model provider sees what agents read.** That's how Claude Code works. Use your company's provider setup (Bedrock, Vertex or a gateway) if your code must stay in your cloud.
 
+## Why sandboxed commands can't open localhost ports
+
+With the sandbox on, tests that start a server fail on macOS with `listen EPERM: operation not permitted 127.0.0.1`. Claude Code's setting for this is `sandbox.network.allowLocalBinding`. **Cubicle doesn't set it**, because it allows much more than 127.0.0.1.
+
+In `@anthropic-ai/sandbox-runtime` 0.0.83 (read from the npm package; the copy built into your Claude Code may differ), turning it on adds these macOS rules:
+
+| Rule | What a command could then do |
+| --- | --- |
+| `network-bind (local ip "*:*")` | Listen on any interface, including `0.0.0.0` |
+| `network-inbound (local ip "*:*")` | Accept connections on it, including from other machines if your firewall lets them in |
+| `network-outbound (remote ip "localhost:*")` | Connect to **every** service on this machine's loopback |
+
+The last rule matters most. Cubicle's own web server is on loopback and has no login. A command with no `Origin` header could call it to run a desk-console command (which runs outside the sandbox), change the sandbox settings or answer its own questions to you. This comes from reading `http/server.ts` and `console.ts`; it hasn't been tried. In short, the setting would let an agent leave its sandbox.
+
+So on macOS, tests that need a port can't run in a desk. They run in Cubicle's own test run and in CI. The local API still has no login; whether to add one is the owner's decision. Linux hasn't been tested.
+
+### A new desk needs its own install
+
+A desk starts with no `node_modules` and no build. Node then finds your checkout's packages, outside the desk, so Vitest fails with `EPERM` writing `node_modules/.vite-temp`. The package test fails with `expected [...] to include 'dist/server/cli.js'` because nothing is built. Builders and QA are told to run `npm ci` in the desk first, which writes only there and in temp. The sandbox isn't widened for this.
+
+### npm's cache isn't moved
+
+The sandbox blocks writes to `~/.npm`. Cubicle leaves npm's cache there. Moving it with `npm_config_cache` would set it for the whole Claude Code process, not only its sandboxed commands. Hooks in your Claude Code settings run outside the sandbox, and an `npx` in one would then run packages from a folder every agent's commands can write. That's a way out of the sandbox, and only one test needed a writable cache: `npm pack` in `test/integration/package.test.ts`, which now passes its own `--cache`. A project whose tests need npm's cache can set the cache in that command, or run them in Cubicle's own test run.
+
 ## Supply chain
 
 Cubicle's npm package is built by the release workflow and published with npm provenance, so you can check it came from this repo's CI. It has few runtime dependencies (the MCP SDK and zod), and the release ships prebuilt files with no install scripts.

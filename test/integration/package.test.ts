@@ -11,7 +11,9 @@ const PREPARE = fileURLToPath(new URL("../../scripts/prepare.mjs", import.meta.u
 
 describe("the published package", () => {
   it("ships the CLI, the server, the runner, the UI and the agents' skills, but not the hosted demo or the source", () => {
-    const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8" });
+    // Its own npm cache: in an agent's sandbox, ~/.npm can't be written.
+    const cache = mkdtempSync(`${tmpdir()}/cubicle-npm-cache-`);
+    const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts", "--cache", cache], { cwd: ROOT, encoding: "utf8" });
     // npm 10 runs prepare even with --ignore-scripts and prints the build first: read from the JSON on.
     const start = out.search(/^\[$/m);
     expect(start, `npm pack printed no JSON:\n${out.slice(0, 500)}`).toBeGreaterThanOrEqual(0);
