@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed: tasks that got stuck for good
+- Restarting Cubicle while a ticket was open broke the ticket: it could take no new parts and never assembled into its pull request. A ticket now stays open across restarts.
+- Marking a task done by hand (the only way to finish one without GitHub) left the tasks waiting for it stuck in backlog. They now move to ready, and the lead is told it can assign them.
+- The lead could edit a ticket itself, which broke it the same way as a restart. It's now told to edit the ticket's parts instead.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.

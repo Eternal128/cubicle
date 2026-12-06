@@ -1090,6 +1090,7 @@ export class ToolHost {
   ): Promise<string> {
     this.requirePlanner(this.agent(agentId));
     const task = this.task(input.taskId);
+    if (task.ticket) throw new ToolError(`${task.id} is a ticket: Cubicle builds it from its parts. Edit its parts instead (list_tasks shows them).`);
     if (task.status !== "backlog" && task.status !== "spec_ready") {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be edited. Send the builder a message instead.`);
     }
@@ -1827,6 +1828,12 @@ export class ToolHost {
     this.moveTask(task, "done", { note: "Done", ...(task.checks ? { checks: this.store.task(task.id)!.checks } : {}) });
     await this.releaseDesk(task);
     await this.dispatchWaitingChecks();
+    // Without GitHub this is the only way a task finishes, so it frees what waits for it, as a merge does.
+    const assignable = this.unblockAfter(task, `${task.title} marked done`);
+    if (assignable.length > 0) {
+      const names = assignable.map((t) => `${t.id} "${t.title}"`).join(", ");
+      this.notify(this.store.lead().id, "Cubicle", `The human marked ${task.id} "${task.title}" done. That unblocks ${names}: assign it to a free worker.`);
+    }
   }
 
   /** A task leaves its checks early (merged, closed, marked done): QA is freed, and unfinished checks are skipped. */

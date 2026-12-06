@@ -91,7 +91,8 @@ export class Store {
         ...initial,
         agents,
         // Tasks saved before specs: an unblocked backlog task is ready to assign.
-        tasks: (saved.tasks ?? []).map((t) => (t.status === "backlog" && !t.dependsOn?.length ? { ...t, status: "spec_ready" } : t)),
+        // Not a ticket: it waits in backlog by design until its parts are folded in.
+        tasks: (saved.tasks ?? []).map((t) => (t.status === "backlog" && !t.dependsOn?.length && !t.ticket ? { ...t, status: "spec_ready" } : t)),
         messages: saved.messages ?? [],
         actionItems: saved.actionItems ?? [],
         log: saved.log ?? [],
