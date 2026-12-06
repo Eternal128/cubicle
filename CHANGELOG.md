@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security: agents' file tools stay in their folder
+- Claude Code's file tools (Read, Edit, Write, Grep, Glob) run outside the OS sandbox, and Cubicle allowed them by bare name. So in 1.1.0 a builder could write a file anywhere you can, and any agent, the lead included, could read files outside its folder: `~/.ssh`, your repo's `.env`, and `.cubicle/secrets.json` with every agent's MCP token. A live run on Claude Code 2.1.334 confirmed it. Fixed.
+- Every agent now starts with Claude Code's settings that refuse file-tool writes and reads outside its working folder (its desk, or the repo for the lead). No allow rule can lift them, and they stay on with the sandbox off.
+- Every agent's file tools are also refused the key folders (`~/.ssh`, `~/.aws` and the rest), `.env` and `.env.*` files, and Cubicle's own `.cubicle/` folder. One side effect: agents can't read an `.env.example` either. They can still write a new one.
+- `npm run check:desk-walls` checks all of this against the real Claude Code CLI, with the arguments Cubicle really passes. It costs about $0.03 of your Claude account. Run it after upgrading Claude Code.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.

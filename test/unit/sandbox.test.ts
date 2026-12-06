@@ -3,10 +3,12 @@
 import { describe, expect, it } from "vitest";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { agentSettings, claudeArgs, mcpConfig, SECRET_FOLDERS } from "../../src/server/runtime/claude-code.js";
+import { agentSettings, claudeArgs, FILE_TOOL_WALLS, mcpConfig, SECRET_FOLDERS, SECRET_READS } from "../../src/server/runtime/claude-code.js";
+import { sdkOptions } from "../../src/server/runtime/agent-sdk.js";
+import { CHECKER_ROLES } from "../../src/shared/checkers.js";
 import { allows } from "../../src/server/core/tool-host.js";
 import { configSchema, DEFAULT_ALLOWED_DOMAINS, websiteDomain } from "../../src/shared/schemas.js";
-import type { Agent } from "../../src/shared/types.js";
+import type { Agent, Role } from "../../src/shared/types.js";
 
 const settingsArg = (args: string[]) => JSON.parse(args[args.indexOf("--settings") + 1]!) as Record<string, unknown>;
 const worker = { id: "ada", name: "Ada", role: "worker" } as Agent;
@@ -22,6 +24,7 @@ describe("the sandbox", () => {
     expect(settings).toEqual({
       includeCoAuthoredBy: false,
       attribution: { commit: "", pr: "" },
+      permissions: FILE_TOOL_WALLS,
       sandbox: {
         enabled: true,
         failIfUnavailable: true,
@@ -62,6 +65,45 @@ describe("the sandbox", () => {
     expect(websiteDomain.parse("*.example.com")).toBe("*.example.com");
     for (const bad of ["*", "https://example.com", "example", "*.com.", "example.com/path", "localhost"]) {
       expect(websiteDomain.safeParse(bad).success, bad).toBe(false);
+    }
+  });
+});
+
+// The sandbox only limits shell commands. Claude Code's own file tools (Read,
+// Edit, Write, Grep, Glob) run outside it, so these rules are what keep them in
+// the agent's folder. A live run on Claude Code 2.1.334 showed a worker without
+// them writing outside its desk and reading ~/.ssh. scripts/check-desk-walls.sh
+// replays that against the real CLI.
+describe("the desk walls for file tools", () => {
+  const roles: Role[] = ["lead", "worker", ...CHECKER_ROLES];
+  const denied = (args: string[]) => args.slice(args.indexOf("--disallowedTools") + 1, args.indexOf("--max-budget-usd"));
+  const as = (role: Role) => ({ ...turn, agent: { ...worker, role } as Agent });
+
+  it("blocks file-tool reads and writes outside the working folder, for every role", () => {
+    expect(FILE_TOOL_WALLS).toEqual({ blockWritesOutsideWorkingDirectories: true, blockFileToolReadsOutsideWorkingDirectories: true });
+    for (const role of roles) {
+      expect(settingsArg(claudeArgs(as(role), "/tmp/mcp.json")).permissions, role).toEqual(FILE_TOOL_WALLS);
+    }
+  });
+
+  it("keeps the walls with the sandbox turned off: they never depended on it", () => {
+    expect(JSON.parse(agentSettings({ enabled: false, allowedDomains: [] })).permissions).toEqual(FILE_TOOL_WALLS);
+    expect(JSON.parse(agentSettings()).permissions).toEqual(FILE_TOOL_WALLS);
+  });
+
+  it("denies every role's file tools the key folders, .env files and Cubicle's own folder", () => {
+    expect(SECRET_READS).toEqual(expect.arrayContaining(["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.netrc)", "Read(./.cubicle/**)", "Read(**/.env)", "Read(**/.env.*)"]));
+    for (const folder of SECRET_FOLDERS) expect(SECRET_READS).toContain(`Read(${folder}/**)`);
+    for (const role of roles) {
+      expect(denied(claudeArgs(as(role), "/tmp/mcp.json")), role).toEqual(expect.arrayContaining(SECRET_READS));
+    }
+  });
+
+  it("gives the Agent SDK runtime the same walls", () => {
+    for (const role of roles) {
+      const o = sdkOptions({ ...as(role), mcpToken: "t" }, {}, {}, null, new AbortController());
+      expect(o.settings, role).toMatchObject({ permissions: FILE_TOOL_WALLS });
+      expect(o.disallowedTools, role).toEqual(expect.arrayContaining(SECRET_READS));
     }
   });
 });

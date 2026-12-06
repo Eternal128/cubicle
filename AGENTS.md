@@ -104,3 +104,4 @@ These are product rules. Code that breaks them is a bug.
 | `npx tsx src/server/cli.ts doctor` | Checks the machine and repo are ready for real agents |
 | `npm run typecheck` | Type-checks server and web |
 | `npm test` | Unit, integration and system tests |
+| `npm run check:desk-walls` | Checks against the real Claude Code that agents' file tools can't leave their folder (costs about $0.03) |
