@@ -33,6 +33,13 @@ description: Designs and writes tests that catch real bugs: a scenario table per
    | Concurrency and order | The same call twice quickly, responses arriving out of order |
 
    Every edge case in the spec gets a row. Each acceptance line gets at least one test.
+
+   **Many inputs, one rule: add a property.** For a parser, serializer, money or date math, a sort, a slot or range check, a few examples miss the input that breaks it. Also state a rule that holds for every input and check it on many generated ones:
+   - round trip: `parse(format(x))` equals `x`;
+   - invariant: a sort's output has the same items, in order; two accepted bookings never overlap;
+   - idempotence: doing it twice equals doing it once;
+   - oracle: matches a slow, obviously right version.
+   Use the project's property library if it has one (fast-check, Hypothesis, proptest). If not, don't add one for this: loop over a few hundred cases from a seeded generator, and put the seed and the failing input in the assertion message so the failure can be replayed. Keep the hand-picked examples too; they document intent.
 2. **Pick the lowest level that catches it.** Pure logic: unit test. Crosses a boundary (database, HTTP, file system): integration test. A critical user flow: end-to-end, and only a few of those.
 3. **Write tests that read like a spec.**
    - Name says the behaviour: `rejects an empty title`, not `test 3`.
