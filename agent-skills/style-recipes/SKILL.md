@@ -26,31 +26,31 @@ description: Four deep recipes for a page that goes all the way into one style: 
 **Color**
 
 ```css
-/* light */ --bg: #F7F6F3; --surface: #FDFDFC; --ink: #2F3437; --ink-strong: #111111; --muted: #6F6E69; --line: #E6E5E1; --control: #8F8E89;
+/* light */ --bg: #F7F6F3; --surface: #FDFDFC; --ink: #2F3437; --ink-strong: #161512; --muted: #6F6E69; --line: #E6E5E1; --control: #8F8E89;
 /* dark */  --bg: #191919; --surface: #202020; --ink: #E6E5E1; --ink-strong: #F7F6F3; --muted: #9B9A96; --line: #2E2E2C; --control: #7A7975;
 ```
 
 Actions use ink, no hue. Washed pastels mark status tags only, in both themes (fill, text): red `#FDEBEC` `#9F2F2D`, blue `#E1F3FE` `#1F6C9F`, green `#EDF3EC` `#346538`, yellow `#FBF3DB` `#86622A`.
 **Shape** buttons 4-6px, cards 8-12px, tags pill. Card borders `1px solid var(--line)`, inputs `var(--control)`. No shadow, or one under 0.05 opacity.
-**Components** primary button `--ink-strong` fill, `--bg` text, hover `#333333` (dark: `--ink`), pressed `scale(0.98)`. Bento cells with line borders and 24-40px padding. FAQ without boxes: 24px between items, a plus that turns to minus. Shortcuts as `<kbd>`: line border, 4px radius, `--bg` fill, mono.
-**Layout** content 56-64rem wide, sections 6-8rem apart, an asymmetric bento for features.
-**Motion** key sections rise 12px with opacity over 600ms `var(--ease-out)`; list items 80ms apart, `animation-delay: calc(var(--i) * 80ms)`, at most 6. Card hover: shadow from none to `0 2px 8px rgb(0 0 0 / 0.04)` in 200ms.
+**Components** primary button `--ink-strong` fill, `--bg` text, hover `#333333` (dark: `--ink`), pressed `scale(0.98)`. Bento cells with line borders and 24-32px padding. FAQ without boxes: 24px between items, a plus that turns to minus. Shortcuts as `<kbd>`: line border, 4px radius, `--bg` fill, mono.
+**Layout** content 56-64rem wide, sections 8-12rem apart, an asymmetric bento for features.
+**Motion** key sections rise 12px with opacity over 600ms `var(--ease-out)`; list items staggered per `motion-craft` section 5 (gaps shrinking, capped at the fifth item). Card hover: a pseudo-element holding `0 2px 8px hsl(var(--shade) / 0.06)` (`visual-polish`'s tinted shade) fades from `opacity: 0` to 1 in 200ms.
 **Bans** Inter, Roboto, Open Sans; gradients, neon, glass beyond a fixed nav; colored section backgrounds; pill cards or pill primary buttons; fake window chrome with three dots; line-sketch illustrations; emoji.
 
 ## B. Industrial brutalism
 
 **Fits** data-heavy portfolios, research, engineering, archives. Deepens 3, 5, 9. Pick one variant: Swiss print (light first) or telemetry terminal (dark first). Dials: variance 8, motion 1-3, density 8 in data blocks.
-**Type** display in Archivo 800-900 or Archivo Black, uppercase, tracking -0.03 to -0.04em, line-height 1 (caps have no descenders). Headlines keep `frontend-design`'s two-line hero; the scale shock is one structural figure per page, a real number (a year, a count) at `clamp(6rem, 18vw, 14rem)`, `aria-hidden="true"` if the text also says it. Data, nav, captions and table heads in JetBrains Mono, IBM Plex Mono or Space Mono, 12-14px, uppercase, tracking 0.05-0.1em, line-height 1.3.
+**Type** display in Archivo 800-900 or Archivo Black, uppercase, tracking -0.03 to -0.04em, line-height 1 (caps have no descenders). Headlines keep `frontend-design`'s two-line hero, at most 6rem; the scale shock is one decorative figure per page, a real number (a year, a count) at `clamp(6rem, 18vw, 14rem)`, always `aria-hidden="true"` with the number also in the text. Data, nav, captions and table heads in JetBrains Mono, IBM Plex Mono or Space Mono, 14px, uppercase, tracking 0.05-0.1em, line-height 1.3.
 **Color**
 
 ```css
-/* Swiss print */ --bg: #F4F4F0; --ink: #111111; --muted: #4A4A46; --accent: #D42A2A;
-/* its dark */    --bg: #111111; --ink: #F4F4F0; --muted: #A3A39E; --accent: #E8605A;
-/* Telemetry */   --bg: #0A0A0A; --ink: #EAEAEA; --muted: #8A8A8A; --accent: #E8605A; --live: #5BE04A;
+/* Swiss print */ --bg: #F4F4F0; --ink: #12120E; --muted: #4A4A46; --accent: #D42A2A;
+/* its dark */    --bg: #12120E; --ink: #F4F4F0; --muted: #A3A39E; --accent: #E8605A;
+/* Telemetry */   --bg: #0A0C0B; --ink: #EAEAEA; --muted: #8A8A8A; --accent: #E8605A; --live: #5BE04A;
 /* its light */   --bg: #EAE8E3; --ink: #121212; --muted: #55534E; --accent: #C42323;
 ```
 
-Red is the only accent: one thick rule, a strike-through, the main action, one vital number. Text on red is `--bg`. `--live` marks one live status readout, never text.
+Red is the only accent: one thick rule, a strike-through, the main action, one vital number. Text on red is `--bg`. `--live` is a status color, not an accent: one live status readout, never text.
 **Shape** radius 0 everywhere. Borders 1-2px solid ink. Every rule separates content (direction 9), none decorates.
 **Components** ruled cells without border math: the grid gets `gap: 1px; background: var(--ink)`, each cell `background: var(--bg)`. Data in `<table>`, `<dl>`, `<data>`, `<output>`, `<kbd>`. Buttons are flat ink rectangles with a mono uppercase label; hover inverts, pressed `translate(1px, 1px)`. Brackets on the main action only, hidden from screen readers: `.cta::before { content: "[ " / ""; }`.
 **Layout** a strict 12-column grid. Dense data clusters beside big empty fields. Hero left-aligned.
@@ -73,8 +73,8 @@ Red is the only accent: one thick rule, a strike-through, the main action, one v
 
 Button text: `#FBFCFD` on `#2F5BD8`, `#F3F5F4` on `#1A7F5E`, the dark `--bg` on `#7B97DD` and `#3DD6A3`. Glass atmosphere: two orbs, emerald `#1F8A70` and teal `#2B6F8F`, as `radial-gradient` at 20-25% on the fixed background layer. Never purple.
 **Shape** pill buttons, 24-32px cards, 12px inputs, concentric nesting. Soft shadows: `visual-polish`'s `--shadow-2` at half opacity. Glass cards scroll, so they get fill, hairline and top highlight but no `backdrop-filter`; blur only on the fixed nav and overlays.
-**Components** the double-bezel frame on the hero object and one featured card. A pill CTA whose arrow sits in a 32px circle and moves `translate(2px, -1px)` on hover. A floating pill nav; the mobile menu is a full-screen overlay, links entering 50ms apart.
-**Layout** an asymmetric bento (an 8-column cell beside two stacked 4-column cells), or a cascade of overlapping cards at -2 and 3 degrees, flattened and stacked under 768px. Sections 6-10rem apart.
+**Components** the double-bezel frame on the hero object and one featured card. A pill CTA whose arrow (only if the project's icon set has one) sits in a 32px circle and moves `translate(2px, -1px)` on hover. A floating pill nav; the mobile menu is a full-screen overlay, links entering 50ms apart.
+**Layout** an asymmetric bento (an 8-column cell beside two stacked 4-column cells), or a cascade of overlapping cards at -2 and 3 degrees, flattened and stacked under 768px. Sections 8-12rem apart.
 **Motion** large moves on `--ease-drawer` over 500-700ms; pressed `scale(0.98)`.
 **Bans** purple or neon glows; blur on scrolling cards; hairlines above 12% white; the bezel on every card; gradient text.
 

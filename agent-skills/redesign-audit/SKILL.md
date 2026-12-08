@@ -35,7 +35,7 @@ Walk every area. For each problem found, note file, line and the fix. Rate it: *
 
 **Typography**
 - Browser default font, or Inter on a page that isn't trust-first: a face chosen per `frontend-design`, or the brand's when keeping it.
-- Headlines under 2.5rem on desktop, or at default tracking: `clamp(2.5rem, 5vw, 4.5rem)`, tracking -0.02 to -0.04em, line-height 1 to 1.1.
+- Headlines under 2.5rem on desktop (unless `design-directions` 13), or at default tracking: `clamp(2.5rem, 5vw, 4.5rem)`, tracking -0.02 to -0.04em, line-height 1 to 1.1.
 - Body wider than 65ch: `max-width: 65ch`, line-height 1.6.
 - Only 400 and 700: add 500 and 600 for quieter steps.
 - Proportional numbers in tables or prices: `font-variant-numeric: tabular-nums`.
@@ -62,7 +62,7 @@ Walk every area. For each problem found, note file, line and the fix. Rate it: *
 
 **Interaction and states**
 - No hover or pressed state: hover raises contrast, pressed is `translateY(1px)` or `scale(0.98)`.
-- Instant state changes: 150-250ms transitions on named properties.
+- Instant state changes on occasional surfaces (menus, dialogs, disclosures): 150-250ms transitions on named properties. Frequent ones stay instant or 150ms or less (`motion-craft` section 1).
 - No visible focus: a `:focus-visible` ring.
 - A generic spinner: a skeleton shaped like the content.
 - No empty or error state: a sentence and a next step; inline form errors, never `alert()`.

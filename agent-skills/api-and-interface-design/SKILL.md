@@ -64,6 +64,7 @@ You can't edit; your lever is the task. For any task that adds or changes a cont
 2. Write or change the types and schema first, then the handler or function.
 3. Test the contract, not the internals: success shape, each error code, validation failures, pagination edges, and that old callers still work. Use the project's own test command.
 4. Update the project's API docs or schema files if it keeps them next to the code.
+5. **Keep the contract testable without a port.** On macOS, Cubicle's sandbox stops commands from opening a local port (`listen EPERM`), so a test that starts the server can't run in your desk. Put routing and handlers behind one function that takes a request (method, path, headers, body) and returns a response (status, headers, body), with `node:http` or the framework as a thin adapter. Test that function directly. Many frameworks already have this: Fastify's `inject`, Hono's `app.request`. Keep one or two tests that start the real server, for CI. A port test that didn't run here is "not run: the sandbox blocks ports", never a pass.
 
 ## Red flags
 

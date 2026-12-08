@@ -10,7 +10,7 @@ description: Gives a page a design plan checked against its brief before code, t
 ## When to use
 
 - You're the frontend builder on a page `frontend-design` covers: after the design read and direction, before markup, and again before `open_pull_request`.
-- You're the code reviewer and the pull request changes a page people look at (landing, portfolio, marketing, about, a docs or product home page).
+- You're the code reviewer and the pull request changes a page people look at (the pages `frontend-design` covers).
 - Not for dashboards, tables, admin screens or multi-step forms, except their marketing parts.
 
 ## Before you start
@@ -31,7 +31,7 @@ AI design falls into these whatever the subject. Each fits some brief, but by ha
 | 4 | SaaS card kit | identical rounded cards, the same radius on everything, `rgba(0,0,0,.1)` shadow under each, gradient washes as decoration |
 | 5 | Template chrome | tracked ALL-CAPS eyebrow over every heading, meta joined with ` · `, labels built as "WORD", a spaced dash, then a fragment, `#111` standing in for black, mono for small labels, `→` after link text |
 
-Use one only when the brief asks for it, in its own words or for a reason only that look serves. Where the brief leaves an axis free (color, type, layout), don't spend that freedom on a cluster. To agree with the other skills: `frontend-design`'s one radius system still holds, since cluster 4 is identical cards with one radius and one black-based shadow on every piece of content; and mono labels are part of directions 1, 3 and 9, so with the brief's reason for one of those they are its recipe, not chrome.
+Use one only when the brief asks for it, in its own words or for a reason only that look serves. Where the brief leaves an axis free (color, type, layout), don't spend that freedom on a cluster. To agree with the other skills: cluster 4 is identical cards with one radius and one black-based shadow on every piece of content, so `frontend-design`'s one radius system still holds; mono labels belong to directions 1, 3 and 9, so with the brief's reason for one they are its recipe, not chrome. A `style-recipes` recipe chosen from the brief brings its own tokens.
 
 **Directions that sit close to a cluster.** `design-directions` 4 (warm editorial paper) is near cluster 1, 2 (midnight product) near cluster 2, and 5 (broadsheet) near cluster 3. Pick one only with a reason from the brief, written as the brief's words: "Direction: 4, because the brief says 'quiet and literary' and readers come for long essays." A reason that fits any page ("it feels premium", "it's modern") is not one: pick another direction. Then move off the cluster's exact defaults:
 
@@ -45,7 +45,7 @@ Work in two passes, both before any markup.
 
 **Pass 1: the plan** (in your reasoning; its summary goes in the PR body):
 
-- **Color:** 4-6 named hex values with roles (paper, surface, ink, muted ink, rule, accent), still exactly one accent, for both themes. Ink is tinted toward the palette: not a stock `#111`, not pure `#000`.
+- **Color:** 4-6 named hex values with roles (paper, surface, ink, muted ink, rule, accent), at most one accent, for both themes. Ink is tinted toward the palette: not a stock `#111`, not pure `#000`.
 - **Type:** the typefaces and their roles. One family or two clearly distinct ones. The scale from `frontend-design`.
 - **Layout:** one sentence, plus an ASCII wireframe of the first screen and one section. State the alignment: left, centered or justified.
 - **Principles:** two or three lines on what makes this page unlike any other, tied to the subject list.
@@ -90,11 +90,11 @@ For each component class, find every rule that matches it and confirm which wins
 
 1. After the design read and direction, write the plan and review it (section 2).
 2. Build with `frontend-design`.
-3. **Self-critique by reading.** You have no browser, so read the markup and CSS as a checker would:
+3. **Self-critique by reading.** No browser: read the markup and CSS as a checker would:
    - The first screen: is the bold move the subject's, not a template's?
    - The tokens: do the hex values match the plan, with one accent?
    - Search the styles and markup for each cluster's fingerprints in the table. Every hit needs a reason from the brief.
-   - List each animation and its trigger. More than one moment that no person triggered: cut to one.
+   - List each animation and its trigger. More than one page-load moment, or reveals on over three sections: cut back.
    - Run the specificity check in section 4.
    - Remove one accessory.
    - Run the similar-prompt test on the finished page, not the plan.

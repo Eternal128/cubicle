@@ -32,7 +32,7 @@ Then name its purpose in one word: feedback, spatial consistency, state indicati
 
 ## 2. Properties and physics
 
-- Animate `transform` and `opacity` only. Never `transition: all`: list the properties. Never animate `width`, `height`, `margin`, `padding`, `top`, `left`, `box-shadow`, `filter` or `clip-path`. For a shadow, fade the `opacity` of a pseudo-element that holds it. For an accordion, let the height snap and fade the content in.
+- Animate `transform` and `opacity` only (hover and press may also change `color` or `background-color`, per `frontend-design`). Never `transition: all`: list the properties. Never animate `width`, `height`, `margin`, `padding`, `top`, `left`, `box-shadow`, `filter` or `clip-path`. For a shadow, fade the `opacity` of a pseudo-element that holds it. For an accordion, let the height snap and fade the content in.
 - Never enter from `scale(0)`. Start at `scale(0.95)` with `opacity: 0` (tooltips 0.97, modals 0.96).
 - Pressable elements: `transform: scale(0.97)` on `:active`, 160ms. Keep it within 0.95 to 0.98; `frontend-design`'s `translateY(1px)` or `scale(0.98)` also passes.
 - `transform-origin` sits at the trigger for popovers, menus, dropdowns and tooltips (a menu opening below a left-aligned button uses `top left`). Modals are not anchored, so they stay `center`.
@@ -87,7 +87,7 @@ UI motion stays under 300ms; modals, drawers, sheets and toasts are the only exc
 
 - Every animation ships with its `@media (prefers-reduced-motion: reduce)` block: movement and delays go, an opacity fade of about 200ms may stay, groups appear together.
 - A frame has 16.7ms at 60Hz, 8ms at 120Hz. CSS transitions and WAAPI (`element.animate()`) on transform and opacity can run off the main thread; `requestAnimationFrame` loops and library layout animations can't, so motion during navigation or loading belongs in CSS.
-- `will-change: transform` only on the animating element, after a 1px shift or dropped frames is seen. Never on `*` or a large container.
+- `will-change: transform` only on an element that animates continuously or for longer than about 300ms, and removed when it stops. Never on `*` or a large container.
 
 ## 7. Removing motion and layout shift
 

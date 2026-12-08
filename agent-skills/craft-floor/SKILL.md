@@ -28,12 +28,12 @@ Each line is a check on the code, not an intention.
 - On a colored surface, tint secondary text from that hue or the foreground, never a flat grey.
 - Body text at least 1rem (16px); 14px only for secondary text. Inputs 16px or more on mobile, or iOS zooms on focus.
 - Prose measure 65ch to 75ch (`max-width` in `ch`).
-- Display type at most 6rem, including the top of any `clamp()`. Tracking never tighter than -0.04em.
+- Display type at most 6rem, including the top of any `clamp()`. One exception: a single decorative, `aria-hidden` figure (`style-recipes` B), never the real headline. Tracking never tighter than -0.04em.
 - Line height: body 1.5 to 1.7; headings 1.1 to 1.25; display 1.0 to 1.1 (at least 1.1 when an italic word has a descender). Wider lines get more leading. Light text on dark gets a little more line height and tracking.
 - Adjacent type roles differ by at least 1.2x in size or two weight steps (400 to 600). `text-wrap: balance` on headings, `text-wrap: pretty` on body.
 
 **Space and structure**
-- One spacing scale on a 4px base (4, 8, 12, 16, 24, 32, 48, 64). A value off the scale is a finding.
+- One spacing scale on a 4px base (4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 160, 192). A value off the scale is a finding.
 - Space between groups at least twice the space inside them. More space above a heading than below it.
 - Shadows have an offset and a soft blur. A zero-offset colored halo is decoration.
 - At most 4 items per group and 4 visible options at one decision point: 1 primary action, 1 or 2 secondary, the rest in a menu. At most 5 top-level nav items.
@@ -48,7 +48,7 @@ Each line is a check on the code, not an intention.
 
 **Browser surfaces**, themed from the palette in both themes: `::selection`, `caret-color`, `accent-color` on native checkboxes and radios, `scrollbar-color` on scrolling panels, the `:focus-visible` ring, `text-underline-offset` on links, `font-variant-numeric: tabular-nums` in tables and figures. Defaults here are the cheapest sign a page was assembled, not built.
 
-**Motion**: one authored moment per page, not the same entrance on every section. `motion-craft` has the rest.
+**Motion**: one orchestrated page-load moment, plus reveals on two or three key sections at most; never the same entrance on every section. `motion-craft` has the rest.
 
 **Coverage**: every acceptance line is on screen and findable.
 
@@ -62,12 +62,12 @@ Each line is a check on the code, not an intention.
 - Hard offset shadows (`box-shadow: 4px 4px 0`).
 - Glass and backdrop blur as decoration.
 - Sparklines, progress rings or soft rounded boxes standing in for real content.
-- Monospace as a costume for "technical", outside code, data, measurements and `design-directions` 3 (Terminal native).
+- Monospace as a costume for "technical", outside code, data, measurements, `design-directions` 1, 3 and 9, and `style-recipes` A and B.
 - Emoji or Unicode glyphs as icons. Use the project's icon set, one stroke weight.
 - A circle or polygon mask faking the edge of a photographed subject.
 - A modal for a task that needs neither interruption nor protected focus.
 - Impact or Arial Black as the display face, outside `design-directions` 16 (Retro web).
-- Eyebrow labels over headings: `frontend-design` caps them at one per three sections. Never more.
+- Eyebrow labels over headings: `frontend-design` caps them at one per three sections. Never more: over the cap is `required`, as in `design-review`.
 
 The task's own words can earn any of these. Your habit cannot.
 

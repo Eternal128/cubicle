@@ -47,7 +47,7 @@ description: Finds and fixes WCAG 2.2 AA problems by reading the code: native HT
 | Targets at least **24x24 CSS px**, or spaced so a 24px circle on each doesn't touch another (exceptions: inline, equivalent control, browser default, essential) | 2.5.8 Target Size (Minimum) |
 | Nothing flashes more than 3 times a second | 2.3.1 Three Flashes |
 | Moving content over 5s can be paused | 2.2.2 Pause, Stop, Hide |
-| Motion is reduced under `prefers-reduced-motion` | 2.3.3 Animation from Interactions (AAA: a recommendation, not an AA blocker) |
+| Motion is reduced under `prefers-reduced-motion` | 2.3.3 Animation from Interactions (AAA, so cite `frontend-design`'s rule, not WCAG: `required`, as `motion-craft` grades it) |
 
 **Contrast from code.** Take the hex values from the tokens for each theme. Linearize each channel c (0-1): c / 12.92 if c <= 0.04045, else ((c + 0.055) / 1.055) ^ 2.4. Luminance L = 0.2126 R + 0.7152 G + 0.0722 B. Ratio = (L lighter + 0.05) / (L darker + 0.05). Never round a failing ratio up (4.48 fails 4.5). Check hover, disabled, placeholder and dark-theme states too.
 
@@ -76,7 +76,7 @@ You are read-only. You never edit; you report.
    | Causes confusion or extra effort (skipped heading level, redundant ARIA) | optional |
    | Best-practice gap with little impact | nit |
 
-4. Every critical or required finding names its SC in `issue` (for example "Fails SC 1.4.3 Contrast (Minimum): #8a8a8a on #ffffff is 3.45:1") and has a concrete `fix`. No SC means it is a preference: optional or nit at most.
+4. Every critical or required finding names its SC in `issue` (for example "Fails SC 1.4.3 Contrast (Minimum): #8a8a8a on #ffffff is 3.45:1") and has a concrete `fix`. No SC and no skill rule means it is a preference: optional or nit at most.
 5. Anything that depends on what a screen reader announces, or how it looks rendered, write as "manual: check with <browser + screen reader>, expect <result>", for example "manual: check with Safari + VoiceOver, expect 'Close dialog, button'". Never call it verified.
 6. Set `outsideTask: true` for problems that were already there or outside the task.
 7. Name at least one thing done well in `doneWell`.

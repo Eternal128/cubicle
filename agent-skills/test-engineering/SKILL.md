@@ -58,6 +58,7 @@ description: Designs and writes tests that catch real bugs: a scenario table per
 ## If you're QA
 
 - Change test files only. If the code is wrong, that's a failure to report, not a fix to make.
+- A test that starts a server fails in Cubicle's sandbox on macOS with `listen EPERM`. Test through the project's request-in, response-out function if it has one (`api-and-interface-design`), and report port tests as not run here, with that reason.
 - Test what the spec asks, especially edge cases. Don't trust the builder's own tests to be enough.
 - A new test that passes on its first run when it should have caught the reported bug is a red flag. Re-read the bug and the test.
 - Commit your tests with an imperative subject under 72 characters, like "Add tests for empty search query".

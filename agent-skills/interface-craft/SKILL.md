@@ -63,12 +63,12 @@ description: Gives the concrete rules that make a web UI feel finished: focus, h
 
 **Motion mechanics**
 - Never `transition: all`. Name the properties: `transition: transform 200ms var(--ease-out), opacity 200ms var(--ease-out)`.
-- Animate `transform` and `opacity` only, not `top`, `left`, `width` or `height`.
+- Animate `transform` and `opacity` (hover and press may change color), not `top`, `left`, `width` or `height`.
 - CSS first, then the Web Animations API, then a library the project already has.
 - Honor `prefers-reduced-motion` with a reduced variant (a fade, no travel) or none.
 - Interruptible: hover and toggles use transitions, which reverse from where they are, not keyframes that must finish.
 - `transform-origin` where the motion starts: a menu grows from its trigger.
-- Ease-out to enter, ease-in to leave, ease-in-out to move on screen, linear only for progress and spinners.
+- Ease-out to enter and leave, ease-in-out to move on screen, linear only for progress and spinners.
 - Autoplay only for muted, non-essential loops. Motion longer than 5 seconds beside other content gets pause, stop or hide.
 - SVG: animate a `<g>` with `transform-box: fill-box; transform-origin: center`. Scale a wrapper, not a text node, or text blurs.
 
@@ -110,7 +110,7 @@ description: Gives the concrete rules that make a web UI feel finished: focus, h
 
 ## If you're reviewing (read-only)
 
-Accessibility auditor or code reviewer: you read, you never edit or run anything that changes files.
+You read; you never edit or run anything that changes files.
 
 1. Read the diff, then each UI file it touches, and search them for these patterns:
 
@@ -133,7 +133,7 @@ Accessibility auditor or code reviewer: you read, you never edit or run anything
    | Compared numbers without `tabular-nums` | Tabular numbers |
 
 2. Each finding goes in `submit_review` with `file`, `line`, the broken rule in `issue` and the exact change in `fix` ("`transition: all 200ms` to `transition: transform 200ms, opacity 200ms`"). One finding per pattern per file, naming every line.
-3. Severity and axis: blocks a task (keyboard can't reach it, zoom or paste blocked, no visible focus) is `required`, or `critical` if it blocks a core flow, axis `accessibility`. Broken behaviour (Enter doesn't submit, Back loses state, double submit possible) is `required` or `optional`, axis `correctness`. Layout shift and long unvirtualized lists: axis `performance`. Finish (`transition: all`, three periods, straight quotes) is `nit` or `optional`. 44px on touch is this skill's bar, not WCAG AA (24px): `optional` at most.
+3. Severity and axis: keyboard can't reach or operate it is `critical`; zoom or paste blocked, or no visible focus, is `required`, or `critical` on a core flow; axis `accessibility`. Broken behaviour (Enter doesn't submit, Back loses state, double submit possible) is `required` or `optional`, axis `correctness`. Layout shift and long unvirtualized lists: axis `performance`. `transition: all` is `required`, axis `performance`. Finish (three periods, straight quotes) is `nit` or `optional`. 44px on touch is this skill's bar, not WCAG AA (24px): `optional` at most.
 4. In `summary`, name what code can't show (focus over images, motion feel, real touch size) as not verified.
 5. Problems already there get `outsideTask: true`.
 

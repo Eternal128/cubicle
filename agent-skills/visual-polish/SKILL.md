@@ -40,25 +40,26 @@ description: Gives the finish layer that makes a page feel expensive, in plain C
 ## 2. Nested frames and radii
 
 - Radii are concentric: inner radius = outer radius minus the padding between them. A 24px card with 8px padding holds a 16px image. Inner is never larger than outer.
-- The double-bezel frame, a tray holding a plate, is for one or two objects per page (the hero product shot, the recommended plan), never every card. It needs the soft radius system.
+- The double-bezel frame, a tray holding a plate, is for one or two objects per page (the hero product shot, the recommended plan), never every card. It needs a rounded radius system, not a sharp one.
 
 ```css
-.bezel { padding: 6px; border-radius: 28px; background: hsl(var(--shade) / 0.04); box-shadow: inset 0 0 0 1px hsl(var(--shade) / 0.06); }
-.bezel > .core { border-radius: calc(28px - 6px); background: var(--surface); box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.5), var(--shadow-1); }
+.bezel { padding: 8px; border-radius: 28px; background: hsl(var(--shade) / 0.04); box-shadow: inset 0 0 0 1px hsl(var(--shade) / 0.06); }
+.bezel > .core { border-radius: calc(28px - 8px); background: var(--surface); box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.5), var(--shadow-1); }
 ```
 
 In dark themes the core's highlight drops to 0.08.
 
 ## 3. Spacing rhythm
 
-- One scale on a 4px base: 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 160. Nothing off it.
+- One scale on a 4px base: 4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 160, 192. Nothing off it.
 - Section padding from the density dial: 1-3 is 8-12rem, 4-7 is 4-6rem, 8-10 is 2-3rem. Gaps inside a group are at most half the gap between groups.
 - Container `max-width: 80rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem)`. Text at most 65ch.
 - Optical fixes: a section's bottom padding one step above its top; a play triangle 1-2px right of center; a trailing icon 2px closer to its label.
 - Cards side by side align title, price, list and button across the row. Each card spans the parent's rows:
 
 ```css
-.plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 24px; }
+.plans { display: grid; gap: 24px; }
+@media (min-width: 768px) { .plans { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); } }
 .plan { display: grid; grid-row: span 4; grid-template-rows: subgrid; }
 ```
 
@@ -73,23 +74,22 @@ Without subgrid, make each card a flex column and give its action `margin-top: a
 - disabled: muted, `cursor: not-allowed`, label kept;
 - loading: label kept, spinner added.
 
-One filled primary per view; the secondary is an outline or a text link. On pill buttons a trailing arrow may sit in its own 28-32px circle flush with the right padding, and move 2px its way on hover.
+One filled primary per view; the secondary is an outline or a text link. On pill buttons a trailing arrow may sit in its own 28-32px circle flush with the right padding, and move 2px its way on hover, only if the project's icon set has an arrow; otherwise no arrow.
 
 **Inputs.** 44px tall, 16px text, a 1px border at 3:1 contrast, the control radius, label above, help or error below, the button's focus ring. Errors add text or an icon, not only red.
 
 **Nav.** 64-80px tall, the current page marked with `aria-current="page"` and a visible style. Soft directions may float a pill nav 16-24px below the top, `width: max-content`. On mobile, the menu icon's lines rotate into an X with transforms, the open menu's links enter 40-60ms apart, and focus moves into the menu.
 
-**Cards.** Only when elevation means something: a clickable item or one object. Otherwise group with space or one divider. A clickable card lifts `translateY(-2px)` and one shadow level on hover, in 200ms.
+**Cards.** Only when elevation means something: a clickable item or one object. Otherwise group with space or one divider. A clickable card lifts `translateY(-2px)` on hover in 200ms; its next shadow level sits on a pseudo-element whose `opacity` fades in.
 
 ## 5. Motion physics
 
-Name four curves and use only these:
+Name three curves and use only these (`motion-craft` uses the same roles):
 
 ```css
 :root {
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);      /* entering */
-  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);       /* leaving */
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);  /* moving on screen */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);      /* entering and leaving */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); /* moving on screen */
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);  /* sheets, drawers, menus */
 }
 ```
@@ -104,9 +104,9 @@ Name four curves and use only these:
 
 - Exits take about 75% of the entrance.
 - Reveals travel 12-24px with opacity. No blur in reveals: it repaints every frame.
-- Stagger 40-80ms per item, at most 6 items; reveal a bigger group as one.
+- Stagger per `motion-craft` section 5: 30-80ms, gaps shrinking down the group, the fifth item's delay for the rest.
 - State changes use transitions so they reverse mid-way. `linear` only for progress, spinners and the one marquee.
-- Motion still needs a reason (`frontend-design`): reveal key sections, not every section. Under `prefers-reduced-motion: reduce`, keep 150ms opacity fades, drop travel and scale.
+- Motion still needs a reason (`frontend-design`): reveal key sections, not every section. Under `prefers-reduced-motion: reduce`, an opacity fade of 200ms or less may stay; drop travel and scale.
 
 ## 6. Texture and glass
 
@@ -122,7 +122,7 @@ body::after { content: ""; position: fixed; inset: 0; z-index: var(--z-grain); p
 
 ## 7. Performance guardrails
 
-- Animate `transform` and `opacity` only.
+- Animate `transform` and `opacity` only; hover and press may change color (`frontend-design`).
 - `will-change: transform` only while animating; remove it after.
 - `backdrop-filter` and blur filters only on fixed or sticky elements, never on scrolling content.
 - No scroll listeners: `IntersectionObserver` or CSS scroll-driven animation.

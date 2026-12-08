@@ -70,7 +70,7 @@ Search the diff and changed files for these strings:
 | `aria-selected` | On a role that doesn't take it (only option, tab, row, gridcell, treeitem, headers) | 4.1.2 |
 | `placeholder=` | Used as the only label | 3.3.2 |
 | `role="application"` | Turns off the reader's browse mode for the whole area | 4.1.2 |
-| `title=` | The only name of a control | 4.1.2 |
+| `title=` | The only name of a control (`optional`) | best practice (no SC) |
 
 ## If you're building
 

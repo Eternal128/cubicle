@@ -10,7 +10,7 @@ description: Gives a page real design taste. Reads what kind of page it is and w
 ## When to use
 
 - A page people judge by its look: landing, portfolio, marketing, about, a docs or product home page.
-- The project has no tokens or theme yet, so there is nothing to fit. You set the system.
+- The project has no tokens or theme yet: you set the system.
 - The project has a design system: keep it. Use this skill only to remove AI tells and sharpen hierarchy inside it. Never recreate an official system (Material, GOV.UK, Primer) by hand, and never take its tokens and override most of them.
 - Not for dashboards, data tables, admin screens or multi-step forms. Apply it only to a page's marketing parts.
 
@@ -25,7 +25,7 @@ AI pages look alike because the model jumps to a default look. Read first:
 5. What exists: logo, colors, fonts, photos. They are starting material.
 6. Quiet constraints: public sector, health, money, kids, accessibility-first. They beat style.
 
-Write one line and put it first in the PR body: "Design read: <page kind> for <audience>, in a <vibe> language, leaning toward <aesthetic>." For example: "Design read: designer portfolio for hiring managers, calm and editorial, leaning toward large sans type, an asymmetric grid and restrained motion."
+Write one line and put it first in the PR body: "Design read: <page kind> for <audience>, in a <vibe> language, leaning toward <aesthetic>." For example: "Design read: designer portfolio for hiring managers, calm and editorial, leaning toward large sans type and restrained motion."
 
 Then load `cubicle:design-directions`, pick one of its directions on purpose, and name it on the next line. The direction sets your fonts, palette and shape; the rules below still apply.
 
@@ -56,15 +56,15 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 
 - **Type.** One display face and one text face, or one family in two weights, chosen for this page: Geist, Satoshi, Cabinet Grotesk, General Sans, Switzer, Outfit. Inter only when the task asks for neutral or the page is trust-first. No serif by default: only when the brand names one or the page is truly editorial, luxury or heritage, and then not Fraunces or Instrument Serif. Emphasis in a headline is italic or bold of the same family, never a second family. Load fonts the way the project does. If it has none and can't hold font files, a web font `<link>` with `display=swap` is fine: say so in the PR body.
 - **Scale.** Headlines with `clamp()`, about 2.5rem to 4.5rem, tracking -0.02em to -0.04em, line-height 1 to 1.1 (at least 1.1 when an italic word has a descender). Body 1rem to 1.125rem, line-height 1.6, `max-width: 65ch`. Hierarchy comes from weight and color as much as size.
-- **Color.** A neutral base (zinc, stone, slate, or an off-white and off-black) plus exactly one accent, under 80% saturation, used the same way on every section. No pure `#000` or `#fff`. No AI purple or blue glow unless the brand is purple. For premium-consumer pages, not the default cream, brass and espresso palette (`#f5f1ea` paper, `#b08947` brass): pick cold silver, forest with amber, cobalt with one neutral, terracotta with slate, or monochrome with one bright pop.
-- **Shape.** One radius system for the page: all sharp, all soft (12-16px), or pill buttons with a written rule for cards and inputs. Shadows tinted toward the background, never pure black.
+- **Color.** A neutral base (zinc, stone, slate, or an off-white and off-black) plus exactly one accent (or none, if the direction has none), under 80% saturation, used the same way on every section. Status colors are not accents. No pure `#000` or `#fff`. No AI purple or blue glow unless the brand is purple. For premium-consumer pages, not the default cream, brass and espresso palette (`#f5f1ea` paper, `#b08947` brass): pick cold silver, forest with amber, cobalt with one neutral, terracotta with slate, or monochrome with one bright pop.
+- **Shape.** One radius system for the page: sharp (0-4px), one radius per role (control, card, image) from the direction, nested concentrically, or pill buttons with a written rule for cards and inputs. Shadows tinted toward the background, never pure black.
 - **Themes.** Light and dark from the start, following `prefers-color-scheme`, with the same hierarchy in both. One theme for the whole page: no section flips to the other mode.
 
 ## 4. Compose the page
 
 **Hero**
 - Fits the first screen: headline at most 2 lines on desktop, subtext at most 20 words, buttons visible without scrolling, top padding at most 6rem.
-- At most 4 text elements: one small label or none, headline, subtext, one primary and one secondary button. Trust logos, taglines and feature bullets go in the next section.
+- At most 4 text elements: one small label or none, headline, subtext, one button pair (a primary and a secondary). Trust logos, taglines and feature bullets go in the next section.
 - Not centered when variance is above 4: split, text left and image right, or asymmetric space. Centered suits a manifesto page.
 - A real visual, not text over a gradient blob. With no image, the composition fills the screen (type at a scale that holds it, a color field, the first project); never half a screen left empty. Full height is `min-height: 100dvh`, never `100vh`.
 - Nav on one line at 1024px, 64-80px tall.
@@ -84,10 +84,10 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 ## 5. Motion with a reason
 
 - Each animation says something: hierarchy, sequence, feedback or a change of state. "It looks nice" is not a reason; drop it.
-- Animate only `transform` and `opacity`. Use the project's motion library if it has one, otherwise CSS transitions, `IntersectionObserver` or CSS scroll-driven animation. Never a scroll event listener, never a new dependency.
+- Animate `transform` and `opacity`; `color` or `background-color` only for hover and press (150ms or less); never layout, `box-shadow`, `filter` or `clip-path`. Use the project's motion library if it has one, otherwise CSS transitions, `IntersectionObserver` or CSS scroll-driven animation. Never a scroll event listener, never a new dependency.
 - Above dial 4 the page really moves: hero entrance, reveals on key sections, button hover. If you can't build that well, set the dial to 3 and ship a clean still page.
 - At most one marquee. No endless loops on content people read.
-- Everything above dial 3 stops under `@media (prefers-reduced-motion: reduce)`.
+- Everything above dial 3 stops moving under `@media (prefers-reduced-motion: reduce)`.
 
 ## 6. Words
 
@@ -106,7 +106,7 @@ Decide first: keep the brand, or a new look on the same content. Keep URLs, anch
 
 ## Before you finish
 
-You have no browser, so read your markup and CSS the way a checker would:
+No browser: read your markup and CSS as a checker would:
 
 - Design read, direction and dials are in the PR body.
 - One accent, one radius system, one theme per page, both themes defined.
@@ -115,7 +115,7 @@ You have no browser, so read your markup and CSS the way a checker would:
 - Every button and field passes contrast in both themes. No wrapping button labels, one label per intent.
 - Every multi-column layout has its rule under 768px.
 - No em or en dashes, no tells from section 7, every string re-read.
-- Motion has a reason, uses transform and opacity only, and stops for reduced motion.
+- Motion has a reason, animates only what section 5 allows, and stops for reduced motion.
 - Images are real or listed as placeholders. No div screenshots, no hand-drawn SVG.
 
 If a line fails, fix it before `open_pull_request`.
