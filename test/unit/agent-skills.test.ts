@@ -42,7 +42,7 @@ describe("who gets which skills", () => {
   });
 
   it("gives every builder the core, with their specialty's skills first", () => {
-    const core = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration", "documentation-and-adrs", "security-and-hardening"];
+    const core = ["incremental-implementation", "test-driven-development", "test-quality", "flaky-tests", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration", "documentation-and-adrs", "security-and-hardening"];
     expect(skillsFor(worker("frontend"))).toEqual([
       "frontend-ui-engineering",
       "frontend-design",
@@ -167,14 +167,15 @@ describe("the briefs", () => {
     const backend = briefFor(worker("backend"), ctx);
     expect(backend).toMatch(/5\. Load cubicle:code-simplification and cut what the diff doesn't need \(dead rules, unused helpers\)\. Load cubicle:verification-before-done and rerun every check you claim\. If the change adds config, a migration or a job, or is risky to ship, load cubicle:release-readiness and add ship notes\. open_pull_request/);
     expect(backend).toContain("2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style. Each moment and its skill (load any you didn't in step 1 when its moment comes up):\n   - calling a library or framework API (check it against the installed version): load cubicle:installed-source\n   - new logic (write the test and see it fail first): load cubicle:test-driven-development");
-    expect(backend).toContain("\n   - an HTTP route, an API response or a module's public functions (test them without a port): load cubicle:api-and-interface-design\n   - a schema, migration, index or query: load cubicle:database-design\n   - a slow query or a Postgres index: load cubicle:postgres-performance\n   - sign-in, access, secrets, money or other people's data: load cubicle:security-and-hardening\n   - a new route, form, upload, webhook or sign-in flow that takes input from outside: load cubicle:threat-modeling\n   - a call to another service, a background job or a retry: load cubicle:backend-reliability\n   - logs, metrics or errors someone will debug from: load cubicle:observability-and-instrumentation\n   - CI, build scripts or dependencies: load cubicle:ci-cd-and-automation\n   - a README, guide or decision record: load cubicle:documentation-and-adrs\n3. Run");
+    expect(backend).toContain("\n   - an HTTP route, an API response or a module's public functions (test them without a port): load cubicle:api-and-interface-design\n   - a schema, migration, index or query: load cubicle:database-design\n   - a slow query or a Postgres index: load cubicle:postgres-performance\n   - sign-in, access, secrets, money or other people's data: load cubicle:security-and-hardening\n   - a new route, form, upload, webhook or sign-in flow that takes input from outside: load cubicle:threat-modeling\n   - a call to another service, a background job or a retry: load cubicle:backend-reliability\n   - logs, metrics or errors someone will debug from: load cubicle:observability-and-instrumentation\n   - a test that passes on one run and fails on another: load cubicle:flaky-tests\n   - CI, build scripts or dependencies: load cubicle:ci-cd-and-automation\n   - a README, guide or decision record: load cubicle:documentation-and-adrs\n3. Run");
     expect(frontend).not.toContain("cubicle:release-readiness");
     expect(frontend).toContain("\n   - building or changing UI people use: load cubicle:interface-craft\n   - words people read (headings, page copy, labels, errors): load cubicle:plain-writing\n");
     expect(frontend).toContain("\n   - a widget (dialog, menu, tabs, combobox, disclosure, toast): load cubicle:aria-patterns\n   - a React component's props or structure: load cubicle:react-composition\n");
     expect(frontend).toContain("   - a bug report, a failing test or an error (find the root cause, then write the failing test): load cubicle:debugging-and-error-recovery, then cubicle:test-driven-development");
     expect(frontend).not.toContain("cubicle:database-design");
     expect(frontend).not.toContain("cubicle:e2e-testing");
-    expect(briefFor(worker("testing"), ctx)).toContain("   - a test that passes on one run and fails on another: load cubicle:flaky-tests");
+    // Any builder can be handed a flaky test, so every builder has the skill (run 40: the lead picked it for two builders who lacked it).
+    expect(frontend).toContain("   - a test that passes on one run and fails on another: load cubicle:flaky-tests");
     expect(backend).not.toContain("cubicle:interface-craft");
     expect(frontend).not.toContain("cubicle:ci-cd-and-automation");
     expect(frontend).toContain("   - a README, guide or decision record: load cubicle:documentation-and-adrs");
