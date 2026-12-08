@@ -46,6 +46,11 @@ Each line is a check on the code, not an intention.
 - Every control: default, hover, `:focus-visible`, active, disabled, loading. Every view: loading, empty, error, success (`frontend-ui-engineering` has what each needs).
 - Buttons name their action ("Save draft", not "OK"). Errors name the problem and the way out.
 
+**Semantics**
+- The site name and nav in `<header>`; the hero and everything people came for in `<main>`. One `<h1>`, then headings in order, none skipped.
+- A heading says what its section is, so someone jumping by headings finds it: "History", or "Since 1938: our history", not "Since 1938" alone.
+- A list styled with `list-style: none` gets `role="list"`: Safari with VoiceOver drops its list semantics otherwise.
+
 **Browser surfaces**, themed from the palette in both themes: `::selection`, `caret-color`, `accent-color` on native checkboxes and radios, `scrollbar-color` on scrolling panels, the `:focus-visible` ring, `text-underline-offset` on links, `font-variant-numeric: tabular-nums` in tables and figures. Defaults here are the cheapest sign a page was assembled, not built.
 
 **Motion**: one orchestrated page-load moment, plus reveals on two or three key sections at most; never the same entrance on every section. `motion-craft` has the rest.
@@ -77,7 +82,7 @@ Score five dimensions from 0 to 4:
 
 | Dimension | What decides it |
 |---|---|
-| Readability | Contrast in both themes, body size, measure, line height, tracking, display cap, type steps |
+| Readability | Contrast in both themes, body size, measure, line height, tracking, display cap, type steps, landmarks and headings |
 | Layout | Spacing scale, group spacing, heading spacing, alignment, the item and option counts, refuse-list hits, a first screen with no empty half |
 | States | Every control and view state, button and error wording |
 | System | Tokens instead of raw values, dark theme defined, browser surfaces themed, one icon family |
