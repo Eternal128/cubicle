@@ -166,13 +166,14 @@ describe("the briefs", () => {
 
     const backend = briefFor(worker("backend"), ctx);
     expect(backend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. If the change adds config, a migration or a job, or is risky to ship, load cubicle:release-readiness and add ship notes\. open_pull_request/);
-    expect(backend).toMatch(/2\. Read the relevant code first\.[^\n]*load cubicle:installed-source and check the call against the installed version\.[^\n]*load cubicle:deprecation-and-migration\./);
+    expect(backend).toContain("2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style. The first time a part of the work comes up, load its skill:\n   - calling a library or framework API (check it against the installed version): load cubicle:installed-source\n   - new logic or a bug fix (write the test and see it fail first): load cubicle:test-driven-development");
+    expect(backend).toContain("\n   - a schema, migration, index or query: load cubicle:database-design\n   - sign-in, access, secrets, money or other people's data: load cubicle:security-and-hardening, then cubicle:threat-modeling\n   - a call to another service, a background job or a retry: load cubicle:backend-reliability\n   - CI, build scripts or dependencies: load cubicle:ci-cd-and-automation\n   - a README, guide or decision record: load cubicle:documentation-and-adrs\n3. Run");
     expect(frontend).not.toContain("cubicle:release-readiness");
-    expect(frontend).toMatch(/2\. Read the relevant code first\.[^\n]*When you build or change UI people use, load cubicle:interface-craft\. If it adds a widget \(dialog, menu, tabs, combobox, disclosure, toast\), also load cubicle:aria-patterns\./);
+    expect(frontend).toContain("\n   - building or changing UI people use: load cubicle:interface-craft\n   - a widget (dialog, menu, tabs, combobox, disclosure, toast): load cubicle:aria-patterns\n");
+    expect(frontend).not.toContain("cubicle:database-design");
     expect(backend).not.toContain("cubicle:interface-craft");
-    expect(backend).toContain("If it changes CI, build scripts or dependencies, load cubicle:ci-cd-and-automation.");
     expect(frontend).not.toContain("cubicle:ci-cd-and-automation");
-    expect(frontend).toContain("For a README, guide or decision record, load cubicle:documentation-and-adrs.");
+    expect(frontend).toContain("   - a README, guide or decision record: load cubicle:documentation-and-adrs");
     expect(briefFor(lead, ctx)).toMatch(/2\. Create each task[^\n]*Load cubicle:spec-writing before your first create_task\./);
     expect(backend).not.toContain("cubicle:design-review");
     expect(backend).not.toContain("cubicle:craft-floor");

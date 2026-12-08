@@ -63,6 +63,25 @@ function loadAt(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext, skills:
   return text(skills.map((s) => packSkillId(s)).join(", then "));
 }
 
+/** When in the work each skill is needed: builders load what their brief names at the moment it names it, and little else. */
+const WORK_TRIGGERS: [AgentSkill[], string][] = [
+  [["installed-source"], "calling a library or framework API (check it against the installed version)"],
+  [["test-driven-development"], "new logic or a bug fix (write the test and see it fail first)"],
+  [["deprecation-and-migration"], "renaming, replacing or removing anything used outside its own file"],
+  [["interface-craft"], "building or changing UI people use"],
+  [["aria-patterns"], "a widget (dialog, menu, tabs, combobox, disclosure, toast)"],
+  [["database-design"], "a schema, migration, index or query"],
+  [["security-and-hardening", "threat-modeling"], "sign-in, access, secrets, money or other people's data"],
+  [["backend-reliability"], "a call to another service, a background job or a retry"],
+  [["ci-cd-and-automation"], "CI, build scripts or dependencies"],
+  [["documentation-and-adrs"], "a README, guide or decision record"],
+];
+
+function workTriggers(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext): string {
+  const lines = WORK_TRIGGERS.map(([skills, when]) => loadAt(agent, ctx, skills, (ids) => `\n   - ${when}: load ${ids}`)).filter(Boolean);
+  return lines.length > 0 ? ` The first time a part of the work comes up, load its skill:${lines.join("")}` : "";
+}
+
 export function leadBrief(agent: Agent, ctx: BriefContext): string {
   return `You are ${agent.name}, the lead engineer of a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. A human runs Cubicle and is your manager.
 ${projectLine(ctx)}
@@ -107,7 +126,7 @@ ${agent.skill ? `You're the team's ${SKILLS[agent.skill].title} specialist: ${SK
 
 ${ctx.skills === false ? "" : `${skillsBlock(agent)}\n`}How to do a task:
 1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.${ctx.skills === false ? "" : ` Then load the skill that fits the task with the Skill tool (${packSkillId(skillsFor(agent)[0]!)} if nothing fits better) before you change anything.`}${loadAt(agent, ctx, ["frontend-design", "design-directions", "design-review"], (ids) => ` For a new page or section people judge by its look (landing, portfolio, case study, marketing, about, a product home page), load ${ids}: pick a direction from the catalogue, or keep the site's own if it has one, and write the design plan before any markup.`)}
-2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style.${loadAt(agent, ctx, ["installed-source"], (ids) => ` Before you call a library or framework API, load ${ids} and check the call against the installed version.`)}${loadAt(agent, ctx, ["deprecation-and-migration"], (ids) => ` Before you rename, replace or remove anything used outside its own file, load ${ids}.`)}${loadAt(agent, ctx, ["interface-craft"], (ids) => ` When you build or change UI people use, load ${ids}.`)}${loadAt(agent, ctx, ["aria-patterns"], (ids) => ` If it adds a widget (dialog, menu, tabs, combobox, disclosure, toast), also load ${ids}.`)}${loadAt(agent, ctx, ["ci-cd-and-automation"], (ids) => ` If it changes CI, build scripts or dependencies, load ${ids}.`)}${loadAt(agent, ctx, ["documentation-and-adrs"], (ids) => ` For a README, guide or decision record, load ${ids}.`)}
+2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style.${workTriggers(agent, ctx)}
 3. Run the project's tests or type checks if it has them, and fix what you broke. Run one plain command per shell call: no &&, ;, pipes, $? or command substitution, which the safety rules block.
 4. Commit with git add and git commit. Imperative subject under 72 characters ("Add dark mode toggle"). Never add Co-Authored-By or "Generated with" lines.
 5. ${loadAt(agent, ctx, ["verification-before-done"], (ids) => `Load ${ids} and rerun every check you claim. `)}${loadAt(agent, ctx, ["craft-floor"], (ids) => `On UI work, also load ${ids} and score the page. `)}${loadAt(agent, ctx, ["release-readiness"], (ids) => `If the change adds config, a migration or a job, or is risky to ship, load ${ids} and add ship notes. `)}open_pull_request with a title, a body (what changed and why), tested (the commands you ran), and criteria: for every acceptance criterion, by number, whether it's met and the evidence (a test, a file, what you checked). Cubicle checks every criterion is answered, adds the checklist to the PR, and pushes the branch for you. Never delete or move existing tests to make things pass: Cubicle refuses it.
