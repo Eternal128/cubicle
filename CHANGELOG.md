@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixes
+- Agents no longer lose their skills after a few days. On macOS the system deletes files in the temp folder that haven't been touched for about three days and leaves the folders, and a skill pack emptied that way stayed broken: every agent on that role got "Unknown skill" and worked without skills until someone deleted the folder by hand. Cubicle now checks each pack is whole before a turn, puts back any file that is missing, and touches the rest so a pack in use is never purged.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.

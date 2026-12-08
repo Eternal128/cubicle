@@ -4,10 +4,15 @@
 // skills and the other way round. Packs are named by a hash of their content:
 // the same skills give the same folder, built once, and an upgrade that
 // changes a skill gets a fresh one.
+//
+// Packs live in the system temp folder, which cleans itself: macOS deletes
+// files there that nobody has touched for about three days and leaves the
+// folders. So every use checks the pack is whole, puts back any file that is
+// gone, and touches the rest, so a pack in use is never old enough to purge.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AgentSkill, SKILL_PACK_NAME } from "../../shared/agent-skills.js";
 
@@ -16,6 +21,8 @@ export const SKILLS_SOURCE = fileURLToPath(new URL("../../../agent-skills", impo
 
 /** Where packs are built when the caller doesn't say. */
 export const DEFAULT_PACKS_DIR = join(tmpdir(), "cubicle-skill-packs");
+
+const MANIFEST = ".claude-plugin/plugin.json";
 
 /** Every file under a folder, as sorted relative paths. */
 function filesIn(dir: string, prefix = ""): string[] {
@@ -27,8 +34,40 @@ function filesIn(dir: string, prefix = ""): string[] {
     });
 }
 
+/** A name no other turn, in this process or another, will pick. */
+function scratchName(path: string): string {
+  return `${path}.${process.pid}.${globalThis.crypto.randomUUID().slice(0, 8)}`;
+}
+
 /**
- * The plugin folder holding these skills, built if it isn't there yet.
+ * Puts back every file of the pack that is missing and touches the ones
+ * that are there. Each file is written beside its name and renamed into
+ * place, so a reader (or a second turn healing the same pack) only ever sees
+ * a whole file or none. Two turns writing the same file write the same
+ * bytes, since the folder's name is the hash of its content.
+ */
+function heal(dir: string, files: Map<string, Buffer>): void {
+  const now = new Date();
+  for (const [file, data] of files) {
+    const path = join(dir, file);
+    if (existsSync(path)) {
+      try {
+        utimesSync(path, now, now);
+      } catch {
+        // Touching only delays the purge; a pack we can read but not touch still works.
+      }
+      continue;
+    }
+    mkdirSync(dirname(path), { recursive: true });
+    const scratch = scratchName(path);
+    writeFileSync(scratch, data);
+    renameSync(scratch, path);
+  }
+}
+
+/**
+ * The plugin folder holding these skills, built if it isn't there yet and
+ * repaired if the system purged some of its files.
  * Returns null when there are no skills, or the skills aren't installed
  * (an agent then works from its brief alone, as before skills existed).
  */
@@ -37,34 +76,41 @@ export function skillPack(skills: AgentSkill[], source = SKILLS_SOURCE, packsDir
   const folders = [...new Set(skills)].sort();
   if (!folders.every((s) => existsSync(join(source, s, "SKILL.md")))) return null;
 
+  const files = new Map<string, Buffer>([
+    [
+      MANIFEST,
+      Buffer.from(
+        JSON.stringify({
+          name: SKILL_PACK_NAME,
+          version: "1.0.0",
+          description: "Cubicle's editions of addyosmani/agent-skills (MIT), for one agent's role.",
+        }),
+      ),
+    ],
+  ]);
   const hash = createHash("sha256");
   for (const skill of folders) {
     for (const file of filesIn(join(source, skill))) {
+      const data = readFileSync(join(source, skill, file));
       hash.update(`${skill}/${file}\0`);
-      hash.update(readFileSync(join(source, skill, file)));
+      hash.update(data);
+      files.set(`skills/${skill}/${file}`, data);
     }
   }
   const dir = join(packsDir, hash.digest("hex").slice(0, 16));
-  if (existsSync(join(dir, ".claude-plugin", "plugin.json"))) return dir;
 
-  // Built beside its final name and renamed into place, so two turns starting at once never see half a pack.
-  mkdirSync(packsDir, { recursive: true, mode: 0o700 });
-  const building = `${dir}.${process.pid}.${globalThis.crypto.randomUUID().slice(0, 6)}`;
-  mkdirSync(join(building, ".claude-plugin"), { recursive: true });
-  writeFileSync(
-    join(building, ".claude-plugin", "plugin.json"),
-    JSON.stringify({
-      name: SKILL_PACK_NAME,
-      version: "1.0.0",
-      description: "Cubicle's editions of addyosmani/agent-skills (MIT), for one agent's role.",
-    }),
-  );
-  for (const skill of folders) cpSync(join(source, skill), join(building, "skills", skill), { recursive: true });
-  try {
-    renameSync(building, dir);
-  } catch {
-    // Another turn built the same pack first: use theirs.
-    rmSync(building, { recursive: true, force: true });
+  if (!existsSync(dir)) {
+    // Built beside its final name and renamed into place, so two turns starting at once never see half a pack.
+    mkdirSync(packsDir, { recursive: true, mode: 0o700 });
+    const building = scratchName(dir);
+    heal(building, files);
+    try {
+      renameSync(building, dir);
+    } catch {
+      // Another turn put its copy in place first. Theirs gets checked below like any other.
+      rmSync(building, { recursive: true, force: true });
+    }
   }
+  heal(dir, files);
   return dir;
 }
