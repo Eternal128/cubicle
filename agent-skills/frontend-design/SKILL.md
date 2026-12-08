@@ -33,7 +33,7 @@ If two readings give very different pages and the task doesn't settle it, ask on
 
 ## 2. Set three dials
 
-Variance (1 symmetric, 10 asymmetric), motion (1 still, 10 cinematic), density (1 gallery, 10 cockpit). Start from the row that fits and put the values in the PR body.
+Variance (1 symmetric, 10 asymmetric), motion (1 still, 10 cinematic), density (1 gallery, 10 cockpit). Start from the row that fits, go below it only for a reason from the brief, and put the values in the PR body.
 
 | Page | Variance | Motion | Density |
 |---|---|---|---|

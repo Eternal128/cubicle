@@ -5,7 +5,7 @@
 // the same skills give the same folder, built once, and an upgrade that
 // changes a skill gets a fresh one.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,18 @@ export const SKILLS_SOURCE = fileURLToPath(new URL("../../../agent-skills", impo
 
 /** Where packs are built when the caller doesn't say. */
 export const DEFAULT_PACKS_DIR = join(tmpdir(), "cubicle-skill-packs");
+
+/**
+ * Permission rules that let an agent read the files its skills ship (an icon
+ * pack, a reference page) and never change them. The pack sits outside the
+ * agent's desk, where Claude Code refuses reads unless a rule allows them.
+ * The real path, because macOS puts the temp folder behind a /var symlink.
+ */
+export function packRules(pack: string | null): { allow: string[]; deny: string[] } {
+  if (!pack) return { allow: [], deny: [] };
+  const real = existsSync(pack) ? realpathSync(pack) : pack;
+  return { allow: [`Read(/${real}/**)`], deny: [`Edit(/${real}/**)`] };
+}
 
 /** Every file under a folder, as sorted relative paths. */
 function filesIn(dir: string, prefix = ""): string[] {

@@ -65,6 +65,13 @@ describe("claudeArgs and skills", () => {
     expect(args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"))).toContain("Skill");
   });
 
+  it("lets the agent read its pack's files (an icon pack) but never edit them", () => {
+    const args = claudeArgs(base, "/tmp/mcp.json", {}, "/tmp/packs/abc");
+    expect(args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"))).toContain("Read(//tmp/packs/abc/**)");
+    expect(args.slice(args.indexOf("--disallowedTools") + 1)).toContain("Edit(//tmp/packs/abc/**)");
+    expect(claudeArgs(base, "/tmp/mcp.json").join(" ")).not.toContain("packs/abc");
+  });
+
   it("passes no plugin when there's no pack", () => {
     expect(claudeArgs(base, "/tmp/mcp.json")).not.toContain("--plugin-dir");
   });

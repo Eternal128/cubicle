@@ -35,7 +35,7 @@ A home page has 7 to 10 sections, each with a job. Pick from the list for the si
 A page with no pictures reads as unfinished. In this order:
 
 1. The project's own images.
-2. **SVG drawn from the subject's facts**: a simple map of the street and the hall from the address, a timetable or calendar strip, a diagram of the steps, a pattern from the place (tide lines, a sewing stitch, a bike chain), the object the site is about in flat shapes. Inline SVG, `role="img"` with a `<title>`, colours from the tokens, 2 to 4 per page.
+2. **SVG drawn from the subject's facts**. The first screen carries the biggest one, at least a third of it at 1280px, next to the headline so neither half is empty: the subject's own object (a lamp being mended, a sewing machine, a bike wheel) in 6 or more flat shapes in the token colours, with one detail that rewards a second look. A label or badge with a few letters is not a picture. Others: a simple map of the street and the hall from the address, a timetable or calendar strip, a diagram of the steps, a pattern from the place (tide lines, a sewing stitch, a bike chain), the object the site is about in flat shapes. Inline SVG, `role="img"` with a `<title>`, colours from the tokens, 2 to 4 per page.
 3. If the task allows external images: `https://picsum.photos/seed/<words>/<w>/<h>` with width, height and alt, each listed in the PR as needing a real photo.
 4. Otherwise a labelled slot (`<!-- photo: the hall on a Saturday, 1600x1000 -->`) with a styled frame, listed in the PR.
 
@@ -43,7 +43,7 @@ Never draw fake product screenshots, people, faces, logos of other brands or cli
 
 ## 3. Icons
 
-Copy SVGs from this skill's `icons/` folder into the project (an `icons/` folder or inline). Never draw your own icon paths, add an icon package, or use emoji as icons. Keep the comment line `<!-- Lucide, ISC licence -->` once in the project and add Lucide to its notices or README.
+Read each icon you need with the Read tool from this skill's base directory (`icons/<name>.svg`; shell commands can't reach it) and paste it inline. Use at least 4 on a site with facts to list: the hours, the address, the contact, each step of how it works. Never draw your own icon paths, add an icon package, or use emoji as icons. Keep the comment line `<!-- Lucide, ISC licence -->` once in the project and add Lucide to its notices or README.
 
 - Inline, `aria-hidden="true"`, 20 to 24px, `stroke="currentColor"`, stroke width 1.75 to 2, one family.
 - Beside a label that says the same thing (a clock by the hours, a map pin by the address, a phone by the number), in lists of facts and on buttons that leave the page (`arrow-up-right`). Not on every heading, not decoration.
@@ -66,20 +66,19 @@ a, button, .card { transition: color var(--fast) ease, background-color var(--fa
 @media (prefers-reduced-motion: no-preference) {
   .hero > * { animation: rise 600ms var(--ease-out) backwards; }
   .hero > :nth-child(2) { animation-delay: 70ms; } .hero > :nth-child(3) { animation-delay: 140ms; }
-  .js .reveal { opacity: 0; transform: translateY(16px); transition: opacity 500ms var(--ease-out), transform 500ms var(--ease-out); }
-  .js .reveal.in { opacity: 1; transform: none; }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .reveal { animation: reveal 1ms linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+  }
 }
 @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes reveal { from { opacity: 0; transform: translateY(24px); } }
 ```
 
-```js
-document.documentElement.classList.add("js");
-const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -10% 0px" });
-document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
-```
-
-- `.reveal` on two or three key sections below the first screen, never the hero, never every section. Items inside one may stagger 40 to 80ms.
-- Content is visible without JavaScript and under reduced motion: the hidden state only exists under `.js` and `no-preference`.
+- No JavaScript needed: the reveal runs on scroll in CSS. Browsers without it, and visitors who turn motion off, see the content at once.
+- `animation-timeline` comes after the `animation` shorthand, or the shorthand resets it.
+- At dial 4 or more, `.reveal` goes on two or three key sections below the first screen (a numbers band, the steps, a gallery), never the hero, never every section.
 - A site with several pages adds `@view-transition { navigation: auto; }` to every page.
 
 ## 6. Footer
@@ -111,9 +110,9 @@ Put each in a test that reads the files:
 | Check | Pass |
 |---|---|
 | Home page sections | 7 or more, or the PR names the facts that were missing |
-| Pictures | At least 2 (drawn SVG, image or labelled slot) |
-| Icons | From `icons/`, each beside a label, `aria-hidden` |
-| Motion | Eased hover and press, one hero entrance, reduced-motion handled |
+| Pictures | At least 2, the largest on the first screen beside the headline |
+| Icons | 4 or more from `icons/`, each beside a label, `aria-hidden` |
+| Motion | Eased hover and press, one hero entrance, reveals on 2 or 3 sections at dial 4+, reduced motion handled |
 | Footer | Present, with contact and the main links |
 | Head | Title, description, theme-color, favicon, Open Graph, JSON-LD |
 | Files | `favicon.svg`, `404.html` |
