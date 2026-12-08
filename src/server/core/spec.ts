@@ -162,7 +162,7 @@ const RULED_OUT = /\b(no|not( an?)?|without( any)?|nothing (in|on) the)\s+(user[
 
 /** Which auditors a change needs, from its words and the files it lists or touches. */
 export function checkNeeds(texts: string[], files: string[]): CheckNeeds {
-  const said = texts.map((t) => t.replace(RULED_OUT, " "));
+  const said = texts.map((t) => inScopeText(t).replace(RULED_OUT, " "));
   return {
     ui: said.some((t) => UI_WORDS.test(t)) || files.some((f) => UI_FILES.test(f) && !isTestPath(f)),
     performance: said.some((t) => PERF_WORDS.test(t)) || files.some((f) => PERF_FILES.test(f)),
