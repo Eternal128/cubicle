@@ -40,7 +40,7 @@ Fails alone: the cause is inside the test or the code. Fails only with others: s
 | Order | A test that only passes after another one set something up |
 | Parallel runs | The same temp file, fixed port, database name or output folder used by two workers |
 | Environment | Time zone, locale, sort order of `readdir` or object keys, float rounding |
-| Leaks | A server, timer or file handle left open, so the next test starts in a busy state |
+| Leaks | A server, timer or file handle left open, so the next test starts in a busy state; work the code started and didn't await (a background send, a queued job) still running when its test ends, so its logs, errors and writes land in the next one. The code needs a way to wait for it (a `drain()` the test awaits) |
 | Network | A real HTTP call, DNS lookup or external service |
 
 ## 3. Trace it back to the source
