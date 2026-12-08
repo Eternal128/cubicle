@@ -24,7 +24,7 @@ export const AGENT_SKILLS = {
   "code-simplification": { title: "Code simplification", use: "for refactors, and to keep your own change as simple as it can be" },
   "frontend-ui-engineering": { title: "Frontend UI engineering", use: "when you build or change anything people see and click" },
   "frontend-design": { title: "Frontend design", use: "when you build or restyle a page people look at, or the project has no design system yet: a design read, one visual direction, no AI tells" },
-  "design-directions": { title: "Design directions", use: "right after the design read: 16 visual directions to pick from on purpose, or to match a site the task names" },
+  "design-directions": { title: "Design directions", use: "right after the design read: 17 visual directions to pick from on purpose, or to match a site the task names" },
   "style-recipes": { title: "Style recipes", use: "when a page goes all the way into one style: minimalism, industrial brutalism, soft glass or kinetic editorial, with tokens and bans" },
   "visual-polish": { title: "Visual polish", use: "once the layout works: depth, shadows, radii, spacing rhythm, component finish and motion curves that make a page feel made by a studio" },
   "motion-craft": { title: "Motion craft", use: "when you add or review animation: whether to animate at all, durations, curves, origins, and what to remove" },

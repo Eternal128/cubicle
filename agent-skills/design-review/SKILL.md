@@ -106,7 +106,7 @@ You read; you never edit or run anything.
 
 1. `get_my_task`: read the brief and the PR body's plan. No plan in the body is itself a finding.
 2. Read the tokens and styles first, then the hero's markup, then each section.
-3. Check: the code matches the plan; the bold move is on the first screen and no half of it is empty; the direction's reason comes from the brief; each cluster present was asked for; `frontend-design`'s rules hold (one accent, one radius system, the hero limits, no three equal cards, labels within one per three sections, contrast in both themes, reduced motion, the 768px rule, no em or en dashes); numbering only on sequences; one orchestrated motion moment; no specificity conflicts.
+3. Check: the code matches the plan; the bold move is on the first screen and no half of it is empty; the direction's reason comes from the brief and borrows from the subject list; each cluster present was asked for; `frontend-design`'s rules hold (one accent, one radius system, the hero limits, no three equal cards, labels within one per three sections, contrast in both themes, reduced motion, the 768px rule, no em or en dashes); numbering only on sequences; one orchestrated motion moment; no specificity conflicts.
 4. Grade:
 
    | Finding | Severity | Axis |
@@ -124,11 +124,12 @@ You read; you never edit or run anything.
 ## Red flags
 
 - The plan was written after the code, or isn't in the PR body.
+- Nothing on the page comes from the subject list: the same page would fit any other business.
 - Every section fades up; every card lifts on hover.
 - 01 / 02 / 03 on items that aren't steps.
 - A reviewer blocking on taste.
 
 ## Done when
 
-- **Builder:** the `open_pull_request` body has, beside what `frontend-design` asks: the plan (hex values with roles, typefaces with roles, the layout sentence, the principles, the bold move), what the plan review changed and why, any cluster the brief asked for, the accessory removed, and that nothing was checked in a browser.
+- **Builder:** the `open_pull_request` body has, beside what `frontend-design` asks: the subject list, the plan (hex values with roles, typefaces with roles, the layout sentence, the principles, the bold move), what the plan review changed and why, any cluster the brief asked for, the accessory removed, and that nothing was checked in a browser.
 - **Reviewer:** `submit_review` with every finding cited by file and line, severities from the table, at least one `doneWell`, and the summary saying nothing was seen in a browser.
