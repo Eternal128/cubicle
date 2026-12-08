@@ -56,7 +56,7 @@ export function skillPack(skills: AgentSkill[], source = SKILLS_SOURCE, packsDir
     JSON.stringify({
       name: SKILL_PACK_NAME,
       version: "1.0.0",
-      description: "Cubicle's editions of addyosmani/agent-skills (MIT), for one agent's role.",
+      description: "Cubicle's editions of open-source agent skills (MIT and Apache-2.0), for one agent's role.",
     }),
   );
   for (const skill of folders) cpSync(join(source, skill), join(building, "skills", skill), { recursive: true });

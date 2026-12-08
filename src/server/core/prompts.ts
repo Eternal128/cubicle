@@ -45,7 +45,7 @@ function projectLine(ctx: BriefContext): string {
  */
 export function skillsBlock(agent: Pick<Agent, "role" | "skill">): string {
   const lines = skillsFor(agent).map((s) => `- ${packSkillId(s)}: ${AGENT_SKILLS[s].use}`);
-  return `Your skills (Cubicle's editions of addyosmani/agent-skills). Load the one that fits with the Skill tool before you start, and the others when the work calls for them:
+  return `Your skills (Cubicle's editions of open-source agent skills). Load the one that fits with the Skill tool before you start, and the others when the work calls for them:
 ${lines.join("\n")}
 They're guidance on how to do the work well. Where a skill and this brief disagree, this brief wins.
 `;

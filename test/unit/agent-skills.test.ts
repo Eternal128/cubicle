@@ -13,6 +13,22 @@ import { SKILL_KEYS } from "../../src/shared/skills.js";
 import type { Agent } from "../../src/shared/types.js";
 
 const SOURCE = fileURLToPath(new URL("../../agent-skills", import.meta.url));
+const SOURCES = [
+  "addyosmani/agent-skills",
+  "Leonxlnx/taste-skill",
+  "VoltAgent/awesome-design-md",
+  "anthropics/skills",
+  "anthropics/claude-plugins-official",
+  "vercel-labs/web-interface-guidelines",
+  "vercel-labs/agent-skills",
+  "obra/superpowers",
+  "wshobson/agents",
+  "emilkowalski/skills",
+  "pbakaus/impeccable",
+  "getsentry/skills",
+  "mattpocock/skills",
+  "supabase/agent-skills",
+];
 const read = (skill: string) => readFileSync(join(SOURCE, skill, "SKILL.md"), "utf8");
 
 const agents = initialState("acme", 2, true).agents;
@@ -22,30 +38,41 @@ const checkerRoles = ["qa", "reviewer", "security", "accessibility", "performanc
 
 describe("who gets which skills", () => {
   it("gives the lead planning and contracts, never a builder's skills", () => {
-    expect(skillsFor(lead)).toEqual(["planning-and-task-breakdown", "api-and-interface-design"]);
+    expect(skillsFor(lead)).toEqual(["planning-and-task-breakdown", "spec-writing", "api-and-interface-design", "threat-modeling", "plain-writing"]);
   });
 
   it("gives every builder the core, with their specialty's skills first", () => {
+    const core = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review"];
     expect(skillsFor(worker("frontend"))).toEqual([
       "frontend-ui-engineering",
       "frontend-design",
       "design-directions",
+      "style-recipes",
+      "visual-polish",
+      "interface-craft",
+      "motion-craft",
+      "design-review",
+      "craft-floor",
+      "redesign-audit",
+      "plain-writing",
+      "ui-stress-test",
+      "aria-patterns",
       "accessibility-engineering",
-      "incremental-implementation",
-      "test-driven-development",
-      "debugging-and-error-recovery",
-      "code-simplification",
+      "react-performance",
+      "react-composition",
+      ...core,
     ]);
-    expect(skillsFor(worker(null))).toEqual(["incremental-implementation", "test-driven-development", "debugging-and-error-recovery", "code-simplification"]);
+    expect(skillsFor(worker("backend")).slice(0, 3)).toEqual(["api-and-interface-design", "database-design", "postgres-performance"]);
+    expect(skillsFor(worker(null))).toEqual(core);
     for (const skill of SKILL_KEYS) expect(skillsFor(worker(skill)).length, skill).toBeGreaterThan(4);
   });
 
   it("gives each checker the skill for what it checks", () => {
     expect(skillsFor({ role: "qa", skill: null })[0]).toBe("test-engineering");
     expect(skillsFor({ role: "reviewer", skill: null })[0]).toBe("code-review-and-quality");
-    expect(skillsFor({ role: "security", skill: null })).toEqual(["security-and-hardening"]);
-    expect(skillsFor({ role: "accessibility", skill: null })).toEqual(["accessibility-engineering"]);
-    expect(skillsFor({ role: "performance", skill: null })).toEqual(["performance-optimization"]);
+    expect(skillsFor({ role: "security", skill: null })).toEqual(["security-and-hardening", "security-review", "threat-modeling", "bug-hunt"]);
+    expect(skillsFor({ role: "accessibility", skill: null })).toEqual(["accessibility-engineering", "aria-patterns", "interface-craft"]);
+    expect(skillsFor({ role: "performance", skill: null })).toEqual(["performance-optimization", "react-performance", "postgres-performance", "database-design"]);
   });
 
   it("uses every skill it ships, and ships every skill it promises", () => {
@@ -63,7 +90,18 @@ describe("the skill files", () => {
     expect(front, "frontmatter: name, then description").not.toBeNull();
     expect(front![1]).toBe(skill);
     expect(front![2]!.length).toBeLessThanOrEqual(1024);
-    expect(text).toMatch(/Cubicle's edition of .*(addyosmani\/agent-skills|Leonxlnx\/taste-skill|VoltAgent\/awesome-design-md).*\(MIT\)/);
+    const credit = /Cubicle's edition of .*?([\w.-]+\/[\w.-]+) \((MIT|Apache-2\.0)\)/.exec(text);
+    expect(credit, "credit line: Cubicle's edition of ... owner/repo (licence)").not.toBeNull();
+    expect(SOURCES, `unknown source ${credit![1]}`).toContain(credit![1]);
+    // Every source but the addyosmani core ships its own licence next to the skill.
+    if (credit![1] !== "addyosmani/agent-skills") expect(existsSync(join(SOURCE, skill, "LICENSE")), `${skill}/LICENSE`).toBe(true);
+    // A second source named in the credit line ships its licence as LICENSE.<owner>-<repo>.
+    const creditLine = text.split("\n").find((line) => line.includes("Cubicle's edition of")) ?? "";
+    const others = [...creditLine.matchAll(/([\w.-]+\/[\w.-]+)\)? \((?:MIT|Apache-2\.0)\)/g)].map((m) => m[1]!).filter((repo) => repo !== credit![1]);
+    for (const repo of new Set(others)) {
+      expect(SOURCES, `unknown source ${repo}`).toContain(repo);
+      expect(existsSync(join(SOURCE, skill, `LICENSE.${repo.replace("/", "-")}`)), `${skill}/LICENSE.${repo.replace("/", "-")}`).toBe(true);
+    }
     expect(text).toMatch(/brief/);
     expect(Buffer.byteLength(text)).toBeLessThan(12_000);
   });

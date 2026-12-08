@@ -9,6 +9,16 @@
 - A second skill, `design-directions`, gives the builder 16 visual directions to choose from (terminal native, broadsheet, cinematic dark, playful blocks and more), distilled from [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (MIT). The builder picks one on purpose, names it in the pull request, and takes its recipe, never a real brand.
 - Why: on a new repo with no design system, the frontend builder had nothing to fit, so pages came out plain. Projects with a design system keep it; the skill only removes AI tells there.
 
+### A deeper skill library for every role
+- 24 new skills, so each role works like a specialist. Every one is Cubicle's edition of an MIT or Apache-2.0 skill, rewritten for agents that run headless with Cubicle's limits. [agent-skills/README.md](agent-skills/README.md) lists them with their sources.
+- **Frontend:** a design plan checked against the brief before any markup (`design-review`), four styles taken all the way (`style-recipes`), the finish layer (`visual-polish`), interface details (`interface-craft`), motion with fixed numbers (`motion-craft`), a measurable quality floor with a scored audit (`craft-floor`), redesigns that keep what works (`redesign-audit`), worst-case data (`ui-stress-test`), widget semantics (`aria-patterns`), plain copy (`plain-writing`), and two React skills.
+- **Backend:** `database-design`, `postgres-performance`, `backend-reliability` and `threat-modeling`.
+- **Every builder:** `verification-before-done` (no claim without a fresh run), `test-quality` and `receiving-review`.
+- **QA:** `e2e-testing`, `flaky-tests` and `bug-hunt`, on top of the test skills.
+- **Reviewers and auditors:** the code reviewer gets `bug-hunt`, the design skills and the backend skills it needs to judge a change; the security auditor gets `security-review` and `threat-modeling`.
+- **Lead:** `spec-writing`, for tasks a builder can finish without asking.
+- Why: [ADR 028](docs/decisions/028-skill-library.md).
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.

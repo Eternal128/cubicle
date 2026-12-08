@@ -60,7 +60,7 @@ SOFTWARE.
 
 ## Leonxlnx/taste-skill
 
-The frontend builder's design skill, `agent-skills/frontend-design/SKILL.md`, is Cubicle's edition of `design-taste-frontend` (`skills/taste-skill/SKILL.md`) from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill): rewritten for Cubicle's agents. `agent-skills/frontend-design/LICENSE` is the original licence.
+The frontend builder's design skill, `agent-skills/frontend-design/SKILL.md`, is Cubicle's edition of `design-taste-frontend` (`skills/taste-skill/SKILL.md`) from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill): rewritten for Cubicle's agents. `redesign-audit`, `style-recipes` and `visual-polish` are editions of its `redesign-existing-projects`, `minimalist-ui`, `industrial-brutalist-ui`, `high-end-visual-design` and `gpt-taste` skills. Each of those folders holds the original licence as `LICENSE`.
 
 ```
 MIT License
@@ -94,6 +94,222 @@ The frontend builder's design catalogue, `agent-skills/design-directions/SKILL.m
 MIT License
 
 Copyright (c) 2026 VoltAgent
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## anthropics/skills
+
+`design-review`, `e2e-testing`, `plain-writing` are Cubicle's editions of skills from [anthropics/skills](https://github.com/anthropics/skills), rewritten and shortened for Cubicle's agents (Apache License 2.0, section 4(b): the files were changed). The full licence text is next to each skill: `agent-skills/design-review/LICENSE`, `agent-skills/e2e-testing/LICENSE`, `agent-skills/plain-writing/LICENSE.anthropics-skills`.
+
+## anthropics/claude-plugins-official
+
+`bug-hunt` is Cubicle's edition of skills from [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official), rewritten and shortened for Cubicle's agents (Apache License 2.0, section 4(b): the files were changed). The full licence text is next to each skill: `agent-skills/bug-hunt/LICENSE.anthropics-claude-plugins-official`.
+
+## obra/superpowers
+
+`backend-reliability`, `flaky-tests`, `receiving-review`, `spec-writing`, `test-quality`, `verification-before-done` are Cubicle's editions of skills from [obra/superpowers](https://github.com/obra/superpowers), rewritten for Cubicle's agents. Each folder holds the original licence (`agent-skills/backend-reliability/LICENSE.obra-superpowers`, `agent-skills/flaky-tests/LICENSE`, `agent-skills/receiving-review/LICENSE`, `agent-skills/spec-writing/LICENSE.obra-superpowers`, `agent-skills/test-quality/LICENSE`, `agent-skills/verification-before-done/LICENSE`).
+
+```
+MIT License
+
+Copyright (c) 2025 Jesse Vincent
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## wshobson/agents
+
+`aria-patterns`, `backend-reliability`, `database-design`, `e2e-testing`, `flaky-tests`, `plain-writing`, `threat-modeling` are Cubicle's editions of skills from [wshobson/agents](https://github.com/wshobson/agents), rewritten for Cubicle's agents. Each folder holds the original licence (`agent-skills/aria-patterns/LICENSE`, `agent-skills/backend-reliability/LICENSE`, `agent-skills/database-design/LICENSE`, `agent-skills/e2e-testing/LICENSE.wshobson-agents`, `agent-skills/flaky-tests/LICENSE.wshobson-agents`, `agent-skills/plain-writing/LICENSE`, `agent-skills/threat-modeling/LICENSE`).
+
+```
+MIT License
+
+Copyright (c) 2024 Seth Hobson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## vercel-labs/web-interface-guidelines
+
+`interface-craft`, `plain-writing`, `visual-polish` are Cubicle's editions of skills from [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines), rewritten for Cubicle's agents. Each folder holds the original licence (`agent-skills/interface-craft/LICENSE`, `agent-skills/plain-writing/LICENSE.vercel-labs-web-interface-guidelines`, `agent-skills/visual-polish/LICENSE.vercel-labs-web-interface-guidelines`).
+
+```
+MIT License
+
+Copyright (c) 2025 Vercel Labs
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## vercel-labs/agent-skills
+
+The repository has no LICENSE file; its README and each skill's frontmatter say MIT. The text below is the standard MIT licence with the copyright holder the repository names.
+
+`interface-craft`, `react-composition`, `react-performance` are Cubicle's editions of skills from [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills), rewritten for Cubicle's agents. Each folder holds the original licence (`agent-skills/interface-craft/LICENSE.vercel-labs-agent-skills`, `agent-skills/react-composition/LICENSE`, `agent-skills/react-performance/LICENSE`).
+
+```
+MIT License
+
+Copyright (c) 2025 Vercel, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## emilkowalski/skills
+
+`motion-craft`, `ui-stress-test` are Cubicle's editions of skills from [emilkowalski/skills](https://github.com/emilkowalski/skills), rewritten for Cubicle's agents. Each folder holds the original licence (`agent-skills/motion-craft/LICENSE`, `agent-skills/ui-stress-test/LICENSE`).
+
+```
+MIT License
+
+Copyright (c) 2026 Emil Kowalski
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## pbakaus/impeccable
+
+`craft-floor` is Cubicle's edition of skills from [pbakaus/impeccable](https://github.com/pbakaus/impeccable), rewritten and shortened for Cubicle's agents (Apache License 2.0, section 4(b): the files were changed). The full licence text is next to each skill: `agent-skills/craft-floor/LICENSE`.
+
+## getsentry/skills
+
+Only the skills' own `SKILL.md` and `SPEC.md` files were used, which the repository licenses under Apache-2.0. Nothing comes from the `security-review` skill's `references/`, `languages/` or `infrastructure/` folders, which are derived from the OWASP Cheat Sheet Series under CC BY-SA 4.0.
+
+`bug-hunt`, `security-review` are Cubicle's editions of skills from [getsentry/skills](https://github.com/getsentry/skills), rewritten and shortened for Cubicle's agents (Apache License 2.0, section 4(b): the files were changed). The full licence text is next to each skill: `agent-skills/bug-hunt/LICENSE`, `agent-skills/security-review/LICENSE`.
+
+## supabase/agent-skills
+
+`postgres-performance` is Cubicle's edition of skills from [supabase/agent-skills](https://github.com/supabase/agent-skills), rewritten for Cubicle's agents. Each folder holds the original licence (`agent-skills/postgres-performance/LICENSE`).
+
+```
+MIT License
+
+Copyright (c) 2026 Supabase
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## mattpocock/skills
+
+`spec-writing` is Cubicle's edition of skills from [mattpocock/skills](https://github.com/mattpocock/skills), rewritten for Cubicle's agents. Each folder holds the original licence (`agent-skills/spec-writing/LICENSE`).
+
+```
+MIT License
+
+Copyright (c) 2026 Matt Pocock
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

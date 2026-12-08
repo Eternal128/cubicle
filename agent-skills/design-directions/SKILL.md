@@ -10,7 +10,7 @@ description: A catalogue of 16 distinct visual directions for web pages, each wi
 ## How to pick
 
 1. After the design read, list two or three directions that fit the audience and the page kind. The table helps.
-2. Pick the one a template would be least likely to produce, unless the page is trust-first: then pick the plainest.
+2. Pick the one a template would be least likely to produce, unless the page is trust-first: then pick the plainest. Directions 2, 4 and 5 sit close to looks AI pages already default to (near-black with one acid accent; cream, serif and terracotta; hairline broadsheet). Pick one of them only when the brief gives the reason, and then move off its most common values (see `design-review`).
 3. Write it in the PR body under the design read: "Direction: <name>, because <one reason from the brief>."
 4. Take its whole recipe: type, color, shape, layout and signature together. A direction mixed with another is no direction.
 

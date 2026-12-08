@@ -23,6 +23,7 @@ description: Builds user-facing UI that fits the project's own stack, state appr
    - Themes: does the project have light and dark (a `prefers-color-scheme` block, a `data-theme` attribute, a theme provider)? If yes, every new color must work in both.
 3. Find the project's own test, type-check and lint commands in its package file or docs.
 4. If the task builds or restyles a page people look at (landing, portfolio, marketing, about), or the project has no tokens or theme yet, load `cubicle:frontend-design` too. It sets the look: the design read, the type, color and layout system, and the full list of AI tells. Where it covers how the page looks, follow it.
+5. Know your other design skills, and load each when its moment comes: `cubicle:interface-craft` for every component people use (forms, focus, states, content details); `cubicle:ui-stress-test` once a component renders data; `cubicle:motion-craft` before you add any animation; `cubicle:visual-polish` once the layout works; `cubicle:craft-floor` and `cubicle:design-review` as the last pass before `open_pull_request`. In React projects, `cubicle:react-composition` and `cubicle:react-performance`.
 
 ## Steps
 
