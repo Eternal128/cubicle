@@ -45,6 +45,7 @@ A line is testable when a builder can write one test that fails today and passes
 - names exact values (the status code, the message text, the limit), not "an error" or "fast";
 - is observed at a seam (a response, a return value, a rendered text, a stored row), never inside private code;
 - stands alone: one fact, checkable without the other lines.
+- needs no browser: builders and checkers have none. A test can read most of what a browser would show (no fixed width over 320px, contrast from the tokens, heading order). What only a person can see (how it looks, what a screen reader says) is a line starting "Human check:", which the builder answers with what to look at.
 
 | Not testable | Testable |
 |---|---|
