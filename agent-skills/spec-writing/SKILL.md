@@ -19,6 +19,7 @@ description: Turns a human's request into a spec and then into tasks a builder c
 1. Read the request and every message in the thread. Synthesise; don't interview.
 2. Read `AGENTS.md`, `CLAUDE.md`, the decision records (ADRs) in the area, and any glossary. Use the project's own words for things: if the code says "workspace", the spec doesn't say "team".
 3. Read the code the request touches and its tests. Find the existing **seams**: the public functions, routes, components or commands a test can drive.
+   Read it again for every new request, even if you planned in this repo before: other tasks may have merged since. Never write that the repo has or lacks something ("there is no live feed") unless you just looked; `grep` for it first.
 4. `list_tasks`, so the new work doesn't overlap open tasks.
 
 There are no spec or plan files. The spec lives in the tasks.
