@@ -21,6 +21,7 @@ The rule: **no claim without fresh evidence.** If you didn't run the command aft
 1. Find the project's own commands: the scripts in `package.json` (or `Makefile`, `pyproject.toml`, `Cargo.toml`, `go.mod`), the README and the CI config. Know which one tests, which builds, which type-checks and which lints. They are different commands.
 2. `get_my_task`: note every numbered acceptance criterion and every edge case. These are the claims you'll have to prove.
 3. Note the test count from a clean run before you start, if you can. You'll compare against it.
+4. Compare `node --version` (or the language's) with the supported range in `engines` or CI. If yours is newer than the oldest supported one, say so in the handoff: the human's runs may differ from yours.
 
 ## The gate
 
