@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Builders can run your project's own tests.** Builders and QA may now run the configured `testCommand` and the test, lint, type-check and build commands Cubicle detected, such as `make test`, `bundle exec rspec`, `./gradlew test` or `python3 -m unittest`. Before, only the npm, pnpm, yarn, pytest, Go and Cargo commands were allowed, so a builder on a Rails, Java or Makefile project couldn't run its own tests. Only plain commands count: one with `&&`, `;` or `$(...)` still needs `workerAllowedTools`.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.
