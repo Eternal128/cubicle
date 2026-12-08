@@ -160,8 +160,8 @@ describe("the briefs", () => {
 
   it("names the skill for each moment that needs one, only to agents that have it", () => {
     const frontend = briefFor(worker("frontend"), ctx);
-    expect(frontend).toMatch(/1\. get_my_task[^\n]*case study[^\n]*load cubicle:frontend-design, then cubicle:design-directions, then cubicle:design-review: pick a direction from the catalogue, or keep the site's own/);
-    expect(frontend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. On UI work, also load cubicle:craft-floor and score the page\. open_pull_request/);
+    expect(frontend).toMatch(/1\. get_my_task[^\n]*case study[^\n]*load cubicle:frontend-design, then cubicle:design-directions: pick a direction from the catalogue, or keep the site's own if it has one\. Then load cubicle:design-review and write its design plan, with the subject list, before any markup\./);
+    expect(frontend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. On a page people judge by its look, run the self-critique in cubicle:design-review\. On UI work, also load cubicle:craft-floor and score the page\. open_pull_request/);
     expect(frontend).toContain("Load cubicle:receiving-review first. Make the changes");
 
     const backend = briefFor(worker("backend"), ctx);
