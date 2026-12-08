@@ -648,6 +648,7 @@ export class ToolHost {
   /** On each check: a failed check goes back to a builder who's now free, and waiting tasks reach a free checker. */
   private async retryChecks(task: Task): Promise<void> {
     const failed = task.checks?.find((c) => c.status === "failed");
+    if (failed && this.openEscalation(task.id)) return; // the human is deciding (a blocked-ports card, an escalation)
     if (failed?.gate === "qa" && task.qa && !task.qa.passed) return this.returnToBuilder(task);
     if (failed && failed.gate !== "qa" && task.reviews?.[failed.gate]?.approved === false) return this.returnForChanges(task, failed.gate);
     const next = task.checks?.find((c) => isNext(task, c.gate));

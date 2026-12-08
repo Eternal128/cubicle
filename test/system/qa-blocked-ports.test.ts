@@ -43,6 +43,18 @@ describe("a QA run the sandbox's port block failed", () => {
     expect(card()!.options!.map((o) => o.label)).toEqual([PORTS_PASS, PORTS_SEND_BACK]);
   });
 
+  it("keeps waiting when the builder's turn ends or Cubicle syncs before you answer", async () => {
+    const id = await qaRun(EPERM);
+    await app.tools.afterTurn("linus"); // the builder is free, and the task has a failed check
+    await app.tools.reconcileChecks();
+    expect(app.store.task(id)).toMatchObject({ status: "checks" });
+    expect(app.store.agent("linus")!.taskId).toBeNull();
+    expect(card()).toMatchObject({ answer: null });
+    expect(card()!.dismissed).toBeFalsy();
+    await app.tools.answer(card()!.id, PORTS_PASS);
+    expect(qaCheck(id).status).toBe("passed");
+  });
+
   it("passes QA's check and goes on to the next check when you'll run the tests", async () => {
     const id = await qaRun(EPERM);
     await app.tools.answer(card()!.id, PORTS_PASS);
