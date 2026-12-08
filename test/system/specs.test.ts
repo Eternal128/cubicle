@@ -117,6 +117,25 @@ describe("the skills a lead picks for a task", () => {
     expect(app.store.task(task.id)!.spec?.skills).toEqual(["plain-writing", "ui-stress-test"]);
   });
 
+  it("sends a task to a free builder who has the picks, unless the lead drops them", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Run the tests in CI", skills: ["ci-cd-and-automation"] });
+    const task = app.store.tasks()[0]!;
+    await expect(app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" })).rejects.toThrow(
+      `Ada doesn't have ci-cd-and-automation, which you picked for ${task.id}; Linus has it and is free. Assign it to Linus, or take that skill out with edit_task if Ada should build it anyway.`,
+    );
+    expect(app.store.task(task.id)!.status).toBe("spec_ready");
+    await app.tools.editTask("lead", { taskId: task.id, skills: ["installed-source"] });
+    await expect(app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" })).resolves.toContain("Assigned");
+  });
+
+  it("lets any builder take it when the one with the picks is busy", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Add a booking endpoint" });
+    await app.tools.createTask("lead", { ...base, title: "Run the tests in CI", skills: ["ci-cd-and-automation"] });
+    const [first, ci] = app.store.tasks();
+    await app.tools.assignTask("lead", { taskId: first!.id, workerName: "Linus" });
+    await expect(app.tools.assignTask("lead", { taskId: ci!.id, workerName: "Ada" })).resolves.toContain("Assigned");
+  });
+
   it("names none when a task has none", async () => {
     await app.tools.createTask("lead", { ...base, title: "Add a dark mode toggle" });
     const task = app.store.tasks()[0]!;

@@ -3,7 +3,7 @@
 // and the scripted demo calls it directly, so both go through the same checks.
 //
 // Every refusal is a ToolError with a sentence the model can act on.
-import type { AgentSkill } from "../../shared/agent-skills.js";
+import { type AgentSkill, skillsFor } from "../../shared/agent-skills.js";
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
@@ -1223,6 +1223,7 @@ export class ToolHost {
     if (task.status !== "spec_ready" && !isActive(task.status)) {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks with a checked spec (spec ready) can be assigned.`);
     }
+    if (task.assigneeId !== worker.id) this.checkSkillFit(task, worker);
 
     const taken = this.store.tasks().flatMap((t) => (t.branch && t.id !== task.id ? [t.branch] : []));
     const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
@@ -1250,6 +1251,28 @@ export class ToolHost {
     this.store.updateAgent(worker.id, { taskId: task.id, branch });
     this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined, this.skillsLine(task, worker)));
     return `Assigned ${task.id} to ${worker.name} on ${branch}. They've been told.`;
+  }
+
+  /**
+   * Refuses a builder who lacks skills the lead picked for the task while a free one has them all
+   * (run 34 gave the CI task to the frontend builder, who has no ci-cd-and-automation). With nobody
+   * better free, any builder may take it, as before.
+   */
+  private checkSkillFit(task: Task, worker: Agent): void {
+    if (this.options.agentSkills?.() === false) return;
+    const lacks = (agent: Agent) => (task.spec?.skills ?? []).filter((s) => !skillsFor(agent).includes(s));
+    const missing = lacks(worker);
+    if (missing.length === 0) return;
+    const free = (w: Agent) => {
+      const held = w.taskId ? this.store.task(w.taskId) : undefined;
+      return !held || !isActive(held.status);
+    };
+    const better = this.store.workers().find((w) => w.id !== worker.id && free(w) && lacks(w).length === 0);
+    if (!better) return;
+    const names = missing.join(", ");
+    throw new ToolError(
+      `${worker.name} doesn't have ${names}, which you picked for ${task.id}; ${better.name} has ${missing.length === 1 ? "it" : "them"} and is free. Assign it to ${better.name}, or take ${missing.length === 1 ? "that skill" : "those skills"} out with edit_task if ${worker.name} should build it anyway.`,
+    );
   }
 
   // ---- worker ----
