@@ -17,7 +17,7 @@ description: The measurable floor a UI change must clear before it ships (contra
 
 1. `get_my_task`: note the scope. Score only what the change touches; problems that were already there are reported apart.
 2. Read the tokens (colors in both themes, type scale, spacing scale), the changed components, and one neighbouring screen to compare with.
-3. You have no browser and no screenshots. The audit is from code: compute contrast from token values, read widths from the CSS. Say what you could not verify.
+3. You have no browser and no screenshots. The audit is from code: compute contrast from token values, for the pair each element really gets: its own `color` and the background of its nearest ancestor that sets one, through the rules that match it, in both themes. A test of a few pairs you assume misses the rule that drops `color` on a dark panel; test text on each coloured surface. Read widths from the CSS. Say what you could not verify.
 
 ## 1. The floor
 
