@@ -15,6 +15,9 @@ export const AGENT_SKILLS = {
   "planning-and-task-breakdown": { title: "Planning and task breakdown", use: "before you create tasks: slicing, sizing and writing each spec" },
   "spec-writing": { title: "Spec writing", use: "when you turn a request into tasks: a spec with testable acceptance criteria, then vertical-slice tasks a builder can finish without asking" },
   "api-and-interface-design": { title: "API and interface design", use: "when a task adds or changes an API, a module boundary or a shared type" },
+  "installed-source": { title: "Installed source", use: "before you call a library or framework API: read the installed version's types, README and changelog, not your memory" },
+  "deprecation-and-migration": { title: "Deprecation and migration", use: "when you replace, rename or remove something others use: find every consumer, keep public contracts, move callers in green steps" },
+  "release-readiness": { title: "Release readiness", use: "when a change is risky to ship or adds config, a migration or a job: a kill switch, config checked at startup, ship notes with a true rollback" },
   "incremental-implementation": { title: "Incremental implementation", use: "for every task: thin slices, a commit per tested slice, and staying in scope" },
   "test-driven-development": { title: "Test-driven development", use: "when you change behaviour or fix a bug: the failing test comes first" },
   "debugging-and-error-recovery": { title: "Debugging and error recovery", use: "when a test, build or run fails and the cause isn't obvious" },
@@ -59,7 +62,7 @@ export type AgentSkill = keyof typeof AGENT_SKILLS;
 export const AGENT_SKILL_NAMES = Object.keys(AGENT_SKILLS) as AgentSkill[];
 
 /** Every builder, whatever their specialty. */
-const BUILDER_CORE: AgentSkill[] = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review"];
+const BUILDER_CORE: AgentSkill[] = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration"];
 
 /** What each specialty adds to the core. */
 const BY_SPECIALTY: Record<Skill, AgentSkill[]> = {
@@ -81,9 +84,9 @@ const BY_SPECIALTY: Record<Skill, AgentSkill[]> = {
     "react-performance",
     "react-composition",
   ],
-  backend: ["api-and-interface-design", "database-design", "postgres-performance", "backend-reliability", "security-and-hardening", "threat-modeling", "observability-and-instrumentation"],
+  backend: ["api-and-interface-design", "database-design", "postgres-performance", "backend-reliability", "security-and-hardening", "threat-modeling", "observability-and-instrumentation", "release-readiness"],
   testing: ["test-engineering", "e2e-testing", "flaky-tests"],
-  devops: ["ci-cd-and-automation", "flaky-tests", "security-and-hardening"],
+  devops: ["ci-cd-and-automation", "release-readiness", "flaky-tests", "security-and-hardening"],
   docs: ["documentation-and-adrs", "plain-writing"],
 };
 

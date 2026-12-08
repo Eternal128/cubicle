@@ -11,11 +11,11 @@ The list lives in [`src/shared/agent-skills.ts`](../src/shared/agent-skills.ts).
 | Who | Skills |
 | --- | --- |
 | Lead | planning-and-task-breakdown, spec-writing, api-and-interface-design, threat-modeling, plain-writing |
-| Every builder | incremental-implementation, test-driven-development, test-quality, verification-before-done, debugging-and-error-recovery, code-simplification, receiving-review |
+| Every builder | incremental-implementation, test-driven-development, test-quality, verification-before-done, debugging-and-error-recovery, code-simplification, receiving-review, installed-source, deprecation-and-migration |
 | Frontend builder | + frontend-ui-engineering, frontend-design, design-directions, style-recipes, visual-polish, interface-craft, motion-craft, design-review, craft-floor, redesign-audit, plain-writing, ui-stress-test, aria-patterns, accessibility-engineering, react-performance, react-composition |
-| Backend builder | + api-and-interface-design, database-design, postgres-performance, backend-reliability, security-and-hardening, threat-modeling, observability-and-instrumentation |
+| Backend builder | + api-and-interface-design, database-design, postgres-performance, backend-reliability, security-and-hardening, threat-modeling, observability-and-instrumentation, release-readiness |
 | Testing builder | + test-engineering, e2e-testing, flaky-tests |
-| DevOps builder | + ci-cd-and-automation, flaky-tests, security-and-hardening |
+| DevOps builder | + ci-cd-and-automation, release-readiness, flaky-tests, security-and-hardening |
 | Docs builder | + documentation-and-adrs, plain-writing |
 | QA | test-engineering, test-quality, ui-stress-test, e2e-testing, flaky-tests, bug-hunt, test-driven-development, debugging-and-error-recovery, verification-before-done |
 | Code reviewer | code-review-and-quality, bug-hunt, code-simplification, test-quality, design-review, craft-floor, interface-craft, motion-craft, redesign-audit, ui-stress-test, database-design, backend-reliability |
@@ -85,6 +85,9 @@ The engineering core says what good work looks like. These editions add the dept
 | bug-hunt | A fixed list for every changed file, a hunt for silent failures, and proof for each finding | getsentry/skills, anthropics/claude-plugins-official |
 | security-review | Trace attacker input to a sink before flagging; report only what an attacker can use | getsentry/skills |
 | spec-writing | The spec before the slicing: testable lines, shared interfaces, a test seam per line | mattpocock/skills, obra/superpowers |
+| installed-source | Library calls checked against the installed version's types, README and changelog, since agents can't read docs on the web | addyosmani/agent-skills |
+| deprecation-and-migration | Every consumer found (including built names and outside the repo), public contracts kept, callers moved through an adapter in green steps | addyosmani/agent-skills |
+| release-readiness | A kill switch with both states tested, config checked at startup, and ship notes with a rollback that is true. Agents never deploy; this hands you a change you can release and roll back from the pull request alone | addyosmani/agent-skills |
 
 ## Sources
 
@@ -92,7 +95,7 @@ Every source is MIT or Apache-2.0. Each folder holds its sources' licences: `LIC
 
 | Source | Licence | Used for |
 | --- | --- | --- |
-| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | MIT | The engineering core (17 skills) |
+| [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | MIT | The engineering core (18 skills) |
 | [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | MIT | frontend-design, style-recipes, visual-polish, redesign-audit |
 | [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) | MIT | design-directions |
 | [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 | design-review, e2e-testing, plain-writing |
@@ -115,12 +118,10 @@ Not used, because their licences don't allow an edition here: trailofbits/skills
 | --- | --- |
 | spec-driven-development, git-workflow-and-versioning, using-agent-skills | Their useful parts are folded into planning-and-task-breakdown and incremental-implementation. The rest is files, branches and approval gates Cubicle already handles. |
 | browser-testing-with-devtools | Needs a Chrome DevTools MCP server, which agents don't have. |
-| shipping-and-launch | Deploys, rollouts and rollbacks. Agents never ship; you merge. |
-| source-driven-development | Built on fetching official docs from the web. Agents can't. |
 | interview-me, idea-refine | Long live conversations with the user. Cubicle asks one question with choices. |
 | doubt-driven-development | Spawns reviewers and calls other CLIs. Cubicle's checkers already are the second opinion; its stance is in code-review-and-quality. |
 | constraint-driven-development | A one-time setup interview. Its "guard the bar" checks are in test-engineering and code-review-and-quality. |
-| context-engineering, deprecation-and-migration | About setting up sessions and multi-deploy migrations, not one task and one pull request. |
+| context-engineering | About setting up sessions, which Cubicle does for its agents. |
 
 ## Updating
 

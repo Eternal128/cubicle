@@ -42,7 +42,7 @@ describe("who gets which skills", () => {
   });
 
   it("gives every builder the core, with their specialty's skills first", () => {
-    const core = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review"];
+    const core = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration"];
     expect(skillsFor(worker("frontend"))).toEqual([
       "frontend-ui-engineering",
       "frontend-design",
@@ -165,7 +165,9 @@ describe("the briefs", () => {
     expect(frontend).toContain("Load cubicle:receiving-review first. Make the changes");
 
     const backend = briefFor(worker("backend"), ctx);
-    expect(backend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. open_pull_request/);
+    expect(backend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. If the change adds config, a migration or a job, or is risky to ship, load cubicle:release-readiness and add ship notes\. open_pull_request/);
+    expect(backend).toMatch(/2\. Read the relevant code first\.[^\n]*load cubicle:installed-source and check the call against the installed version\.[^\n]*load cubicle:deprecation-and-migration\./);
+    expect(frontend).not.toContain("cubicle:release-readiness");
     expect(backend).not.toContain("cubicle:design-review");
     expect(backend).not.toContain("cubicle:craft-floor");
 
