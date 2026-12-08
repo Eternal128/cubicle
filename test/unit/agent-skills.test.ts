@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/app.js";
-import { briefFor } from "../../src/server/core/prompts.js";
+import { briefFor, taskSkillsLine } from "../../src/server/core/prompts.js";
+import { z } from "zod";
+import { createTaskInput } from "../../src/shared/schemas.js";
 import { summarizeTool } from "../../src/server/runtime/stream-parser.js";
 import { AGENT_SKILL_NAMES, type AgentSkill, packSkillId, skillsFor } from "../../src/shared/agent-skills.js";
 import { SKILL_KEYS } from "../../src/shared/skills.js";
@@ -167,7 +169,7 @@ describe("the briefs", () => {
     const backend = briefFor(worker("backend"), ctx);
     expect(backend).toMatch(/5\. Load cubicle:code-simplification and cut what the diff doesn't need \(dead rules, unused helpers\)\. Load cubicle:verification-before-done and rerun every check you claim\. If the change adds config, a migration or a job, or is risky to ship, load cubicle:release-readiness and add ship notes\. open_pull_request/);
     expect(backend).toContain("2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style. Each moment and its skill (load any you didn't in step 1 when its moment comes up):\n   - calling a library or framework API (check it against the installed version): load cubicle:installed-source\n   - new logic (write the test and see it fail first): load cubicle:test-driven-development");
-    expect(backend).toContain("\n   - an HTTP route, an API response or a module's public functions (test them without a port): load cubicle:api-and-interface-design\n   - a schema, migration, index or query: load cubicle:database-design\n   - a slow query or a Postgres index: load cubicle:postgres-performance\n   - sign-in, access, secrets, money or other people's data: load cubicle:security-and-hardening\n   - a new route, form, upload, webhook or sign-in flow that takes input from outside: load cubicle:threat-modeling\n   - a call to another service, a background job or a retry: load cubicle:backend-reliability\n   - logs, metrics or errors someone will debug from: load cubicle:observability-and-instrumentation\n   - a test that passes on one run and fails on another: load cubicle:flaky-tests\n   - CI, build scripts or dependencies: load cubicle:ci-cd-and-automation\n   - a README, guide or decision record: load cubicle:documentation-and-adrs\n3. Run");
+    expect(backend).toContain("\n   - an HTTP route, an API response or a module's public functions (test them without a port): load cubicle:api-and-interface-design\n   - a schema, migration, index or query: load cubicle:database-design\n   - a slow query or a Postgres index: load cubicle:postgres-performance\n   - sign-in, access, secrets, money or other people's data: load cubicle:security-and-hardening\n   - a new route, form, upload, webhook or sign-in flow that takes input from outside: load cubicle:threat-modeling\n   - a call to another service, a background job or a retry: load cubicle:backend-reliability\n   - logs, metrics or errors someone will debug from: load cubicle:observability-and-instrumentation\n   - timers, clocks or background work in tests, or a test that passes on one run and fails on another: load cubicle:flaky-tests\n   - CI, build scripts or dependencies: load cubicle:ci-cd-and-automation\n   - a README, guide or decision record: load cubicle:documentation-and-adrs\n3. Run");
     expect(frontend).not.toContain("cubicle:release-readiness");
     expect(frontend).toContain("\n   - building or changing UI people use: load cubicle:interface-craft\n   - words people read (headings, page copy, labels, errors): load cubicle:plain-writing\n");
     expect(frontend).toContain("\n   - a widget (dialog, menu, tabs, combobox, disclosure, toast): load cubicle:aria-patterns\n   - a React component's props or structure: load cubicle:react-composition\n");
@@ -175,7 +177,7 @@ describe("the briefs", () => {
     expect(frontend).not.toContain("cubicle:database-design");
     expect(frontend).not.toContain("cubicle:e2e-testing");
     // Any builder can be handed a flaky test, so every builder has the skill (run 40: the lead picked it for two builders who lacked it).
-    expect(frontend).toContain("   - a test that passes on one run and fails on another: load cubicle:flaky-tests");
+    expect(frontend).toContain("   - timers, clocks or background work in tests, or a test that passes on one run and fails on another: load cubicle:flaky-tests");
     expect(backend).not.toContain("cubicle:interface-craft");
     expect(frontend).not.toContain("cubicle:ci-cd-and-automation");
     expect(frontend).toContain("   - a README, guide or decision record: load cubicle:documentation-and-adrs");
@@ -210,6 +212,38 @@ describe("the briefs", () => {
       expect(brief).not.toContain("cubicle:");
       expect(brief).not.toMatch(/\n\n\n/);
     }
+  });
+});
+
+describe("the skills a lead picks for a task", () => {
+  const spec = { goal: "g", acceptance: ["a"], edgeCases: [], risk: "low" as const, riskReasons: [], files: [], rules: [], skills: ["bug-hunt", "interface-craft"] as AgentSkill[] };
+  const qa = { role: "qa" as const, skill: null };
+
+  it("names, for each agent, only the picked skills it has, in the words for its job", () => {
+    expect(taskSkillsLine(spec, qa)).toBe("Skills your lead picked for this task: load cubicle:bug-hunt with the Skill tool before you write tests.");
+    expect(taskSkillsLine(spec, { role: "worker", skill: "frontend" })).toBe("Skills your lead picked for this task: load cubicle:interface-craft with the Skill tool before you change anything.");
+    expect(taskSkillsLine(spec, { role: "security", skill: null })).toBe("");
+    expect(taskSkillsLine(spec, qa, false)).toBe("");
+    expect(taskSkillsLine({ ...spec, skills: undefined }, qa)).toBe("");
+  });
+
+  it("accepts only skills that exist, at most six", () => {
+    const input = z.object(createTaskInput);
+    const task = { title: "t", description: "d", goal: "g", acceptance: ["a"], risk: "low" };
+    expect(input.safeParse({ ...task, skills: ["interface-craft", "database-design"] }).success).toBe(true);
+    expect(input.safeParse({ ...task, skills: ["cubicle:interface-craft"] }).success).toBe(false);
+    expect(input.safeParse({ ...task, skills: ["make-it-pop"] }).success).toBe(false);
+    expect(input.safeParse({ ...task, skills: AGENT_SKILL_NAMES.slice(0, 7) }).success).toBe(false);
+  });
+
+  it("gives the lead every moment and its skill to pick from, unless skills are off", () => {
+    const lead = agents.find((a) => a.role === "lead");
+    const ctx = { repoName: "acme", leadName: lead!.name, workers: [], cwd: "/repo" };
+    const brief = briefFor(lead!, ctx);
+    expect(brief).toContain("In each task's skills, name the two to four skills the builder should load first");
+    expect(brief).toContain("   - a widget (dialog, menu, tabs, combobox, disclosure, toast): aria-patterns\n");
+    expect(brief).toContain("   - a call to another service, a background job or a retry: backend-reliability\n");
+    expect(briefFor(lead!, { ...ctx, skills: false })).not.toContain("In each task's skills");
   });
 });
 

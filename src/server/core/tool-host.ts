@@ -3,6 +3,7 @@
 // and the scripted demo calls it directly, so both go through the same checks.
 //
 // Every refusal is a ToolError with a sentence the model can act on.
+import type { AgentSkill } from "../../shared/agent-skills.js";
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
@@ -14,7 +15,7 @@ import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js"
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
 import { qaCommand, type QaCommand } from "./stack.js";
-import { assignmentNotice, foldConflictNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice, ticketNotice } from "./prompts.js";
+import { assignmentNotice, foldConflictNotice, qaBrief, taskSkillsLine, qaFailureNotice, reviewBrief, reviewChangesNotice, ticketNotice } from "./prompts.js";
 import { partsOf, ticketBuild, ticketOwner, ticketProgress, ticketReady, ticketSpec, ticketTitle } from "./ticket.js";
 import {
   applyRiskFloor,
@@ -56,6 +57,7 @@ export interface SpecInput {
   riskReasons?: RiskReason[];
   files?: string[];
   rules?: string[];
+  skills?: AgentSkill[];
 }
 
 function prSummary(pr: NonNullable<Task["pr"]>): string {
@@ -124,6 +126,8 @@ const SECRET_SCAN_CHARS = 8_000_000;
 export interface ToolHostOptions {
   testCommand?: () => string | null;
   approvePlans?: () => boolean;
+  /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
+  agentSkills?: () => boolean;
   /** The sandbox as configured now. Without it, there's no sandbox to ask past. */
   sandbox?: () => SandboxSettings;
   /** Adds a website to the sandbox's list (and saves it), after the human allows it. */
@@ -256,9 +260,14 @@ export class ToolHost {
     return qaCommand(this.options.testCommand?.(), this.store.stack());
   }
 
-  private qaBriefFor(task: Task): string {
+  private qaBriefFor(task: Task, qa: Agent): string {
     const { command, builtFirst } = this.qaCommand();
-    return qaBrief(task, command, builtFirst);
+    return qaBrief(task, command, builtFirst, this.skillsLine(task, qa));
+  }
+
+  /** The lead's skills for this task that this agent has, as a line to load them ("" for none). */
+  private skillsLine(task: Pick<Task, "spec">, agent: Agent): string {
+    return taskSkillsLine(task.spec, agent, this.options.agentSkills?.() ?? true);
   }
 
   /** Does the human approve each plan before it starts? (Settings: "Ask me before starting a plan".) */
@@ -530,6 +539,7 @@ export class ToolHost {
       riskReasons: reasons,
       files,
       rules,
+      ...(input.skills && input.skills.length > 0 ? { skills: [...new Set(input.skills)] } : {}),
     };
     return applyRiskFloor(spec, riskSignals([title, description, spec.goal, ...spec.acceptance, ...spec.edgeCases], files));
   }
@@ -569,7 +579,7 @@ export class ToolHost {
     const checks = (claimed.task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "running" as const, note: `${qa.name} is testing it` } : c));
     this.store.updateTask(task.id, { qaStart: start, checks, note: `${qa.name} is testing it against the spec` });
     this.store.updateAgent(qa.id, { taskId: task.id, branch: task.branch });
-    this.notify(qa.id, "Cubicle", this.qaBriefFor(this.store.task(task.id)!));
+    this.notify(qa.id, "Cubicle", this.qaBriefFor(this.store.task(task.id)!, qa));
   }
 
   /**
@@ -1097,7 +1107,7 @@ export class ToolHost {
     const title = input.title ?? task.title;
     const description = input.description ?? task.description;
     const base = task.spec;
-    const touchesSpec = ["goal", "acceptance", "edgeCases", "risk", "riskReasons", "files", "rules"].some((k) => k in input && input[k as keyof typeof input] !== undefined);
+    const touchesSpec = ["goal", "acceptance", "edgeCases", "risk", "riskReasons", "files", "rules", "skills"].some((k) => k in input && input[k as keyof typeof input] !== undefined);
     let spec = base;
     let raised: string | null = null;
     if (touchesSpec || input.title || input.description) {
@@ -1113,6 +1123,7 @@ export class ToolHost {
           riskReasons: input.riskReasons ?? base?.riskReasons,
           files: input.files ?? base?.files,
           rules: input.rules ?? base?.rules,
+          skills: input.skills ?? base?.skills,
         },
         title,
         description,
@@ -1237,7 +1248,7 @@ export class ToolHost {
     }
     this.moveTask(task, "assigned", { assigneeId: worker.id, branch, note: null });
     this.store.updateAgent(worker.id, { taskId: task.id, branch });
-    this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined));
+    this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined, this.skillsLine(task, worker)));
     return `Assigned ${task.id} to ${worker.name} on ${branch}. They've been told.`;
   }
 
@@ -1250,7 +1261,7 @@ export class ToolHost {
     if (agent.role === "worker") {
       const task = this.currentTask(agent);
       const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
-      text = assignmentNotice(task, task.branch!, ticket?.branch ?? undefined);
+      text = assignmentNotice(task, task.branch!, ticket?.branch ?? undefined, this.skillsLine(task, agent));
     } else {
       text = await this.getMyTask(agentId); // a checker's notice and get_my_task are the same text
     }
@@ -1260,7 +1271,7 @@ export class ToolHost {
   async getMyTask(agentId: string): Promise<string> {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker", ...CHECKER_ROLES);
-    if (agent.role === "qa") return this.qaBriefFor(this.currentTask(agent));
+    if (agent.role === "qa") return this.qaBriefFor(this.currentTask(agent), agent);
     if (isAuditor(agent.role)) {
       const task = this.currentTask(agent);
       const gate = checker(agent.role).gate as AuditGate;
@@ -1273,6 +1284,7 @@ export class ToolHost {
       "",
       task.description,
       ...(task.spec ? ["", specText(task.spec)] : []),
+      ...(this.skillsLine(task, agent) ? ["", this.skillsLine(task, agent)] : []),
     ].join("\n");
   }
 
