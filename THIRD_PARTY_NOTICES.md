@@ -329,3 +329,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## system-fonts/modern-font-stacks
+
+The system font stacks in `agent-skills/design-directions/SKILL.md` follow [system-fonts/modern-font-stacks](https://github.com/system-fonts/modern-font-stacks), released under CC0-1.0 (public domain dedication). No notice is required; this credits the source.

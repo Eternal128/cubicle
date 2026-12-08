@@ -85,6 +85,7 @@ Out of scope: <idea - reason>
 - **Interfaces** are how parallel tasks agree. If task 3 calls `listNotes(accountId: string, cursor?: string): Promise<Page<Note>>`, task 1 provides exactly that name and type. A shared API shape or schema used by several tasks is its own small task first.
 - **Tests** name, for each acceptance line, the level (unit, integration, end-to-end) and the seam. Prefer an existing seam and the highest one that still runs fast; point at a neighbouring test file as prior art. Fewer new seams is better.
 - **Specialty** is who you'll `assign_task` it to. Pick by where the risk is: a slice that is mostly a new endpoint is backend even if it adds a button. Testing work for finished code goes to the testing specialist. If nobody with that specialty is free, any free worker can take it.
+- **No constraints nobody asked for.** Every "no web fonts", "no images" or "one column" you add takes options from the builder. Add one only when the request, the code or a real risk needs it, and say which in Assumes, with the reason.
 - **Wording**: no line that decides nothing. "TBD", "handle edge cases", "add appropriate validation", "write tests", or a type no task defines are gaps. Replace each with the decision.
 
 ## Step 5: self-review before you create

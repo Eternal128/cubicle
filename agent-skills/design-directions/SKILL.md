@@ -29,7 +29,23 @@ description: A catalogue of 16 distinct visual directions for web pages, each wi
 
 ## Never copy a brand
 
-The sites are evidence, not templates. Take the recipe, never the brand: no company's name, logo, proprietary font, exact signature color or signature motif. If the task says "like Linear", find Linear's direction here, build from the recipe, and pick your own accent. Free faces stand in for proprietary ones: Geist, Inter, IBM Plex Sans, Serif and Mono, DM Sans, DM Serif Display, Space Grotesk, Sora, Outfit, Manrope, Archivo, Bricolage Grotesque, Newsreader, Source Serif 4, Libre Caslon, JetBrains Mono. If the page must work offline, use the system stack that matches the direction.
+The sites are evidence, not templates. Take the recipe, never the brand: no company's name, logo, proprietary font, exact signature color or signature motif. If the task says "like Linear", find Linear's direction here, build from the recipe, and pick your own accent. Free faces stand in for proprietary ones: Geist, Inter, IBM Plex Sans, Serif and Mono, DM Sans, DM Serif Display, Space Grotesk, Sora, Outfit, Manrope, Archivo, Bricolage Grotesque, Newsreader, Source Serif 4, Libre Caslon, JetBrains Mono. 
+**No web fonts** (ruled out, offline, or no font files): never bare `system-ui`. Take the system stack whose character fits the direction; scale and weight carry the rest:
+
+| Character | Stack |
+|---|---|
+| Grotesque | `"Helvetica Neue", "Nimbus Sans", Arial, sans-serif` |
+| Geometric | `Avenir, Montserrat, Corbel, sans-serif` |
+| Humanist | `Seravek, Ubuntu, Calibri, sans-serif` |
+| Industrial | `Bahnschrift, "DIN Alternate", sans-serif` |
+| Rounded | `ui-rounded, "Arial Rounded MT", sans-serif` |
+| Transitional serif | `Charter, "Sitka Text", Cambria, serif` |
+| Old-style serif | `"Iowan Old Style", "Palatino Linotype", serif` |
+| Didone | `Didot, "Bodoni MT", serif` |
+| Slab | `Rockwell, "Roboto Slab", serif` |
+| Mono | `ui-monospace, Menlo, Consolas, monospace` |
+
+The stacks follow system-fonts/modern-font-stacks (CC0-1.0).
 
 ## The directions
 
@@ -40,7 +56,7 @@ Fits: developer platforms, infrastructure, technical founders. Type: one geometr
 Fits: software for professionals who live in the tool. Type: sans at 600 (never 700+), strongly negative tracking. Color: dark is the hero theme: canvas almost black with a cool tint, a four-step surface ladder for cards and panels, light grey text, one cool accent (blue, teal) only on the primary button, focus ring and links. Derive light mode from the same ladder. Shape: 8-12px, hairline borders one step lighter than the surface. Signature: depth from the surface ladder, not from shadows or glows.
 
 **3. Terminal native.** Seen in PlanetScale, Ollama, OpenCode.
-Fits: CLIs, databases, hacker portfolios, anything for people at a terminal. Type: one monospace at one or two sizes; hierarchy from weight and color only. Color: off-white or off-black, one text color, one accent for links. Shape: square, single-line outlined boxes that share edges. Layout: one wide column like a manual page; lists marked with `*`, sections split by a row of characters. Signature: the page reads like a text file. Diagrams in box-drawing characters, never images.
+Fits: CLIs, databases, hacker portfolios, anything for people at a terminal. Type: one monospace, or mono for display and code with a humanist stack for long prose; a hero at display size, then weight and color for hierarchy. Color: off-white or off-black, one text color, one accent for links. Shape: square, single-line outlined boxes that share edges. Layout: one wide column like a manual page; lists marked with `*`, sections split by a row of characters. Signature: the page reads like a text file, with one thing at display scale: the command, a box-drawing diagram or the product's output. Diagrams in text, never images.
 
 **4. Warm editorial paper.** Seen in Notion, Oura, Svelte, Claude.
 Fits: writers, editorial and heritage brands. Type: a serif for headlines (Newsreader, Source Serif 4, DM Serif Display) and a quiet sans for reading. Color: warm off-white canvas, warm near-black ink, one earthy accent (burnt orange, terracotta, spruce) on links and the main action. Not the cream, brass and espresso set. Shape: 8-12px. Layout: generous vertical silence, left-aligned text, prose at 65ch. Signature: a sans lead-in or label running into a serif sentence.
