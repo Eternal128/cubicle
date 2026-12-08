@@ -47,7 +47,7 @@ description: Builds user-facing UI that fits the project's own stack, state appr
    - Flex rows with no `flex-wrap` or `min-width: 0` on the shrinking child.
    - Absolute positioning that overlaps when the container shrinks.
    - Media queries using the project's breakpoints, mobile first.
-7. **Make it accessible as you build.** Native elements first (`<button>` for actions, `<a href>` for navigation, `<label>` for inputs). Visible focus. Icon-only buttons get an accessible name. Headings in order. Landmarks: `<header>` holds the site name and nav only; the hero and everything people came for sit in `<main>`, so a skip link lands on them. Menus, dialogs, tabs, listboxes and comboboxes follow the WAI-ARIA Authoring Practices pattern for keys and roles. Load `accessibility-engineering` for the detail.
+7. **Make it accessible as you build.** Native elements first (`<button>` for actions, `<a href>` for navigation, `<label>` for inputs). Visible focus. Icon-only buttons get an accessible name. Headings in order. Landmarks: `<header>` holds the site name and nav only; the hero and everything people came for sit in `<main>`, so a skip link lands on them. A list styled with `list-style: none` gets `role="list"`: Safari with VoiceOver drops its list semantics otherwise. Menus, dialogs, tabs, listboxes and comboboxes follow the WAI-ARIA Authoring Practices pattern for keys and roles. Load `accessibility-engineering` for the detail.
 8. **Test.** Add or update tests the way the project already tests UI (component tests, e2e steps). Cover the states from step 3. Run the project's own commands, one per line, for example:
    ```
    npm test
