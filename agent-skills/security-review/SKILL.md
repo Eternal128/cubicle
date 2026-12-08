@@ -52,6 +52,7 @@ A task has reached you as the security auditor. You can read files and call `get
 - Output the framework escapes by default (JSX text, Vue and Django template variables), unless the code opts out: `dangerouslySetInnerHTML`, `v-html`, a `safe` filter, autoescape turned off.
 - Queries through an ORM's normal methods or with bound parameters. Flag only raw SQL built by string concatenation or interpolation.
 - Fast hashes (MD5, SHA-1) for checksums, cache keys or ETags. Flag them for passwords and signatures.
+- SHA-256 of a random key of 128 bits or more (API keys, session and reset tokens). Slow hashes are for passwords people choose; a key from `crypto.randomBytes` can't be guessed, so a fast hash is right and lets every request check it.
 - Non-crypto randomness for UI, sampling or jitter. Flag it for tokens, ids that must not be guessed, and reset codes.
 - Missing headers or verbose errors with no shown exploit. Those are `nit` at most, and only if the task touches them.
 - A problem someone already guards against elsewhere on the path. Find the guard before you flag.
