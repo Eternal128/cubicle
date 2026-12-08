@@ -161,16 +161,20 @@ describe("the briefs", () => {
   it("names the skill for each moment that needs one, only to agents that have it", () => {
     const frontend = briefFor(worker("frontend"), ctx);
     expect(frontend).toMatch(/1\. get_my_task[^\n]*case study[^\n]*load cubicle:frontend-design, then cubicle:design-directions: pick a direction from the catalogue, or keep the site's own if it has one\. Then load cubicle:design-review and write its design plan, with the subject list, before any markup\./);
-    expect(frontend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. On a page people judge by its look, run the self-critique in cubicle:design-review\. On UI work, also load cubicle:craft-floor and score the page\. open_pull_request/);
+    expect(frontend).toMatch(/5\. Load cubicle:code-simplification and cut what the diff doesn't need \(dead rules, unused helpers\)\. Load cubicle:verification-before-done and rerun every check you claim\. On a page people judge by its look, run the self-critique in cubicle:design-review\. On UI work, also load cubicle:visual-polish, then cubicle:craft-floor, and score the page\. open_pull_request/);
     expect(frontend).toContain("Load cubicle:receiving-review first. Make the changes");
 
     const backend = briefFor(worker("backend"), ctx);
-    expect(backend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. If the change adds config, a migration or a job, or is risky to ship, load cubicle:release-readiness and add ship notes\. open_pull_request/);
+    expect(backend).toMatch(/5\. Load cubicle:code-simplification and cut what the diff doesn't need \(dead rules, unused helpers\)\. Load cubicle:verification-before-done and rerun every check you claim\. If the change adds config, a migration or a job, or is risky to ship, load cubicle:release-readiness and add ship notes\. open_pull_request/);
     expect(backend).toContain("2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style. The first time a part of the work comes up, load its skill:\n   - calling a library or framework API (check it against the installed version): load cubicle:installed-source\n   - new logic or a bug fix (write the test and see it fail first): load cubicle:test-driven-development");
-    expect(backend).toContain("\n   - a schema, migration, index or query: load cubicle:database-design\n   - sign-in, access, secrets, money or other people's data: load cubicle:security-and-hardening, then cubicle:threat-modeling\n   - a call to another service, a background job or a retry: load cubicle:backend-reliability\n   - CI, build scripts or dependencies: load cubicle:ci-cd-and-automation\n   - a README, guide or decision record: load cubicle:documentation-and-adrs\n3. Run");
+    expect(backend).toContain("\n   - a schema, migration, index or query: load cubicle:database-design\n   - a slow query or a Postgres index: load cubicle:postgres-performance\n   - sign-in, access, secrets, money or other people's data: load cubicle:security-and-hardening, then cubicle:threat-modeling\n   - a call to another service, a background job or a retry: load cubicle:backend-reliability\n   - logs, metrics or errors someone will debug from: load cubicle:observability-and-instrumentation\n   - CI, build scripts or dependencies: load cubicle:ci-cd-and-automation\n   - a README, guide or decision record: load cubicle:documentation-and-adrs\n3. Run");
     expect(frontend).not.toContain("cubicle:release-readiness");
-    expect(frontend).toContain("\n   - building or changing UI people use: load cubicle:interface-craft\n   - a widget (dialog, menu, tabs, combobox, disclosure, toast): load cubicle:aria-patterns\n");
+    expect(frontend).toContain("\n   - building or changing UI people use: load cubicle:interface-craft\n   - words people read (headings, page copy, labels, errors): load cubicle:plain-writing\n");
+    expect(frontend).toContain("\n   - a widget (dialog, menu, tabs, combobox, disclosure, toast): load cubicle:aria-patterns\n   - a React component's props or structure: load cubicle:react-composition\n");
+    expect(frontend).toContain("   - a failing test, an error or a bug report (find the root cause before you change code): load cubicle:debugging-and-error-recovery");
     expect(frontend).not.toContain("cubicle:database-design");
+    expect(frontend).not.toContain("cubicle:e2e-testing");
+    expect(briefFor(worker("testing"), ctx)).toContain("   - a test that passes on one run and fails on another: load cubicle:flaky-tests");
     expect(backend).not.toContain("cubicle:interface-craft");
     expect(frontend).not.toContain("cubicle:ci-cd-and-automation");
     expect(frontend).toContain("   - a README, guide or decision record: load cubicle:documentation-and-adrs");

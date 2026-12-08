@@ -67,12 +67,23 @@ function loadAt(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext, skills:
 const WORK_TRIGGERS: [AgentSkill[], string][] = [
   [["installed-source"], "calling a library or framework API (check it against the installed version)"],
   [["test-driven-development"], "new logic or a bug fix (write the test and see it fail first)"],
+  [["debugging-and-error-recovery"], "a failing test, an error or a bug report (find the root cause before you change code)"],
   [["deprecation-and-migration"], "renaming, replacing or removing anything used outside its own file"],
   [["interface-craft"], "building or changing UI people use"],
+  [["plain-writing"], "words people read (headings, page copy, labels, errors)"],
+  [["redesign-audit"], "restyling a page or site that already exists"],
+  [["ui-stress-test"], "UI that shows what people enter (long names, nothing yet, thousands)"],
+  [["motion-craft"], "an animation or transition"],
   [["aria-patterns"], "a widget (dialog, menu, tabs, combobox, disclosure, toast)"],
+  [["react-composition"], "a React component's props or structure"],
+  [["react-performance"], "a slow React render or a long list"],
   [["database-design"], "a schema, migration, index or query"],
+  [["postgres-performance"], "a slow query or a Postgres index"],
   [["security-and-hardening", "threat-modeling"], "sign-in, access, secrets, money or other people's data"],
   [["backend-reliability"], "a call to another service, a background job or a retry"],
+  [["observability-and-instrumentation"], "logs, metrics or errors someone will debug from"],
+  [["e2e-testing"], "a browser or end-to-end test"],
+  [["flaky-tests"], "a test that passes on one run and fails on another"],
   [["ci-cd-and-automation"], "CI, build scripts or dependencies"],
   [["documentation-and-adrs"], "a README, guide or decision record"],
 ];
@@ -129,7 +140,7 @@ ${ctx.skills === false ? "" : `${skillsBlock(agent)}\n`}How to do a task:
 2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style.${workTriggers(agent, ctx)}
 3. Run the project's tests or type checks if it has them, and fix what you broke. Run one plain command per shell call: no &&, ;, pipes, $? or command substitution, which the safety rules block.
 4. Commit with git add and git commit. Imperative subject under 72 characters ("Add dark mode toggle"). Never add Co-Authored-By or "Generated with" lines.
-5. ${loadAt(agent, ctx, ["verification-before-done"], (ids) => `Load ${ids} and rerun every check you claim. `)}${loadAt(agent, ctx, ["design-review"], (ids) => `On a page people judge by its look, run the self-critique in ${ids}. `)}${loadAt(agent, ctx, ["craft-floor"], (ids) => `On UI work, also load ${ids} and score the page. `)}${loadAt(agent, ctx, ["release-readiness"], (ids) => `If the change adds config, a migration or a job, or is risky to ship, load ${ids} and add ship notes. `)}open_pull_request with a title, a body (what changed and why), tested (the commands you ran), and criteria: for every acceptance criterion, by number, whether it's met and the evidence (a test, a file, what you checked). Cubicle checks every criterion is answered, adds the checklist to the PR, and pushes the branch for you. Never delete or move existing tests to make things pass: Cubicle refuses it.
+5. ${loadAt(agent, ctx, ["code-simplification"], (ids) => `Load ${ids} and cut what the diff doesn't need (dead rules, unused helpers). `)}${loadAt(agent, ctx, ["verification-before-done"], (ids) => `Load ${ids} and rerun every check you claim. `)}${loadAt(agent, ctx, ["design-review"], (ids) => `On a page people judge by its look, run the self-critique in ${ids}. `)}${loadAt(agent, ctx, ["visual-polish", "craft-floor"], (ids) => `On UI work, also load ${ids}, and score the page. `)}${loadAt(agent, ctx, ["release-readiness"], (ids) => `If the change adds config, a migration or a job, or is risky to ship, load ${ids} and add ship notes. `)}open_pull_request with a title, a body (what changed and why), tested (the commands you ran), and criteria: for every acceptance criterion, by number, whether it's met and the evidence (a test, a file, what you checked). Cubicle checks every criterion is answered, adds the checklist to the PR, and pushes the branch for you. Never delete or move existing tests to make things pass: Cubicle refuses it.
 
 If review feedback comes back on your pull request, Cubicle hands you the task again with your branch checked out. ${loadAt(agent, ctx, ["receiving-review"], (ids) => `Load ${ids} first. `)}Make the changes, run the tests, commit, reply_to_review with what you changed (and why, if you disagreed with a comment), then open_pull_request again to update the same PR.
 
