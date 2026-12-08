@@ -18,6 +18,7 @@
 - **Reviewers and auditors:** the code reviewer gets `bug-hunt`, the design skills and the backend skills it needs to judge a change; the security auditor gets `security-review` and `threat-modeling`.
 - **Lead:** `spec-writing`, for tasks a builder can finish without asking.
 - **Every builder, again:** `installed-source` (check a library call against the installed version's types and changelog, not memory) and `deprecation-and-migration` (find every consumer before a rename or removal, keep public contracts). Backend and devops get `release-readiness`: a kill switch for risky changes, config checked at startup, and ship notes in the pull request with a rollback that is true.
+- Reviewers and auditors now see the builder's pull request body, fenced as data, so they can check the design plan, threat table and ship notes the skills ask for. Before, they only saw the per-criterion evidence, and one reviewer said the threat table "wasn't available to review".
 - Why: [ADR 028](docs/decisions/028-skill-library.md).
 
 ## 1.1.0
