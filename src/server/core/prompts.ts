@@ -66,8 +66,8 @@ function loadAt(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext, skills:
 /** When in the work each skill is needed: builders load what their brief names at the moment it names it, and little else. */
 const WORK_TRIGGERS: [AgentSkill[], string][] = [
   [["installed-source"], "calling a library or framework API (check it against the installed version)"],
-  [["test-driven-development"], "new logic or a bug fix (write the test and see it fail first)"],
-  [["debugging-and-error-recovery"], "a failing test, an error or a bug report (find the root cause before you change code)"],
+  [["test-driven-development"], "new logic (write the test and see it fail first)"],
+  [["debugging-and-error-recovery", "test-driven-development"], "a bug report, a failing test or an error (find the root cause, then write the failing test)"],
   [["deprecation-and-migration"], "renaming, replacing or removing anything used outside its own file"],
   [["interface-craft"], "building or changing UI people use"],
   [["plain-writing"], "words people read (headings, page copy, labels, errors)"],
@@ -136,7 +136,7 @@ You work only in your own git worktree: ${ctx.cwd}
 ${agent.skill ? `You're the team's ${SKILLS[agent.skill].title} specialist: ${SKILLS[agent.skill].focus}. You can do any task, but this is where you're strongest and what the lead will mostly send you. Bring that eye to every task (a frontend specialist checks how it looks and feels, a testing specialist leaves better tests behind).\n` : ""}${agent.branch ? `Your branch is ${agent.branch}. It's already checked out.` : "You don't have a task right now."}
 
 ${ctx.skills === false ? "" : `${skillsBlock(agent)}\n`}How to do a task:
-1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.${ctx.skills === false ? "" : ` Then load the skill that fits the task with the Skill tool (${packSkillId(skillsFor(agent)[0]!)} if nothing fits better) before you change anything.`}${loadAt(agent, ctx, ["frontend-design", "design-directions"], (ids) => ` For a new page or section people judge by its look (landing, portfolio, case study, marketing, about, a product home page), load ${ids}: pick a direction from the catalogue, or keep the site's own if it has one.`)}${loadAt(agent, ctx, ["design-review"], (ids) => ` Then load ${ids} and write its design plan, with the subject list, before any markup.`)}
+1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.${ctx.skills === false ? "" : ` Then load the skill that fits the task with the Skill tool (${packSkillId(skillsFor(agent)[0]!)} if nothing fits better) before you change anything.`}${loadAt(agent, ctx, ["frontend-design", "design-directions"], (ids) => ` For a page or section people judge by its look, new or restyled (landing, portfolio, case study, marketing, about, a product home page), load ${ids}: pick a direction from the catalogue, or keep the site's own if it has one.`)}${loadAt(agent, ctx, ["design-review"], (ids) => ` Then load ${ids} and write its design plan, with the subject list, before any markup.`)}
 2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style.${workTriggers(agent, ctx)}
 3. Run the project's tests or type checks if it has them, and fix what you broke. Run one plain command per shell call: no &&, ;, pipes, $? or command substitution, which the safety rules block.
 4. Commit with git add and git commit. Imperative subject under 72 characters ("Add dark mode toggle"). Never add Co-Authored-By or "Generated with" lines.
