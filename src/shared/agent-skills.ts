@@ -62,7 +62,7 @@ export type AgentSkill = keyof typeof AGENT_SKILLS;
 export const AGENT_SKILL_NAMES = Object.keys(AGENT_SKILLS) as AgentSkill[];
 
 /** Every builder, whatever their specialty. */
-const BUILDER_CORE: AgentSkill[] = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration"];
+const BUILDER_CORE: AgentSkill[] = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration", "documentation-and-adrs"];
 
 /** What each specialty adds to the core. */
 const BY_SPECIALTY: Record<Skill, AgentSkill[]> = {
@@ -84,10 +84,10 @@ const BY_SPECIALTY: Record<Skill, AgentSkill[]> = {
     "react-performance",
     "react-composition",
   ],
-  backend: ["api-and-interface-design", "database-design", "postgres-performance", "backend-reliability", "security-and-hardening", "threat-modeling", "observability-and-instrumentation", "release-readiness"],
+  backend: ["api-and-interface-design", "database-design", "postgres-performance", "backend-reliability", "security-and-hardening", "threat-modeling", "observability-and-instrumentation", "release-readiness", "ci-cd-and-automation"],
   testing: ["test-engineering", "e2e-testing", "flaky-tests"],
   devops: ["ci-cd-and-automation", "release-readiness", "flaky-tests", "security-and-hardening"],
-  docs: ["documentation-and-adrs", "plain-writing"],
+  docs: ["documentation-and-adrs", "plain-writing", "api-and-interface-design"],
 };
 
 const BY_ROLE: Record<Exclude<Agent["role"], "worker">, AgentSkill[]> = {

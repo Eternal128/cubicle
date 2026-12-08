@@ -42,7 +42,7 @@ describe("who gets which skills", () => {
   });
 
   it("gives every builder the core, with their specialty's skills first", () => {
-    const core = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration"];
+    const core = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration", "documentation-and-adrs"];
     expect(skillsFor(worker("frontend"))).toEqual([
       "frontend-ui-engineering",
       "frontend-design",
@@ -170,6 +170,9 @@ describe("the briefs", () => {
     expect(frontend).not.toContain("cubicle:release-readiness");
     expect(frontend).toMatch(/2\. Read the relevant code first\.[^\n]*When you build or change UI people use, load cubicle:interface-craft\. If it adds a widget \(dialog, menu, tabs, combobox, disclosure, toast\), also load cubicle:aria-patterns\./);
     expect(backend).not.toContain("cubicle:interface-craft");
+    expect(backend).toContain("If it changes CI, build scripts or dependencies, load cubicle:ci-cd-and-automation.");
+    expect(frontend).not.toContain("cubicle:ci-cd-and-automation");
+    expect(frontend).toContain("For a README, guide or decision record, load cubicle:documentation-and-adrs.");
     expect(briefFor(lead, ctx)).toMatch(/2\. Create each task[^\n]*Load cubicle:spec-writing before your first create_task\./);
     expect(backend).not.toContain("cubicle:design-review");
     expect(backend).not.toContain("cubicle:craft-floor");

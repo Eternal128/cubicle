@@ -11,12 +11,12 @@ The list lives in [`src/shared/agent-skills.ts`](../src/shared/agent-skills.ts).
 | Who | Skills |
 | --- | --- |
 | Lead | planning-and-task-breakdown, spec-writing, api-and-interface-design, threat-modeling, plain-writing |
-| Every builder | incremental-implementation, test-driven-development, test-quality, verification-before-done, debugging-and-error-recovery, code-simplification, receiving-review, installed-source, deprecation-and-migration |
+| Every builder | incremental-implementation, test-driven-development, test-quality, verification-before-done, debugging-and-error-recovery, code-simplification, receiving-review, installed-source, deprecation-and-migration, documentation-and-adrs |
 | Frontend builder | + frontend-ui-engineering, frontend-design, design-directions, style-recipes, visual-polish, interface-craft, motion-craft, design-review, craft-floor, redesign-audit, plain-writing, ui-stress-test, aria-patterns, accessibility-engineering, react-performance, react-composition |
-| Backend builder | + api-and-interface-design, database-design, postgres-performance, backend-reliability, security-and-hardening, threat-modeling, observability-and-instrumentation, release-readiness |
+| Backend builder | + api-and-interface-design, database-design, postgres-performance, backend-reliability, security-and-hardening, threat-modeling, observability-and-instrumentation, release-readiness, ci-cd-and-automation |
 | Testing builder | + test-engineering, e2e-testing, flaky-tests |
 | DevOps builder | + ci-cd-and-automation, release-readiness, flaky-tests, security-and-hardening |
-| Docs builder | + documentation-and-adrs, plain-writing |
+| Docs builder | + documentation-and-adrs, plain-writing, api-and-interface-design |
 | QA | test-engineering, test-quality, ui-stress-test, e2e-testing, flaky-tests, bug-hunt, test-driven-development, debugging-and-error-recovery, verification-before-done |
 | Code reviewer | code-review-and-quality, bug-hunt, code-simplification, test-quality, design-review, craft-floor, interface-craft, motion-craft, redesign-audit, ui-stress-test, database-design, backend-reliability |
 | Security auditor | security-and-hardening, security-review, threat-modeling, bug-hunt |
