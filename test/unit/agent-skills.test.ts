@@ -50,6 +50,7 @@ describe("who gets which skills", () => {
       "style-recipes",
       "visual-polish",
       "site-navigation",
+      "site-completeness",
       "interface-craft",
       "motion-craft",
       "design-review",
@@ -161,9 +162,11 @@ describe("the briefs", () => {
 
   it("names the skill for each moment that needs one, only to agents that have it", () => {
     const frontend = briefFor(worker("frontend"), ctx);
+    expect(frontend).toMatch(/1\. get_my_task[^\n]*For a new site or page, load cubicle:site-completeness: it ships whole/);
+    expect(frontend).toMatch(/5\.[^\n]*On a new site or page, check cubicle:site-completeness's table/);
     expect(frontend).toMatch(/1\. get_my_task[^\n]*Also load cubicle:motion-craft: a page judged by its look gets at least frontend-design's motion floor/);
     expect(frontend).toMatch(/1\. get_my_task[^\n]*new or restyled[^\n]*case study[^\n]*load cubicle:frontend-design, then cubicle:design-directions: pick a direction from the catalogue, or keep the site's own if it has one\. Then load cubicle:design-review and write its design plan, with the subject list, before any markup\./);
-    expect(frontend).toMatch(/5\. Load cubicle:code-simplification and cut what the diff doesn't need \(dead rules, unused helpers\)\. Load cubicle:verification-before-done and rerun every check you claim\. On a page people judge by its look, run the self-critique in cubicle:design-review\. On UI work, also load cubicle:visual-polish, then cubicle:craft-floor, and score the page\. open_pull_request/);
+    expect(frontend).toMatch(/5\. Load cubicle:code-simplification and cut what the diff doesn't need \(dead rules, unused helpers\)\. Load cubicle:verification-before-done and rerun every check you claim\. On a page people judge by its look, run the self-critique in cubicle:design-review\. On UI work, also load cubicle:visual-polish, then cubicle:craft-floor, and score the page\. On a new site or page, check cubicle:site-completeness's table and put each line in a test\. open_pull_request/);
     expect(frontend).toContain("Load cubicle:receiving-review first. Make the changes");
 
     const backend = briefFor(worker("backend"), ctx);
@@ -194,7 +197,7 @@ describe("the briefs", () => {
     expect(briefFor({ ...worker(null), role: "qa" }, { ...ctx, skills: false })).toContain("2. Write tests that check the spec");
 
     const reviewer = briefFor({ ...worker(null), role: "reviewer" }, ctx);
-    expect(reviewer).toContain("Load cubicle:code-review-and-quality, then cubicle:bug-hunt before you judge. If the change touches what people see, also load cubicle:craft-floor. If it is a page people judge by its look, load cubicle:design-review too. If it adds or changes tests, also load cubicle:test-quality.");
+    expect(reviewer).toContain("Load cubicle:code-review-and-quality, then cubicle:bug-hunt before you judge. If the change touches what people see, also load cubicle:craft-floor. If it is a page people judge by its look, load cubicle:design-review too. If it builds a new site or page, load cubicle:site-completeness and check its table. If it adds or changes tests, also load cubicle:test-quality.");
     expect(briefFor({ ...worker(null), role: "security" }, ctx)).toContain("Load cubicle:security-review, then cubicle:threat-modeling before you judge.");
 
     // Every skill a step names is one that role really has.

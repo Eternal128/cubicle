@@ -55,7 +55,7 @@ Variance (1 symmetric, 10 asymmetric), motion (1 still, 10 cinematic), density (
 
 Before markup, write the tokens (CSS custom properties, or the project's theme).
 
-- **Type.** One display face and one text face, or one family in two weights, chosen for this page: Geist, Satoshi, Cabinet Grotesk, General Sans, Switzer, Outfit. Inter only when the task asks for neutral or the page is trust-first. No serif by default: only when the brand names one or the page is truly editorial, luxury or heritage, and then not Fraunces or Instrument Serif. Emphasis in a headline is italic or bold of the same family, never a second family. Load fonts the way the project does. If it has none and can't hold font files, a web font `<link>` with `display=swap` is fine: say so in the PR body.
+- **Type.** One display face and one text face, or one family in two weights, chosen for this page: Geist, Satoshi, Cabinet Grotesk, General Sans, Switzer, Outfit. Inter only when the task asks for neutral or the page is trust-first. No serif by default: only when the brand names one or the page is truly editorial, luxury or heritage, and then not Fraunces or Instrument Serif. Emphasis in a headline is italic or bold of the same family, never a second family. Load fonts the way the project does; with none, a web font `<link>` with `display=swap` is the default, said in the PR body.
 - **Scale.** Headlines with `clamp()`, about 2.5rem to 4.5rem, tracking -0.02em to -0.04em, line-height 1 to 1.1 (at least 1.1 when an italic word has a descender). Body 1rem to 1.125rem, line-height 1.6, `max-width: 65ch`. Hierarchy comes from weight and color as much as size.
 - **Color.** A neutral base (zinc, stone, slate, or an off-white and off-black) plus exactly one accent (or none, if the direction has none), under 80% saturation, used the same way on every section. Status colors are not accents. No pure `#000` or `#fff`. No AI purple or blue glow unless the brand is purple. Premium-consumer pages avoid the default cream and brass (`#f5f1ea`, `#b08947`): try cold silver, forest with amber, or terracotta with slate.
 - **Shape.** One radius system for the page: sharp (0-4px), one radius per role (control, card, image) from the direction, nested concentrically, or pill buttons with a written rule for cards and inputs. Shadows tinted toward the background, never pure black.
@@ -78,7 +78,7 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 - Cards only when elevation means something; otherwise group with space or one divider. Grids need variety in two or three cells (an image, a tint), not all plain text tiles.
 - Default shape: a headline of 8 words or fewer, a paragraph of 25 or fewer, one visual or one button. More than five items: a grid, tabs or grouped columns, not a long divided list.
 
-**Images.** Use the project's images. If it has none and the task allows external images, use `https://picsum.photos/seed/<words-for-the-spot>/<w>/<h>` with real alt text and width and height set, and list each one in the PR body as needing a real image. If external images aren't allowed, leave a labelled slot (`<!-- hero photo, 1600x1200 -->`) and list it. Never fake a screenshot or product UI out of divs. Never hand-draw illustrations or icon paths: use the project's icon set, or none.
+**Images and icons.** Use the project's images and icon set. If it has none, `site-completeness` has the order: SVG drawn from the subject's facts, picsum when external images are allowed, then labelled slots, and icons copied from its pack. Never fake a screenshot or product UI out of divs, never draw people or your own icon paths.
 
 **Buttons and forms.** One label per intent on the whole page (not "Get in touch" here and "Let's talk" there). Labels of 1-3 words that fit on one line at desktop. Every button, field, placeholder and focus ring passes contrast in both themes: 4.5:1 for text, 3:1 for large text and borders. Labels above inputs, errors below, never a placeholder as the label. Pressed buttons move (`transform: translateY(1px)` or `scale(0.98)`).
 
@@ -118,7 +118,7 @@ No browser: read your markup and CSS as a checker would:
 - Every multi-column layout has its rule under 768px.
 - No em or en dashes, no tells from section 7, every string re-read.
 - Motion is at least dial 3 (hover and press eased, one hero entrance), has a reason, animates only what section 5 allows, and stops for reduced motion.
-- Images are real or listed as placeholders. No div screenshots, no hand-drawn SVG.
+- Pictures per `site-completeness`. No div screenshots, no drawn people or icons.
 
 If a line fails, fix it before `open_pull_request`.
 

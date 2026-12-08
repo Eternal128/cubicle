@@ -86,7 +86,7 @@ Walk every area. For each problem found, note file, line and the fix. Rate it: *
 - A modal for every small action: inline editing or an expanding section.
 - A sun and moon switch as the only theme control: follow `prefers-color-scheme` first.
 - A four-column footer link farm: main paths and legal links.
-- Icons: the project's set at one stroke width; no rocket for "launch", no shield for "security". Never add an icon package.
+- Icons: the project's set at one stroke width; no rocket for "launch", no shield for "security". Never add an icon package; with no set, copy from `site-completeness`'s pack.
 - Missing favicon, alt text, meta description, skip link, 404 page or legal links: add them if the task covers it, else list them under "Noticed but not touching".
 
 **Code** (only in files you change)
