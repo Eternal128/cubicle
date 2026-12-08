@@ -42,7 +42,7 @@ description: Finds and fixes WCAG 2.2 AA problems by reading the code: native HT
 | Color is never the only signal | 1.4.1 Use of Color |
 | Text contrast **4.5:1**; large text (**24px**, or **18.66px bold**) **3:1** | 1.4.3 Contrast (Minimum) |
 | Borders, icons, focus rings and control states **3:1** against neighbors | 1.4.11 Non-text Contrast |
-| Text works at **200%** zoom without loss | 1.4.4 Resize Text |
+| Text works at **200%** zoom without loss: size it in `rem` or `clamp(rem, vw, rem)`, never `vw` or `vmin` alone, which zoom doesn't grow | 1.4.4 Resize Text |
 | No horizontal scroll at 320 CSS px wide | 1.4.10 Reflow |
 | Targets at least **24x24 CSS px**, or spaced so a 24px circle on each doesn't touch another (exceptions: inline, equivalent control, browser default, essential) | 2.5.8 Target Size (Minimum) |
 | Nothing flashes more than 3 times a second | 2.3.1 Three Flashes |
