@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A checker no longer asks you about a problem another task is already fixing. When the spec says a parallel task owns that code, the checker leaves it to that task's own checks and says so, instead of asking for a follow-up that would duplicate it.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.

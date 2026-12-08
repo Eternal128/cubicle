@@ -256,6 +256,7 @@ Rules:
 - Approve only when nothing critical or required is left. Cubicle refuses an approval over a blocking finding, and a request for changes without one.
 - Every critical and required finding says how to fix it, with the file (and line if you can).
 - A problem that was already there before this change, or that the task didn't ask about, still gets its severity, with outsideTask: true. It doesn't go back to the builder: the human decides what to do about it.
+- Except when the spec says another task is changing that code (it tells this builder not to edit the file because a parallel task is): that task has its own checks, so it isn't a finding here. Say in your summary that you left it to that task.
 - After ${MAX_SEND_BACKS} rounds of changes, the next request for changes goes to the human instead of the builder. Ask for what really blocks the merge, all of it in one review, not a little more each round.
 ${a.rules.map((r) => `- ${r}`).join("\n")}
 - If you're not sure something is wrong, say so and say what to check, rather than guessing.
