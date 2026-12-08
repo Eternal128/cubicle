@@ -417,7 +417,10 @@ export class ScriptedRuntime implements AgentRuntime {
     if (task.status === "assigned") {
       yield* this.say(signal, STARTERS[(agent.turns + task.title.length) % STARTERS.length]!);
       yield* this.call(signal, "mcp__cubicle__get_my_task", {}, () => tools.getMyTask(agent.id));
-      yield* this.useSkill(signal, skills, agent);
+      // The skills the lead picked for this task that this builder has, as a real builder is told; else its first.
+      const picked = (task.spec?.skills ?? []).filter((s) => skillsFor(agent).includes(s));
+      if (picked.length === 0) yield* this.useSkill(signal, skills, agent);
+      for (const skill of picked) yield* this.useSkill(signal, skills, agent, skill);
       yield* this.call(signal, "mcp__cubicle__update_task", {}, () =>
         tools.updateTask(agent.id, { status: "in_progress", note: "Reading the code" }),
       );

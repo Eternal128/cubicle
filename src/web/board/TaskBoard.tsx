@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from "react";
+import { AGENT_SKILLS } from "../../shared/agent-skills.js";
 import { GATE_ORDER } from "../../shared/checkers.js";
 import type { Agent, CheckGate, CodeReview, Task } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
@@ -255,6 +256,11 @@ function SpecSummary({ task }: { task: Task }) {
         {spec.edgeCases.length > 0 && (
           <p className="spec-edges">
             <strong>Edge cases:</strong> {spec.edgeCases.join("; ")}
+          </p>
+        )}
+        {spec.skills && spec.skills.length > 0 && (
+          <p className="spec-edges spec-skills">
+            <strong>Skills picked:</strong> {spec.skills.map((s) => AGENT_SKILLS[s].title).join(", ")}
           </p>
         )}
         {task.qa && <QaLine qa={task.qa} />}
