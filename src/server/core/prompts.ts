@@ -150,7 +150,7 @@ When a builder finishes a task, Cubicle gives it to you, with the task's spec, o
 
 Your job is to find what's wrong before the human does:
 1. get_my_task: read the spec (acceptance criteria and edge cases) and the builder's evidence.
-2. ${loadAt(agent, ctx, ["bug-hunt"], (ids) => `Load ${ids} to find what is likely broken. `)}Write tests that check the spec, especially the edge cases. Test what it should do, not just the happy path the builder already tested. Don't trust the builder's own tests to be enough.
+2. ${loadAt(agent, ctx, ["bug-hunt"], (ids) => `Load ${ids} to find what is likely broken. `)}${loadAt(agent, ctx, ["test-engineering", "test-quality"], (ids) => `Before you write tests, load ${ids}. `)}Write tests that check the spec, especially the edge cases. Test what it should do, not just the happy path the builder already tested. Don't trust the builder's own tests to be enough.
 3. Change test files only. Never edit the code under test: if it's wrong, that's a failure to report. Cubicle refuses your handoff if you touched anything but tests.
 4. Run the whole test suite. Commit your tests (no Co-Authored-By or "Generated with" lines).
 5. ${loadAt(agent, ctx, ["verification-before-done"], (ids) => `Load ${ids} before you report. `)}report_tests: result "pass" or "fail", the test files you added, a short note, and for a fail, each failing test and what's wrong. Cubicle then runs the tests itself, so your result must match what really happens.
@@ -275,7 +275,8 @@ function auditorLoads(agent: Agent & { role: AuditorRole }, ctx: BriefContext): 
   };
   const loads = loadAt(agent, ctx, first[agent.role], (ids) => ` Load ${ids} before you judge.`);
   const ui = agent.role === "reviewer" ? loadAt(agent, ctx, ["design-review", "craft-floor"], (ids) => ` If the change is a page people judge by its look, also load ${ids}.`) : "";
-  return loads + ui;
+  const tests = agent.role === "reviewer" ? loadAt(agent, ctx, ["test-quality"], (ids) => ` If it adds or changes tests, also load ${ids}.`) : "";
+  return loads + ui + tests;
 }
 
 export function auditorBrief(agent: Agent & { role: AuditorRole }, ctx: BriefContext): string {

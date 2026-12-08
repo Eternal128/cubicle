@@ -179,11 +179,11 @@ describe("the briefs", () => {
     expect(backend).not.toContain("cubicle:craft-floor");
 
     const qa = briefFor({ ...worker(null), role: "qa" }, ctx);
-    expect(qa).toMatch(/2\. Load cubicle:bug-hunt to find what is likely broken\. Write tests/);
+    expect(qa).toMatch(/2\. Load cubicle:bug-hunt to find what is likely broken\. Before you write tests, load cubicle:test-engineering, then cubicle:test-quality\. Write tests/);
     expect(qa).toMatch(/5\. Load cubicle:verification-before-done before you report\. report_tests/);
 
     const reviewer = briefFor({ ...worker(null), role: "reviewer" }, ctx);
-    expect(reviewer).toContain("Load cubicle:code-review-and-quality, then cubicle:bug-hunt before you judge. If the change is a page people judge by its look, also load cubicle:design-review, then cubicle:craft-floor.");
+    expect(reviewer).toContain("Load cubicle:code-review-and-quality, then cubicle:bug-hunt before you judge. If the change is a page people judge by its look, also load cubicle:design-review, then cubicle:craft-floor. If it adds or changes tests, also load cubicle:test-quality.");
     expect(briefFor({ ...worker(null), role: "security" }, ctx)).toContain("Load cubicle:security-review, then cubicle:threat-modeling before you judge.");
 
     // Every skill a step names is one that role really has.
