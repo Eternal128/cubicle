@@ -216,12 +216,18 @@ describe("the briefs", () => {
 });
 
 describe("the skills a lead picks for a task", () => {
-  const spec = { goal: "g", acceptance: ["a"], edgeCases: [], risk: "low" as const, riskReasons: [], files: [], rules: [], skills: ["bug-hunt", "interface-craft"] as AgentSkill[] };
+  const spec = { goal: "g", acceptance: ["a"], edgeCases: [], risk: "low" as const, riskReasons: [], files: [], rules: [], skills: ["test-engineering", "interface-craft"] as AgentSkill[] };
   const qa = { role: "qa" as const, skill: null };
 
   it("names, for each agent, only the picked skills it has, in the words for its job", () => {
-    expect(taskSkillsLine(spec, qa)).toBe("Skills your lead picked for this task: load cubicle:bug-hunt with the Skill tool before you write tests.");
-    expect(taskSkillsLine(spec, { role: "worker", skill: "frontend" })).toBe("Skills your lead picked for this task: load cubicle:interface-craft with the Skill tool before you change anything.");
+    expect(taskSkillsLine(spec, qa)).toBe("Skills your lead picked for this task: load cubicle:test-engineering with the Skill tool before you write tests.");
+    expect(taskSkillsLine(spec, { role: "worker", skill: "frontend" })).toBe(
+      "Skills your lead picked for this task: load cubicle:interface-craft with the Skill tool before you change anything. Before open_pull_request, load cubicle:code-simplification, then cubicle:visual-polish, then cubicle:craft-floor, then cubicle:verification-before-done.",
+    );
+    // No UI pick: the passes before the pull request leave out the UI ones.
+    expect(taskSkillsLine({ ...spec, skills: ["backend-reliability"] }, { role: "worker", skill: "backend" })).toBe(
+      "Skills your lead picked for this task: load cubicle:backend-reliability with the Skill tool before you change anything. Before open_pull_request, load cubicle:code-simplification, then cubicle:verification-before-done.",
+    );
     expect(taskSkillsLine(spec, { role: "security", skill: null })).toBe("");
     expect(taskSkillsLine(spec, qa, false)).toBe("");
     expect(taskSkillsLine({ ...spec, skills: undefined }, qa)).toBe("");

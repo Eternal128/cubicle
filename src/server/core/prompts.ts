@@ -114,10 +114,20 @@ function workTriggers(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext): 
  * what a brief names at a step; a list made for the task beats the general one.
  */
 export function taskSkillsLine(spec: TaskSpec | undefined, agent: Pick<Agent, "role" | "skill">, on = true): string {
-  const mine = on ? (spec?.skills ?? []).filter((s) => skillsFor(agent).includes(s)) : [];
+  const has = (s: AgentSkill) => skillsFor(agent).includes(s);
+  const picked = on ? (spec?.skills ?? []) : [];
+  const mine = picked.filter(has);
   if (mine.length === 0) return "";
-  return `Skills your lead picked for this task: load ${mine.map(packSkillId).join(", then ")} with the Skill tool ${agent.role === "qa" ? "before you write tests" : "before you change anything"}.`;
+  if (agent.role === "qa") return `Skills your lead picked for this task: load ${mine.map(packSkillId).join(", then ")} with the Skill tool before you write tests.`;
+  // The passes before the pull request, named for this task too: a builder that loaded the lead's list
+  // tended to treat it as the whole list and skip step 5 (run 30). A UI pick means UI work.
+  const ui = picked.some((s) => UI_SKILLS.includes(s));
+  const last = (["code-simplification", ...(ui ? (["visual-polish", "craft-floor"] as const) : []), "verification-before-done"] as AgentSkill[]).filter(has);
+  return `Skills your lead picked for this task: load ${mine.map(packSkillId).join(", then ")} with the Skill tool before you change anything.${last.length > 0 ? ` Before open_pull_request, load ${last.map(packSkillId).join(", then ")}.` : ""}`;
 }
+
+/** Picks that mean a task changes UI people use. */
+const UI_SKILLS: AgentSkill[] = ["frontend-design", "design-directions", "design-review", "interface-craft", "motion-craft", "redesign-audit", "ui-stress-test", "aria-patterns", "react-composition", "react-performance"];
 
 /** The moments the lead picks a task's skills from: every builder trigger, by skill name. */
 function leadSkillMoments(): string {

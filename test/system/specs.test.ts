@@ -103,7 +103,7 @@ describe("the skills a lead picks for a task", () => {
     await app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
     const brief = await app.tools.getMyTask("ada");
     // Ada builds the frontend: interface-craft is hers, bug-hunt is a checker's.
-    expect(brief).toContain("Skills your lead picked for this task: load cubicle:interface-craft with the Skill tool before you change anything.");
+    expect(brief).toContain("Skills your lead picked for this task: load cubicle:interface-craft with the Skill tool before you change anything. Before open_pull_request, load cubicle:code-simplification");
     expect(brief).not.toContain("cubicle:bug-hunt");
     expect(await app.tools.reground("ada")).toContain("load cubicle:interface-craft with the Skill tool");
   });
