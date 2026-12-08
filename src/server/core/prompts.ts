@@ -300,7 +300,12 @@ function auditorLoads(agent: Agent & { role: AuditorRole }, ctx: BriefContext): 
     performance: ["performance-optimization"],
   };
   const loads = loadAt(agent, ctx, first[agent.role], (ids) => ` Load ${ids} before you judge.`);
-  const ui = agent.role === "reviewer" ? loadAt(agent, ctx, ["design-review", "craft-floor"], (ids) => ` If the change is a page people judge by its look, also load ${ids}.`) : "";
+  // craft-floor audits any change people see (a form, a dialog); design-review only pages judged by their look.
+  const ui =
+    agent.role === "reviewer"
+      ? loadAt(agent, ctx, ["craft-floor"], (ids) => ` If the change touches what people see, also load ${ids}.`) +
+        loadAt(agent, ctx, ["design-review"], (ids) => ` If it is a page people judge by its look, load ${ids} too.`)
+      : "";
   const tests = agent.role === "reviewer" ? loadAt(agent, ctx, ["test-quality"], (ids) => ` If it adds or changes tests, also load ${ids}.`) : "";
   return loads + ui + tests;
 }

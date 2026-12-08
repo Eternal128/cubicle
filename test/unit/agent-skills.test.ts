@@ -191,7 +191,7 @@ describe("the briefs", () => {
     expect(briefFor({ ...worker(null), role: "qa" }, { ...ctx, skills: false })).toContain("2. Write tests that check the spec");
 
     const reviewer = briefFor({ ...worker(null), role: "reviewer" }, ctx);
-    expect(reviewer).toContain("Load cubicle:code-review-and-quality, then cubicle:bug-hunt before you judge. If the change is a page people judge by its look, also load cubicle:design-review, then cubicle:craft-floor. If it adds or changes tests, also load cubicle:test-quality.");
+    expect(reviewer).toContain("Load cubicle:code-review-and-quality, then cubicle:bug-hunt before you judge. If the change touches what people see, also load cubicle:craft-floor. If it is a page people judge by its look, load cubicle:design-review too. If it adds or changes tests, also load cubicle:test-quality.");
     expect(briefFor({ ...worker(null), role: "security" }, ctx)).toContain("Load cubicle:security-review, then cubicle:threat-modeling before you judge.");
 
     // Every skill a step names is one that role really has.
