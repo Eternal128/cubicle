@@ -28,7 +28,7 @@ description: Finds and fixes WCAG 2.2 AA problems by reading the code: native HT
 | Focus order follows visual order; no `tabindex` above 0 | 2.4.3 Focus Order |
 | Focus is visible; `outline: none` always has a replacement | 2.4.7 Focus Visible |
 | A focused element isn't fully hidden by sticky headers or overlays | 2.4.11 Focus Not Obscured (Minimum) |
-| Skip link or landmarks to bypass repeated blocks | 2.4.1 Bypass Blocks |
+| Skip link or landmarks to bypass repeated blocks; the hero inside `<main>`, not `<header>` | 2.4.1 Bypass Blocks |
 | Images: meaningful `alt`, or `alt=""` if decorative | 1.1.1 Non-text Content |
 | Headings in order, lists as lists, tables with `<th>` and scope | 1.3.1 Info and Relationships |
 | Inputs have visible labels (placeholder is not a label) | 3.3.2 Labels or Instructions |
