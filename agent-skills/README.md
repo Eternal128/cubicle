@@ -1,6 +1,6 @@
 # The agents' skills
 
-These are the skills Cubicle's agents load while they work: Cubicle's editions of [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, see [LICENSE](LICENSE)), rewritten from commit `e997ac5` (v0.6.18).
+These are the skills Cubicle's agents load while they work: Cubicle's editions of [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, see [LICENSE](LICENSE)), rewritten from commit `e997ac5` (v0.6.18). One more, `frontend-design`, is Cubicle's edition of `design-taste-frontend` from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT, see [its LICENSE](frontend-design/LICENSE)), rewritten from the version of December 2026.
 
 Each folder is a Claude Code skill: a `SKILL.md` with a name, a one-line description, and the method. Cubicle gives every agent a pack of just its role's skills with `--plugin-dir`. The agent sees each skill's description, and loads the full text with the Skill tool when the work calls for it. Why it works this way: [ADR 024](../docs/decisions/024-agent-skills.md).
 
@@ -12,7 +12,7 @@ The list lives in [`src/shared/agent-skills.ts`](../src/shared/agent-skills.ts).
 | --- | --- |
 | Lead | planning-and-task-breakdown, api-and-interface-design |
 | Every builder | incremental-implementation, test-driven-development, debugging-and-error-recovery, code-simplification |
-| Frontend builder | + frontend-ui-engineering, accessibility-engineering |
+| Frontend builder | + frontend-ui-engineering, frontend-design, accessibility-engineering |
 | Backend builder | + api-and-interface-design, security-and-hardening, observability-and-instrumentation |
 | Testing builder | + test-engineering |
 | DevOps builder | + ci-cd-and-automation, security-and-hardening |
@@ -38,6 +38,10 @@ So each edition keeps the source's method and its concrete checks (thresholds, c
 
 `test/unit/agent-skills.test.ts` checks every edition: name and description, the credit line, and no command a Cubicle agent mustn't run.
 
+## Design taste
+
+`frontend-ui-engineering` says how to build UI that fits a project's design system. On a new page with no system, that left builders with nothing to fit, so they shipped plain, safe pages. `frontend-design` fills that gap. It keeps the source's method: a one-line design read before any code, three dials (variance, motion, density) set from the kind of page, one accent and one radius system, hero and layout rules, a list of AI tells, and a check before finishing. It drops what Cubicle's agents can't or mustn't do: install React, Tailwind, Motion, GSAP or icon packages, use an image generator, or check the page in a browser. The rules are written in plain CSS terms, so they fit any stack. Why: [ADR 026](../docs/decisions/026-design-taste.md).
+
 ## Left out
 
 | Skill | Why |
@@ -57,3 +61,5 @@ So each edition keeps the source's method and its concrete checks (thresholds, c
 2. Carry the changes you want into the editions by hand, under the same rules.
 3. Run `npm test`. The checks above catch the most common slips.
 4. Update the commit here and in `THIRD_PARTY_NOTICES.md`.
+
+For `frontend-design`, read what changed in `skills/taste-skill/SKILL.md` upstream, and carry over rules about taste, not about a stack. Keep it under the size the test allows.

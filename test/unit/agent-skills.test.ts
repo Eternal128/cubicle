@@ -28,6 +28,7 @@ describe("who gets which skills", () => {
   it("gives every builder the core, with their specialty's skills first", () => {
     expect(skillsFor(worker("frontend"))).toEqual([
       "frontend-ui-engineering",
+      "frontend-design",
       "accessibility-engineering",
       "incremental-implementation",
       "test-driven-development",
@@ -61,7 +62,7 @@ describe("the skill files", () => {
     expect(front, "frontmatter: name, then description").not.toBeNull();
     expect(front![1]).toBe(skill);
     expect(front![2]!.length).toBeLessThanOrEqual(1024);
-    expect(text).toMatch(/Cubicle's edition of .*addyosmani\/agent-skills.*\(MIT\)/);
+    expect(text).toMatch(/Cubicle's edition of .*(addyosmani\/agent-skills|Leonxlnx\/taste-skill).*\(MIT\)/);
     expect(text).toMatch(/brief/);
     expect(Buffer.byteLength(text)).toBeLessThan(12_000);
   });
@@ -138,5 +139,18 @@ describe("the skills are where the package expects them", () => {
   it("has a README and the MIT notice next to them", () => {
     expect(existsSync(join(SOURCE, "..", "agent-skills", "README.md"))).toBe(true);
     expect(readFileSync(join(SOURCE, "LICENSE"), "utf8")).toContain("Copyright (c) 2025 Addy Osmani");
+  });
+
+  it("keeps frontend-design's core moves, so a later trim can't quietly drop the taste", () => {
+    const text = read("frontend-design");
+    for (const rule of ["Design read:", "Variance", "exactly one accent", "One radius system", "At most 4 text elements", "No row of three equal feature cards", "No em or en dashes", "AI tells to take out", "Before you finish"]) {
+      expect(text, rule).toContain(rule);
+    }
+    expect(text).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it("keeps the taste-skill notice with the skill drawn from it", () => {
+    expect(read("frontend-design")).toContain("Leonxlnx/taste-skill (MIT)");
+    expect(readFileSync(join(SOURCE, "frontend-design", "LICENSE"), "utf8")).toContain("Copyright (c) 2026 Leonxlnx");
   });
 });

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The frontend builder has design taste
+- A new skill, `frontend-design`, for the frontend builder. It is Cubicle's edition of `design-taste-frontend` from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT).
+- Before a page people look at, the builder writes a one-line design read (what page, for whom, what look), sets three dials (variance, motion, density), and builds a small system first: chosen fonts, one accent color, one corner radius, light and dark.
+- It then follows hard rules for the hero and sections, and takes out the patterns that make AI pages look the same: three equal cards, purple glows, numbered labels, em dashes, filler words and more. Its check before finishing goes in the pull request.
+- Why: on a new repo with no design system, the frontend builder had nothing to fit, so pages came out plain. Projects with a design system keep it; the skill only removes AI tells there.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.
