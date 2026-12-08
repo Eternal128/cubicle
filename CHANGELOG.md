@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Builders can bring main into their branch with a new `update_from_main` tool. Before, a builder whose QA run failed only on a test another task had already fixed on main had no way to get that fix: `git merge` is blocked for agents, so the task went round in circles. Cubicle does the merge in their desk and leaves any conflicts for them to resolve.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.

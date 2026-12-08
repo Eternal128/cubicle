@@ -42,7 +42,7 @@ const AUDITOR_TOOLS = ["list_tasks", "get_my_task", "submit_review", "send_messa
 
 export const ROLE_TOOLS: Record<Agent["role"], string[]> = {
   lead: ["list_tasks", "create_task", "edit_task", "drop_task", "assign_task", "send_message", "ask_human"],
-  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "get_pr_checks", "reply_to_review", "send_message", "ask_human", "request_website"],
+  worker: ["list_tasks", "get_my_task", "update_task", "open_pull_request", "get_pr_checks", "update_from_main", "reply_to_review", "send_message", "ask_human", "request_website"],
   qa: ["list_tasks", "get_my_task", "report_tests", "send_message", "ask_human", "request_website"],
   // The auditors and the reviewer read and judge; they share one hand-back tool.
   security: AUDITOR_TOOLS,
@@ -140,6 +140,17 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
           "Read the CI checks on your own task's pull request: one line each with the check's name, its state (pending, passing or failing) and GitHub's description. Takes no input. Use it when CI fails: gh is blocked in your sandbox, so Cubicle reads GitHub for you.",
       },
       () => respond(() => tools.getPrChecks(id)),
+    );
+  }
+
+  if (has("update_from_main")) {
+    server.registerTool(
+      "update_from_main",
+      {
+        description:
+          "Merge the base branch (main) into your task's branch, in your worktree. Takes no input. Use it when you need something merged after you branched, such as another task's fix that your tests or QA's run depend on. You can't run git merge yourself. Commit your work first; conflicts are left in your files for you to resolve.",
+      },
+      () => respond(() => tools.updateFromMain(id)),
     );
   }
 
