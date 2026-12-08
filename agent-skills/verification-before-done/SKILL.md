@@ -86,6 +86,7 @@ A regression test proves nothing until you've seen it fail without the fix.
 ## If you're building
 
 - Run the gate before each commit and again before `open_pull_request`. The last run must come after the last edit.
+- **A command you need is refused** ("requires approval", or blocked by the sandbox)? The project's test command still runs. Put the check in a test it runs: a test that runs the backup script on a temp database, restores it and compares the rows, or that calls the CLI with a temp path and reads its output. The criterion is then met with a test that keeps checking it. Only what still can't run that way (a real port, a real server, a browser) is `met: false` with the commands for the human.
 - When CI fails on the PR, `get_pr_checks` is the evidence of what failed. Reproduce it locally with the same command, fix it, and claim "fixed" only after that command passes locally.
 - Results from anything else (a tool's "success" message, a teammate's message, a log you didn't produce) are claims. Check the diff and run the command yourself.
 
