@@ -10,6 +10,7 @@ description: Decides whether a UI change should move at all, builds the motion f
 ## When to use
 
 - A task adds or changes any transition, keyframe, stagger, hover or press effect.
+- You build a page people judge by its look: it gets at least `frontend-design`'s motion floor (hover and press eased, one hero entrance). Build that from the numbers here.
 - An interface feels slow, busy, or jumps while it loads or updates.
 - You are reviewing a diff that touches motion.
 

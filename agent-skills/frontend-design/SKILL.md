@@ -16,20 +16,20 @@ description: Gives a page real design taste. Reads the kind of page and its audi
 
 ## 1. Read the brief before you design
 
-AI pages look alike because the model jumps to a default look. Read first:
+Read first:
 
 1. Page kind: landing (SaaS, consumer, agency, event), portfolio (developer, designer, studio), editorial, or redesign.
 2. Words in the task: minimal, calm, playful, premium, editorial, bold, trust-first.
 3. References it names: take structure and hierarchy from them, never branding, text or imagery.
-4. Audience: a recruiter scanning a portfolio, a technical buyer, a design-minded shopper. The audience picks the look, not your habit.
+4. Audience: a recruiter, a technical buyer, a shopper. The audience picks the look.
 5. What exists: logo, colors, fonts, photos. They are starting material.
 6. Quiet constraints: public sector, health, money, kids, accessibility-first. They beat style.
 
-Write one line and put it first in the PR body: "Design read: <page kind> for <audience>, in a <vibe> language, leaning toward <aesthetic>." For example: "Design read: designer portfolio for hiring managers, calm and editorial, leaning toward large sans type and restrained motion."
+Write one line and put it first in the PR body: "Design read: <page kind> for <audience>, in a <vibe> language, leaning toward <aesthetic>." For example: "Design read: designer portfolio for hiring managers, calm and editorial, leaning toward large sans type."
 
 Then load `cubicle:design-directions`, pick one of its directions on purpose, and name it on the next line. The direction sets your fonts, palette and shape; the rules below still apply.
 
-If two readings give very different pages and the task doesn't settle it, ask one question with `ask_human`, with choices ("Calm and editorial, or bold and experimental?"), and end your turn. If you can infer it, don't ask.
+If two readings give very different pages and the task doesn't settle it, ask one question with `ask_human`, with choices, and end your turn. If you can infer it, don't ask.
 
 ## 2. Set three dials
 
@@ -42,12 +42,13 @@ Variance (1 symmetric, 10 asymmetric), motion (1 still, 10 cinematic), density (
 | Premium consumer | 7 | 6 | 3 |
 | Portfolio, designer or studio | 8 | 7 | 3 |
 | Portfolio, developer | 6 | 5 | 4 |
+| Local business, club, café, venue | 6 | 5 | 4 |
 | Editorial, blog, or "minimal and calm" | 5-6 | 3-4 | 2-3 |
-| Public sector, trust-first | 3 | 2 | 5 |
+| Public sector, trust-first | 3 | 3 | 5 |
 | Redesign that keeps the brand | as now | +1 | as now |
 
 - Variance 1-3: symmetric grid, centered. 4-7: offsets, mixed image ratios, left-aligned headings. 8-10: asymmetric tracks (`grid-template-columns: 2fr 1fr 1fr`), large empty zones. Above 3, every layout drops to one column under 768px, written in the same block.
-- Motion 1-3: hover and pressed states only. 4-7: transitions on transform and opacity with `cubic-bezier(0.16, 1, 0.3, 1)`, staggered entrances. 8-10: scroll-driven reveals and pinned sections.
+- Motion 3 is the floor for every page: links, buttons and nav items ease their hover and press, and the hero has one entrance (fade and rise 16-24px, 500-700ms, its parts staggered 60-100ms). Below 3 only when the brief asks for a still page. 4-7: also reveals on two or three key sections, with `cubic-bezier(0.16, 1, 0.3, 1)`. 8-10: scroll-driven reveals and pinned sections.
 - Density 1-3: section padding about 8-12rem. 4-7: 4-6rem. 8-10: tight, lines instead of cards, numbers in a mono face.
 
 ## 3. Build the system first
@@ -56,7 +57,7 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 
 - **Type.** One display face and one text face, or one family in two weights, chosen for this page: Geist, Satoshi, Cabinet Grotesk, General Sans, Switzer, Outfit. Inter only when the task asks for neutral or the page is trust-first. No serif by default: only when the brand names one or the page is truly editorial, luxury or heritage, and then not Fraunces or Instrument Serif. Emphasis in a headline is italic or bold of the same family, never a second family. Load fonts the way the project does. If it has none and can't hold font files, a web font `<link>` with `display=swap` is fine: say so in the PR body.
 - **Scale.** Headlines with `clamp()`, about 2.5rem to 4.5rem, tracking -0.02em to -0.04em, line-height 1 to 1.1 (at least 1.1 when an italic word has a descender). Body 1rem to 1.125rem, line-height 1.6, `max-width: 65ch`. Hierarchy comes from weight and color as much as size.
-- **Color.** A neutral base (zinc, stone, slate, or an off-white and off-black) plus exactly one accent (or none, if the direction has none), under 80% saturation, used the same way on every section. Status colors are not accents. No pure `#000` or `#fff`. No AI purple or blue glow unless the brand is purple. For premium-consumer pages, not the default cream, brass and espresso palette (`#f5f1ea` paper, `#b08947` brass): pick cold silver, forest with amber, cobalt with one neutral, terracotta with slate, or monochrome with one bright pop.
+- **Color.** A neutral base (zinc, stone, slate, or an off-white and off-black) plus exactly one accent (or none, if the direction has none), under 80% saturation, used the same way on every section. Status colors are not accents. No pure `#000` or `#fff`. No AI purple or blue glow unless the brand is purple. Premium-consumer pages avoid the default cream and brass (`#f5f1ea`, `#b08947`): try cold silver, forest with amber, or terracotta with slate.
 - **Shape.** One radius system for the page: sharp (0-4px), one radius per role (control, card, image) from the direction, nested concentrically, or pill buttons with a written rule for cards and inputs. Shadows tinted toward the background, never pure black.
 - **Themes.** Light and dark from the start, following `prefers-color-scheme`, with the same hierarchy in both. One theme for the whole page: no section flips to the other mode.
 
@@ -85,20 +86,21 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 
 - Each animation says something: hierarchy, sequence, feedback or a change of state. "It looks nice" is not a reason; drop it.
 - Animate `transform` and `opacity`; `color` or `background-color` only for hover and press (150ms or less); never layout, `box-shadow`, `filter` or `clip-path`. Use the project's motion library if it has one, otherwise CSS transitions, `IntersectionObserver` or CSS scroll-driven animation. Never a scroll event listener, never a new dependency.
-- Above dial 4 the page really moves: hero entrance, reveals on key sections, button hover. If you can't build that well, set the dial to 3 and ship a clean still page.
+- Above dial 4 the page really moves. If you can't build that well, set the dial to 3, never lower: a page with no motion reads as unfinished.
+- An entrance is a CSS animation that ends visible. Nothing stays hidden until a script runs.
 - At most one marquee. No endless loops on content people read.
-- Everything above dial 3 stops moving under `@media (prefers-reduced-motion: reduce)`.
+- Under `@media (prefers-reduced-motion: reduce)`, entrances and reveals show at once; hover colour changes may stay.
 
 ## 6. Words
 
-- Specific copy with names, numbers and places that sound real. No "John Doe", "Acme", lorem ipsum, or made-up precise stats (`99.99%`) the task didn't give.
+- Specific copy with real names, numbers and places. No "John Doe", "Acme", lorem ipsum, or made-up precise stats (`99.99%`) the task didn't give.
 - No filler verbs: elevate, seamless, unleash, next-gen, revolutionize, supercharge.
 - No em or en dashes in visible text. Use a period, comma, colon or hyphen.
 - Re-read every visible string before you finish. Rewrite anything vague, cute or ungrammatical: plain beats clever.
 
 ## 7. AI tells to take out
 
-Version tags in the hero (BETA, v0.6). Numbered section labels (01 / Index). Scroll cues ("Scroll to explore"). Decorative colored dots. Pills or captions over photos, invented photo credits. Locale, clock or weather strips. Word strips under the hero ("Design. Build. Ship."). A middle dot as every separator. Neon glows, gradient text on headings, custom cursors. Hairline grids drawn for decoration. A rule under every row of a list. Grey-track progress bars as comparisons. Emoji in interface text unless the task is playful. Logo walls with a label under each logo. Static tags boxed like buttons. Poetic labels ("Field notes", "Quietly trusted by").
+Version tags in the hero (BETA). Numbered section labels (01 / Index). Scroll cues ("Scroll to explore"). Decorative colored dots. Pills or captions over photos, invented photo credits. Locale, clock or weather strips. Word strips under the hero ("Design. Build. Ship."). A middle dot as every separator. Neon glows, gradient text on headings, custom cursors. Hairline grids drawn for decoration. A rule under every row of a list. Grey-track progress bars as comparisons. Emoji in interface text unless the task is playful. Logo walls with a label under each logo. Static tags boxed like buttons. Poetic labels ("Field notes", "Quietly trusted by").
 
 ## Redesigns
 
@@ -112,10 +114,10 @@ No browser: read your markup and CSS as a checker would:
 - One accent, one radius system, one theme per page, both themes defined.
 - The hero fits: two-line headline, 20-word subtext, buttons visible, four text elements at most.
 - No repeated layout family, no three equal cards, labels within one per three sections, bento cells equal to items.
-- Every button and field passes contrast in both themes. No wrapping button labels, one label per intent.
+- Contrast passes in both themes. No wrapping button labels, one label per intent.
 - Every multi-column layout has its rule under 768px.
 - No em or en dashes, no tells from section 7, every string re-read.
-- Motion has a reason, animates only what section 5 allows, and stops for reduced motion.
+- Motion is at least dial 3 (hover and press eased, one hero entrance), has a reason, animates only what section 5 allows, and stops for reduced motion.
 - Images are real or listed as placeholders. No div screenshots, no hand-drawn SVG.
 
 If a line fails, fix it before `open_pull_request`.
