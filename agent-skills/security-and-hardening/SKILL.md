@@ -1,6 +1,6 @@
 ---
 name: security-and-hardening
-description: Threat-models a change and checks it against the OWASP Top 10 and LLM Top 10. For the security auditor (findings via submit_review) and backend or devops builders (build it safely). Use when a change touches untrusted input, auth, sessions, personal data, uploads, webhooks, outbound fetches, dependencies or an LLM feature.
+description: Threat-models a change and checks it against the OWASP Top 10 and LLM Top 10. For the security auditor (findings via submit_review) and every builder (build it safely). Use when a change touches untrusted input, auth, sessions, personal data, uploads, webhooks, outbound fetches, dependencies or an LLM feature.
 ---
 
 # Security and Hardening

@@ -20,7 +20,7 @@ The best skills for these exist in other open repos, under licences we can use: 
 5. **Tests guard it.** The skill test now accepts any listed source and licence, requires a `LICENSE` next to every skill not from addyosmani, and a `LICENSE.<owner>-<repo>` for every other source its credit line names.
 
 ## Consequences
-- Agents see more skill descriptions in their brief: up to 23 for a frontend builder. Each is one line, and a skill's full text is only read in the turn it is loaded.
+- Agents see more skill descriptions in their brief: up to 27 for a frontend builder. Each is one line, and a skill's full text is only read in the turn it is loaded.
 - The reviewer can now block a UI pull request for a broken design rule. That is new friction, on purpose.
 - Many sources means more to keep up to date. Each folder's credit line names its source, so an update starts there.
 - A skill is advice. Real runs showed that builders load the skills the brief names as a step; the rest depend on the description being clear about when.

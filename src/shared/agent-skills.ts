@@ -62,7 +62,7 @@ export type AgentSkill = keyof typeof AGENT_SKILLS;
 export const AGENT_SKILL_NAMES = Object.keys(AGENT_SKILLS) as AgentSkill[];
 
 /** Every builder, whatever their specialty. */
-const BUILDER_CORE: AgentSkill[] = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration", "documentation-and-adrs"];
+const BUILDER_CORE: AgentSkill[] = ["incremental-implementation", "test-driven-development", "test-quality", "verification-before-done", "debugging-and-error-recovery", "code-simplification", "receiving-review", "installed-source", "deprecation-and-migration", "documentation-and-adrs", "security-and-hardening"];
 
 /** What each specialty adds to the core. */
 const BY_SPECIALTY: Record<Skill, AgentSkill[]> = {
