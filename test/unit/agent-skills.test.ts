@@ -168,6 +168,9 @@ describe("the briefs", () => {
     expect(backend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. If the change adds config, a migration or a job, or is risky to ship, load cubicle:release-readiness and add ship notes\. open_pull_request/);
     expect(backend).toMatch(/2\. Read the relevant code first\.[^\n]*load cubicle:installed-source and check the call against the installed version\.[^\n]*load cubicle:deprecation-and-migration\./);
     expect(frontend).not.toContain("cubicle:release-readiness");
+    expect(frontend).toMatch(/2\. Read the relevant code first\.[^\n]*When you build or change UI people use, load cubicle:interface-craft\. If it adds a widget \(dialog, menu, tabs, combobox, disclosure, toast\), also load cubicle:aria-patterns\./);
+    expect(backend).not.toContain("cubicle:interface-craft");
+    expect(briefFor(lead, ctx)).toMatch(/2\. Create each task[^\n]*Load cubicle:spec-writing before your first create_task\./);
     expect(backend).not.toContain("cubicle:design-review");
     expect(backend).not.toContain("cubicle:craft-floor");
 
