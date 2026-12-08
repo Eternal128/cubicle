@@ -69,7 +69,7 @@ Work in two passes, both before any markup.
 
 ## 3. Rules for the page
 
-- **Spend boldness in one place.** One memorable element; the rest is quiet. On a landing or home page it sits on the first screen, large: at body size below the fold it is a detail. On a site that already has a look, keep its system and take the bold move from this page's content, such as a case study's results.
+- **Spend boldness in one place.** One memorable element; the rest is quiet. On a landing or home page it sits on the first screen and fills at least a third of it at 1280px: at body size below the fold it is a detail. On a site that already has a look, keep its system and take the bold move from this page's content, such as a case study's results.
 - **Open with the subject.** The hero shows the most characteristic thing in the subject's world. A big number with a small label, supporting stats and a gradient accent is the default hero: use it only when that number is the story.
 - **Structure is information.** Borders, dividers, eyebrows, labels and numbering must encode something about the content. Numbering only for a real sequence (steps, a timeline, a ranking). Test: reorder the items; if no number becomes wrong, drop the numbers.
 - **Type treatments.** One word accented in a headline (italic, bold or a color) is a default: use it only when that word is the point, and then in the same family. All-caps labels stay within `frontend-design`'s one per three sections, and only when they say what the heading doesn't.

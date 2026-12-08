@@ -1,6 +1,6 @@
 ---
 name: frontend-design
-description: Gives a page real design taste. Reads what kind of page it is and who it is for, picks one deliberate visual direction, builds a small design system for it, and takes out the patterns that make AI-built pages look templated. Use when you are the frontend builder and the task builds or restyles a page people look at (landing, portfolio, marketing, about, a product's home page), or the project has no design system yet.
+description: Gives a page real design taste. Reads the kind of page and its audience, picks one deliberate visual direction, builds a small design system, and takes out the patterns that make AI pages look templated. Use when you are the frontend builder and the task builds or restyles a page people look at (landing, portfolio, marketing, about, a product's home page), or the project has no design system yet.
 ---
 
 # Frontend Design
@@ -98,7 +98,7 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 
 ## 7. AI tells to take out
 
-Version tags in the hero (BETA, v0.6). Numbered section labels (01 / Index). Scroll cues ("Scroll to explore"). Decorative colored dots. Pills or captions over photos, invented photo credits. Locale, clock or weather strips. Word strips under the hero ("Design. Build. Ship."). A middle dot as every separator. Neon glows, gradient text on headings, custom cursors. Hairline grids drawn for decoration. A rule under every row of a list. Grey-track progress bars as comparisons. Emoji in interface text unless the task is playful. Logo walls with a label under each logo. Poetic labels ("Field notes", "Quietly trusted by").
+Version tags in the hero (BETA, v0.6). Numbered section labels (01 / Index). Scroll cues ("Scroll to explore"). Decorative colored dots. Pills or captions over photos, invented photo credits. Locale, clock or weather strips. Word strips under the hero ("Design. Build. Ship."). A middle dot as every separator. Neon glows, gradient text on headings, custom cursors. Hairline grids drawn for decoration. A rule under every row of a list. Grey-track progress bars as comparisons. Emoji in interface text unless the task is playful. Logo walls with a label under each logo. Static tags boxed like buttons. Poetic labels ("Field notes", "Quietly trusted by").
 
 ## Redesigns
 
