@@ -49,7 +49,7 @@ Work in two passes, both before any markup.
 - **Type:** the typefaces and their roles. One family or two clearly distinct ones. The scale from `frontend-design`.
 - **Layout:** one sentence, plus an ASCII wireframe of the first screen and one section. State the alignment: left, centered or justified.
 - **Principles:** two or three lines on what makes this page unlike any other, tied to the subject list.
-- **The bold move:** the one memorable element. Everything else stays quiet.
+- **The bold move:** the one memorable element.
 
 ```
 +--------------------------------------------+
@@ -69,12 +69,12 @@ Work in two passes, both before any markup.
 
 ## 3. Rules for the page
 
-- **Spend boldness in one place.** One element is the memorable thing; everything around it is quiet and disciplined.
+- **Spend boldness in one place.** One memorable element; the rest is quiet. On a site that already has a look, keep its system and take the bold move from this page's content, such as a case study's results.
 - **Open with the subject.** The hero shows the most characteristic thing in the subject's world. A big number with a small label, supporting stats and a gradient accent is the default hero: use it only when that number is the story.
 - **Structure is information.** Borders, dividers, eyebrows, labels and numbering must encode something about the content. Numbering only for a real sequence (steps, a timeline, a ranking). Test: reorder the items; if no number becomes wrong, drop the numbers.
 - **Type treatments.** One word accented in a headline (italic, bold or a color) is a default: use it only when that word is the point, and then in the same family. All-caps labels stay within `frontend-design`'s one per three sections, and only when they say what the heading doesn't.
 - **One orchestrated motion moment.** One page-load sequence or one reveal beats scattered effects. Fade-and-slide-up on every section and hover transitions on every card read as generated. `frontend-design`'s "reveals on key sections" means two or three. Motion that answers a person's action (open, expand, confirm) is welcome when it shows what changed.
-- **Remove one accessory.** Before you finish, find the decoration that adds least and delete it.
+- **Remove one accessory:** the decoration that adds least.
 - **Words:** `plain-writing` covers the copy.
 
 ## 4. CSS specificity traps
