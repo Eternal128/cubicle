@@ -64,7 +64,7 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 - Fits the first screen: headline at most 2 lines on desktop, subtext at most 20 words, buttons visible without scrolling, top padding at most 6rem.
 - At most 4 text elements: one small label or none, headline, subtext, one primary and one secondary button. Trust logos, taglines and feature bullets go in the next section.
 - Not centered when variance is above 4: split, text left and image right, or asymmetric space. Centered suits a manifesto page.
-- A real visual, not text over a gradient blob. Full height is `min-height: 100dvh`, never `100vh`.
+- A real visual, not text over a gradient blob. With no image, the composition fills the screen (type at a scale that holds it, a color field, the first project); never half a screen left empty. Full height is `min-height: 100dvh`, never `100vh`.
 - Nav on one line at 1024px, 64-80px tall.
 
 **Sections**
