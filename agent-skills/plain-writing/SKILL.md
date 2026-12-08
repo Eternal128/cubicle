@@ -26,6 +26,7 @@ description: Writes interface copy, docs and task specs in plain words, and take
 - **One name per action through the whole flow.** The button says "Publish", the toast says "Published", the menu says "Unpublish". Never "Publish" on the button and "Your post is live" in the toast.
 - **Errors say what happened and how to fix it**, in the interface's voice. They never apologize and are never vague. "Your API key has expired. Create a new one in Settings > API keys." Not "Oops! Something went wrong." Show it next to the field it is about.
 - **Empty states invite action.** "No projects yet." plus a "Create project" button. Not a sad illustration and "Nothing here".
+- **Never send people to the address bar.** "Add ?date=2026-03-02 to the address" in an empty state or error means a control is missing. Add the link that does it ("Previous day", "Next day"), or say plainly what the page shows. URL formats belong in the README.
 - **Sentence case** for buttons, headings, labels and menus. If the project already uses another case everywhere, match it and say so in the PR body.
 - **Numerals for counts:** "8 deployments", not "eight". A non-breaking space between number and unit: `10&nbsp;MB`. Money shows 0 or 2 decimals within one view, never both.
 - **Active voice, second person.** "Install the CLI", not "The CLI will be installed". No "we" or "I" in controls.

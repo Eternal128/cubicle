@@ -71,6 +71,7 @@ Each line is a check on the code, not an intention.
 - Emoji or Unicode glyphs as icons. Use the project's icon set, one stroke weight.
 - A circle or polygon mask faking the edge of a photographed subject.
 - A modal for a task that needs neither interruption nor protected focus.
+- Copy that sends people to the address bar or a terminal ("end the address with ?date=2026-03-02") on a page they use. It is a missing control: add the link (previous day, next day, today) or say plainly what the page shows.
 - Impact or Arial Black as the display face, outside `design-directions` 16 (Retro web).
 - Eyebrow labels over headings: `frontend-design` caps them at one per three sections. Never more: over the cap is `required`, as in `design-review`.
 
