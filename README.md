@@ -14,7 +14,7 @@ Testers, auditors and a code reviewer check every change and send it back until 
 ![Node](https://img.shields.io/badge/node-%E2%89%A522.12-3c873a)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**[Live demo](https://cubicle-rho.vercel.app)** · **[Quick start](#quick-start)** · **[How it works](#how-it-works)** · **[FAQ](#faq)**
+**[Install](#install)** · **[Try it in your browser](https://cubicle-rho.vercel.app)** · **[How it works](#how-it-works)** · **[FAQ](#faq)**
 
 <br/>
 
@@ -25,26 +25,135 @@ Testers, auditors and a code reviewer check every change and send it back until 
 
 </div>
 
-## Quick start
+## Install
 
-**See it first, for free.** A simulated team builds features for a sample online store. No API key, no account, no cost:
+One command, in the repo you want the team to work on:
 
 ```bash
-npx cubicle-ai --demo
+npx cubicle-ai
 ```
 
-Your browser opens the office. Click the suggested request in the chat and watch the team plan it, build it, test it, and stop to ask you a question. A minute later, press <kbd>w</kbd> (or the clock in the top bar) to catch up on everything they did, or <kbd>r</kbd> to watch the whole session again at up to 64× speed.
-
-> Don't want to install anything? **[Open the live demo](https://cubicle-rho.vercel.app)**. It runs entirely in your browser.
-
-**Then run it on your own repo.** You need [Node.js](https://nodejs.org) 22.12+, Git, and [Claude Code](https://claude.com/claude-code) signed in:
+That's it if you already use Claude Code. The office opens in your browser, and you tell the lead what you want. Put the first request right on the line to start the team straight away:
 
 ```bash
-cd your-project
 npx cubicle-ai "Add a CONTRIBUTING.md with setup, test and PR steps"
 ```
 
-The office opens with the team already on your request, the way `claude "…"` starts Claude Code. Leave the request out to just open the office and tell the lead in the chat.
+> **Just looking?** [Try Cubicle in your browser](https://cubicle-rho.vercel.app). A simulated team builds features for a sample shop. No install, no account, no cost.
+
+### What you need
+
+| | Version | Check | Get it |
+| --- | --- | --- | --- |
+| [Node.js](https://nodejs.org) | 22.12 or newer | `node --version` | [nodejs.org](https://nodejs.org), or `brew install node` on macOS |
+| Git | any recent | `git --version` | Comes with macOS (Xcode tools) and most Linux; else [git-scm.com](https://git-scm.com) |
+| [Claude Code](https://claude.com/claude-code) | latest | `claude --version` | `npm install -g @anthropic-ai/claude-code`, then run `claude` once to sign in |
+| [GitHub CLI](https://cli.github.com) | optional | `gh auth status` | `brew install gh` or [cli.github.com](https://cli.github.com), then `gh auth login` |
+
+Claude Code is the team's brain: every agent is a Claude Code session, on your Claude plan or API key. The GitHub CLI is optional: with it, finished work arrives as pull requests; without it, it waits on local branches for you.
+
+### Step by step
+
+**1. Install Cubicle.** Install it once, so the `cubicle` command is always there and starts fast:
+
+```bash
+npm install -g cubicle-ai
+```
+
+Or skip this step and type `npx cubicle-ai` wherever this guide says `cubicle`. `npx` always runs the latest release.
+
+**2. Sign in to Claude Code,** if you haven't yet. Run `claude` once and follow the prompts. Cubicle uses the same sign-in; it never asks for a key of its own.
+
+**3. Check your machine.** In the repo you want to work on:
+
+```bash
+cd your-project
+cubicle doctor
+```
+
+```text
+  Cubicle 1.1.0: checking /Users/you/your-project
+
+  ✓ Node.js        v22.17.1
+  ✓ Git            git version 2.39.5
+  ✓ Repository     /Users/you/your-project
+  ✓ Base branch    main
+  ✓ Claude Code    2.1.334 (Claude Code)
+  ✓ Sandbox        macOS's built-in sandbox
+  ! GitHub remote  no origin remote
+      → Optional. Without it, finished work waits on local branches for you to review.
+
+  Ready, with optional extras missing (see !).
+```
+
+Every ✗ comes with the exact command or link that fixes it. Run it again until it says **Ready**.
+
+**4. Start the office.**
+
+```bash
+cubicle "Add a dark mode toggle"
+```
+
+Your browser opens the office at `http://127.0.0.1:4747`. The lead reads your repo, writes a plan, and shows it to you in **Needs you**. Click **Start** (or press <kbd>1</kbd>) and the builders get to work, each on their own branch. Nothing touches your code before you start, and nothing is ever merged without you.
+
+### By platform
+
+<details>
+<summary><b>macOS</b></summary>
+
+<br/>
+
+```bash
+brew install node gh
+npm install -g @anthropic-ai/claude-code cubicle-ai
+claude          # sign in once, then exit
+gh auth login   # optional: pull requests
+```
+
+The sandbox that contains agents' commands is built into macOS. Nothing else to install.
+
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
+
+<br/>
+
+Install Node.js 22.12+ from [nodejs.org](https://nodejs.org) or your package manager (on Ubuntu and Debian, [NodeSource](https://github.com/nodesource/distributions) has current versions). Then:
+
+```bash
+sudo apt-get install -y git bubblewrap socat
+npm install -g @anthropic-ai/claude-code cubicle-ai
+claude          # sign in once, then exit
+```
+
+`bubblewrap` and `socat` run Claude Code's sandbox, which keeps every agent's commands inside its own folder. `cubicle doctor` tells you if they're missing. If `npm install -g` fails with a permissions error, [set an npm prefix in your home folder](https://docs.npmjs.com/resolving-eacces-permissions-errors-when-installing-packages-globally) instead of using `sudo`.
+
+</details>
+
+<details>
+<summary><b>Windows</b></summary>
+
+<br/>
+
+Use [WSL2](https://learn.microsoft.com/windows/wsl/install) with Ubuntu, then follow the Linux steps inside it. Claude Code's sandbox doesn't run on Windows itself. Cubicle hasn't been tested on Windows yet: reports are welcome.
+
+</details>
+
+### Update or remove
+
+```bash
+npm install -g cubicle-ai@latest   # update
+npm uninstall -g cubicle-ai        # remove
+```
+
+With `npx`, use `npx cubicle-ai@latest` to be sure you get the newest release. Cubicle keeps its state in `.cubicle/` in each repo, hidden from `git status`. Delete that folder to start a repo fresh.
+
+### More ways to run it
+
+- **From your own Claude Code:** `claude mcp add cubicle -- cubicle mcp` (or `-- npx -y cubicle-ai mcp`), then ask Claude to "have the team add dark mode". See [Hand work to the team from Claude Code](#hand-work-to-the-team-from-claude-code).
+- **On an Anthropic API key** instead of a Claude plan: see [Running on an API key](#running-on-an-api-key).
+- **On OpenAI's Codex CLI** (experimental): see [Using Codex](#using-codex-instead-of-claude-code-experimental).
 
 ## Why Cubicle
 
@@ -92,7 +201,7 @@ For the full picture (request flow, every tool, design decisions and code layout
 | **Vint** | Accessibility auditor | Checks UI changes against WCAG |
 | **Donald** | Performance auditor | Reads changes that could make things slower |
 
-The lead and two builders start by default. Hire checkers, rename people, add builders and pick models in **Settings** (press <kbd>,</kbd>). The demo comes with everyone.
+The lead and two builders start by default. Hire checkers, rename people, add builders and pick models in **Settings** (press <kbd>,</kbd>). The [browser demo](https://cubicle-rho.vercel.app) comes with everyone.
 
 ## See it
 
@@ -119,38 +228,9 @@ There was no GitHub remote, so each finished task waited on its own local branch
 | **Click anyone** to see what they did, message them, or run a command in their desk | **The task board** shows every task's spec, its checks and its pull request |
 | ![Ada's drawer: status, spend, current task, a console and her activity](docs/screenshots/agent-drawer.png) | ![The task board, from backlog to done, with QA and review results on each card](docs/screenshots/task-board.png) |
 
-## Use it on your repo
+## Use it
 
-### 1. Install
-
-```bash
-npm install -g cubicle-ai
-```
-
-Or skip installing and use `npx cubicle-ai` each time.
-
-| You need | Why |
-| --- | --- |
-| [Node.js](https://nodejs.org) 22.12+ | Runs Cubicle |
-| Git | Branches and worktrees |
-| [Claude Code](https://claude.com/claude-code), signed in | The agents' brains |
-| [GitHub CLI](https://cli.github.com) (`gh`), signed in | Optional. Opens pull requests. Without it, finished work waits on local branches for you |
-
-### 2. Check your setup
-
-```bash
-cubicle doctor
-```
-
-It checks everything above and tells you exactly how to fix anything missing.
-
-### 3. Start the office
-
-```bash
-cubicle
-```
-
-Or put the first request right on the command line: `cubicle "Add a dark mode toggle"`.
+Start the office in any git repo with `cubicle`, or put the first request on the line: `cubicle "Add a dark mode toggle"`.
 
 | Option | What it does |
 | --- | --- |
@@ -158,7 +238,6 @@ Or put the first request right on the command line: `cubicle "Add a dark mode to
 | `--port <n>` | Port for the office (default 4747, or the next free one) |
 | `--repo <path>` | Work on another repo (default: the current folder) |
 | `--branch <name>` | Ship the request as one ticket on your branch (see below) |
-| `--demo` | The simulated team. No API key, no cost |
 | `--no-open` | Don't open the browser |
 
 Tell Dr. Deadline what you'd like built. The lead shows you its plan in **Needs you** first, like Claude Code does: click **Start** (or press <kbd>1</kbd>) to hand out the tasks, or type what to change. Nobody touches the code until you start. Questions from the team come with choices you can click.
@@ -175,7 +254,9 @@ cubicle --branch feature/PROJ-123-add-retry "PROJ-123: Retry failed uploads thre
 
 The lead splits the ticket into parts, and the builders build them at the same time, each in their own copy. Cubicle folds each finished part into your branch, then checks the whole branch (QA, auditors, review) and opens **one** pull request for it. If two parts change the same lines, the builder of the second part resolves the conflict. Cubicle makes the branch from your base branch, or uses it if it's already on GitHub. Switch your own copy off it first: Cubicle never works in your copy. See [ADR 023](docs/decisions/023-tickets.md).
 
-**Or hand work to the team from your own Claude Code.** Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
+### Hand work to the team from Claude Code
+
+Keep working in Claude Code as usual, and give the team the bigger jobs. Connect it once, in your project folder:
 
 ```bash
 claude mcp add cubicle -- npx -y cubicle-ai mcp
@@ -348,7 +429,7 @@ What leaves your machine (no telemetry, ever), how each agent is contained, and 
 ## FAQ
 
 **What does it cost?**
-Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The default `economy` cost profile runs every role on Sonnet except the security audit, which stays on Opus. On Cubicle's benchmark it did every task the all-Opus team did, for about half the cost. Each builder and checker also starts every new task with a fresh session, so it doesn't pay to re-read old ones. Set `"costProfile": "max"` for every agent on the top model. The demo costs nothing.
+Cubicle is free and MIT-licensed. The agents are Claude Code, so they use your Claude subscription or API key, as Claude Code does on its own. Every agent has a spending cap ($1 per turn and $5 in total by default), and the top bar shows the running total. The default `economy` cost profile runs every role on Sonnet except the security audit, which stays on Opus. On Cubicle's benchmark it did every task the all-Opus team did, for about half the cost. Each builder and checker also starts every new task with a fresh session, so it doesn't pay to re-read old ones. Set `"costProfile": "max"` for every agent on the top model. The [browser demo](https://cubicle-rho.vercel.app) costs nothing.
 
 **Does my code leave my machine?**
 Cubicle runs locally and sends nothing anywhere: no account, no telemetry. The agents are Claude Code, which sends what it reads to Anthropic to do its work, just as when you use Claude Code yourself. Branches and pull requests go to your GitHub. The hosted demo runs entirely in your browser, and a test checks it makes no API calls.
@@ -394,7 +475,7 @@ Contributions are welcome. To run it from source:
 git clone https://github.com/Eternal128/cubicle.git
 cd cubicle
 npm install      # installs, builds, and turns on the git hooks
-npm run dev      # the demo with hot reload: http://localhost:5173
+npm run dev      # the simulated team with hot reload: http://localhost:5173
 npm test         # unit, integration and system tests
 ```
 
