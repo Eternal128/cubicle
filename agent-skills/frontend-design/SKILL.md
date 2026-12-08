@@ -66,7 +66,7 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 - Fits the first screen: headline at most 2 lines on desktop, subtext at most 20 words, buttons visible without scrolling, top padding at most 6rem.
 - At most 4 text elements: one small label or none, headline, subtext, one button pair (a primary and a secondary). Trust logos, taglines and feature bullets go in the next section.
 - Not centered when variance is above 4: split, text left and image right, or asymmetric space. Centered suits a manifesto page.
-- A real visual, not text over a gradient blob. With no image, the composition fills the screen (type at a scale that holds it, a color field, the first project); never half a screen left empty. Full height is `min-height: 100dvh`, never `100vh`.
+- A real visual, not text over a gradient blob. With no photo, the plan's bold move is the visual (a labelled example from the subject, drawn large), or type that holds the screen. Never half a screen empty. Full height is `min-height: 100dvh`, never `100vh`.
 - Nav on one line at 1024px, 64-80px tall.
 
 **Sections**
@@ -98,7 +98,7 @@ Before markup, write the tokens (CSS custom properties, or the project's theme).
 
 ## 7. AI tells to take out
 
-Version tags in the hero (BETA, v0.6). Numbered section labels (01 / Index). Scroll cues ("Scroll to explore"). Decorative colored dots. Pills or captions laid over photos, and invented photo credits. Locale, clock or weather strips. Word strips under the hero ("Design. Build. Ship."). A middle dot as every separator. Neon glows, gradient text on headings, custom cursors. Hairline grids drawn for decoration. A rule under every row of a list. Grey-track progress bars as comparisons. Emoji in interface text unless the task is playful. Logo walls with a label under each logo. Poetic labels ("Field notes", "Quietly trusted by").
+Version tags in the hero (BETA, v0.6). Numbered section labels (01 / Index). Scroll cues ("Scroll to explore"). Decorative colored dots. Pills or captions over photos, invented photo credits. Locale, clock or weather strips. Word strips under the hero ("Design. Build. Ship."). A middle dot as every separator. Neon glows, gradient text on headings, custom cursors. Hairline grids drawn for decoration. A rule under every row of a list. Grey-track progress bars as comparisons. Emoji in interface text unless the task is playful. Logo walls with a label under each logo. Poetic labels ("Field notes", "Quietly trusted by").
 
 ## Redesigns
 

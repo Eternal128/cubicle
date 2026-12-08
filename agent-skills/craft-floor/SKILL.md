@@ -78,7 +78,7 @@ Score five dimensions from 0 to 4:
 | Dimension | What decides it |
 |---|---|
 | Readability | Contrast in both themes, body size, measure, line height, tracking, display cap, type steps |
-| Layout | Spacing scale, group spacing, heading spacing, alignment, the item and option counts, refuse-list hits |
+| Layout | Spacing scale, group spacing, heading spacing, alignment, the item and option counts, refuse-list hits, a first screen with no empty half |
 | States | Every control and view state, button and error wording |
 | System | Tokens instead of raw values, dark theme defined, browser surfaces themed, one icon family |
 | Responsive | 320 to 1440px without fixed widths or overflow, target sizes, touch paths, text at 200% zoom (no fixed `px` heights on text boxes) |

@@ -31,7 +31,7 @@ AI design falls into these whatever the subject. Each fits some brief, but by ha
 | 4 | SaaS card kit | identical rounded cards, the same radius on everything, `rgba(0,0,0,.1)` shadow under each, gradient washes as decoration |
 | 5 | Template chrome | tracked ALL-CAPS eyebrow over every heading, meta joined with ` · `, labels built as "WORD", a spaced dash, then a fragment, `#111` standing in for black, mono for small labels, `→` after link text |
 
-Use one only when the brief asks for it, in its own words or for a reason only that look serves. Where the brief leaves an axis free (color, type, layout), don't spend that freedom on a cluster. To agree with the other skills: cluster 4 is identical cards with one radius and one black-based shadow on every piece of content, so `frontend-design`'s one radius system still holds; mono labels belong to directions 1, 3 and 9, so with the brief's reason for one they are its recipe, not chrome. A `style-recipes` recipe chosen from the brief brings its own tokens.
+Use one only when the brief asks for it, in its own words or for a reason only that look serves. Where the brief leaves an axis free (color, type, layout), don't spend that freedom on a cluster. Cluster 4 means identical cards, one radius and one black shadow on all content, so `frontend-design`'s one radius system still holds; mono labels belong to directions 1, 3 and 9. A `style-recipes` recipe chosen from the brief brings its own tokens.
 
 **Directions that sit close to a cluster.** `design-directions` 4 (warm editorial paper) is near cluster 1, 2 (midnight product) near cluster 2, and 5 (broadsheet) near cluster 3. Pick one only with a reason from the brief, written as the brief's words: "Direction: 4, because the brief says 'quiet and literary' and readers come for long essays." A reason that fits any page ("it feels premium", "it's modern") is not one: pick another direction. Then move off the cluster's exact defaults:
 
@@ -69,7 +69,7 @@ Work in two passes, both before any markup.
 
 ## 3. Rules for the page
 
-- **Spend boldness in one place.** One memorable element; the rest is quiet. On a site that already has a look, keep its system and take the bold move from this page's content, such as a case study's results.
+- **Spend boldness in one place.** One memorable element; the rest is quiet. On a landing or home page it sits on the first screen, large: at body size below the fold it is a detail. On a site that already has a look, keep its system and take the bold move from this page's content, such as a case study's results.
 - **Open with the subject.** The hero shows the most characteristic thing in the subject's world. A big number with a small label, supporting stats and a gradient accent is the default hero: use it only when that number is the story.
 - **Structure is information.** Borders, dividers, eyebrows, labels and numbering must encode something about the content. Numbering only for a real sequence (steps, a timeline, a ranking). Test: reorder the items; if no number becomes wrong, drop the numbers.
 - **Type treatments.** One word accented in a headline (italic, bold or a color) is a default: use it only when that word is the point, and then in the same family. All-caps labels stay within `frontend-design`'s one per three sections, and only when they say what the heading doesn't.
@@ -91,7 +91,7 @@ For each component class, find every rule that matches it and confirm which wins
 1. After the design read and direction, write the plan and review it (section 2).
 2. Build with `frontend-design`.
 3. **Self-critique by reading.** No browser: read the markup and CSS as a checker would:
-   - The first screen: is the bold move the subject's, not a template's?
+   - The first screen: is the bold move on it, large, and the subject's, not a template's? Is half of it empty?
    - The tokens: do the hex values match the plan, with one accent?
    - Search the styles and markup for each cluster's fingerprints in the table. Every hit needs a reason from the brief.
    - List each animation and its trigger. More than one page-load moment, or reveals on over three sections: cut back.
@@ -106,7 +106,7 @@ You read; you never edit or run anything.
 
 1. `get_my_task`: read the brief and the PR body's plan. No plan in the body is itself a finding.
 2. Read the tokens and styles first, then the hero's markup, then each section.
-3. Check: the code matches the plan; the direction's reason comes from the brief; each cluster present was asked for; `frontend-design`'s rules hold (one accent, one radius system, the hero limits, no three equal cards, labels within one per three sections, contrast in both themes, reduced motion, the 768px rule, no em or en dashes); numbering only on sequences; one orchestrated motion moment; no specificity conflicts.
+3. Check: the code matches the plan; the bold move is on the first screen and no half of it is empty; the direction's reason comes from the brief; each cluster present was asked for; `frontend-design`'s rules hold (one accent, one radius system, the hero limits, no three equal cards, labels within one per three sections, contrast in both themes, reduced motion, the 768px rule, no em or en dashes); numbering only on sequences; one orchestrated motion moment; no specificity conflicts.
 4. Grade:
 
    | Finding | Severity | Axis |

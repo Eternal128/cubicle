@@ -30,7 +30,7 @@ description: Gives the concrete rules that make a web UI feel finished: focus, h
 
 **Targets and touch**
 - Hit target at least 24x24px. A smaller visual (a 16px icon) gets a bigger hit area through padding or a pseudo-element. On touch, `@media (pointer: coarse)`, aim for 44x44px.
-- A checkbox or radio and its label are one hit target. If it looks clickable, it is.
+- A checkbox or radio and its label are one hit target. If it looks clickable, it is; static tags don't wear button borders.
 - `touch-action: manipulation` on controls. Set `-webkit-tap-highlight-color` on purpose (transparent, plus your own `:active` style).
 - Inputs at least 16px font on mobile, so iOS doesn't zoom on focus. Never disable zoom: no `user-scalable=no`, no `maximum-scale=1`.
 - Modals and drawers: `overscroll-behavior: contain`.
