@@ -54,6 +54,14 @@ describe("cost profiles", () => {
     expect(sendBacks({ qa: qa(false) })).toBe(1);
     expect(sendBacks({ qa: qa(true), reviews: { review: review(2), security: review(1) } })).toBe(3);
   });
+
+  it("count the human's comments and pull request review comments as a send-back while the builder is on them", () => {
+    expect(sendBacks({ sentBack: "Your comments" })).toBe(1);
+    expect(sendBacks({ sentBack: "Review feedback", reviews: { review: review(1) } })).toBe(2);
+    expect(sendBacks({ sentBack: "Failing CI" })).toBe(0);
+    expect(sendBacks({ sentBack: "Merge conflicts" })).toBe(0);
+    expect(turnSpend({ role: "worker", profile: "economy", sendBacks: sendBacks({ sentBack: "Your comments" }) }).effort).toBe("medium");
+  });
 });
 
 describe("the Claude Code command", () => {

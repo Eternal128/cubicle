@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- In the `economy` and `balanced` profiles, a builder now steps up its effort when you send work back with your comments, or when review comments on the pull request send it back, as it already did for a checker's send-back. Before, your comments came back to a builder still on its lowest effort.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.
