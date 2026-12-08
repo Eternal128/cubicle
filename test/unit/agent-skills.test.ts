@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/app.js";
 import { briefFor } from "../../src/server/core/prompts.js";
 import { summarizeTool } from "../../src/server/runtime/stream-parser.js";
-import { AGENT_SKILL_NAMES, packSkillId, skillsFor } from "../../src/shared/agent-skills.js";
+import { AGENT_SKILL_NAMES, type AgentSkill, packSkillId, skillsFor } from "../../src/shared/agent-skills.js";
 import { SKILL_KEYS } from "../../src/shared/skills.js";
 import type { Agent } from "../../src/shared/types.js";
 
@@ -156,6 +156,33 @@ describe("the briefs", () => {
   it("makes loading a skill a step in a builder's task, not just a suggestion", () => {
     expect(briefFor(worker("frontend"), ctx)).toMatch(/1\. get_my_task[^\n]*Then load the skill that fits the task with the Skill tool \(cubicle:frontend-ui-engineering if nothing fits better\) before you change anything\./);
     expect(briefFor(worker(null), { ...ctx, skills: false })).not.toContain("Then load the skill");
+  });
+
+  it("names the skill for each moment that needs one, only to agents that have it", () => {
+    const frontend = briefFor(worker("frontend"), ctx);
+    expect(frontend).toMatch(/1\. get_my_task[^\n]*load cubicle:frontend-design, then cubicle:design-directions, then cubicle:design-review: pick a direction/);
+    expect(frontend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. On UI work, also load cubicle:craft-floor and score the page\. open_pull_request/);
+    expect(frontend).toContain("Load cubicle:receiving-review first. Make the changes");
+
+    const backend = briefFor(worker("backend"), ctx);
+    expect(backend).toMatch(/5\. Load cubicle:verification-before-done and rerun every check you claim\. open_pull_request/);
+    expect(backend).not.toContain("cubicle:design-review");
+    expect(backend).not.toContain("cubicle:craft-floor");
+
+    const qa = briefFor({ ...worker(null), role: "qa" }, ctx);
+    expect(qa).toMatch(/2\. Load cubicle:bug-hunt to find what is likely broken\. Write tests/);
+    expect(qa).toMatch(/5\. Load cubicle:verification-before-done before you report\. report_tests/);
+
+    const reviewer = briefFor({ ...worker(null), role: "reviewer" }, ctx);
+    expect(reviewer).toContain("Load cubicle:code-review-and-quality, then cubicle:bug-hunt before you judge. If the change is a page people judge by its look, also load cubicle:design-review, then cubicle:craft-floor.");
+    expect(briefFor({ ...worker(null), role: "security" }, ctx)).toContain("Load cubicle:security-review, then cubicle:threat-modeling before you judge.");
+
+    // Every skill a step names is one that role really has.
+    for (const agent of [lead, worker("frontend"), worker("backend"), worker("docs"), ...checkerRoles.map((role) => ({ ...worker(null), role }))]) {
+      for (const [, skill] of briefFor(agent, ctx).matchAll(/load (?:cubicle:)?([a-z-]+)/gi)) {
+        if (AGENT_SKILL_NAMES.includes(skill as AgentSkill)) expect(skillsFor(agent), `${agent.role}: ${skill}`).toContain(skill);
+      }
+    }
   });
 
   it("leaves the skills out when they're turned off", () => {

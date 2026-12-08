@@ -1,7 +1,7 @@
 // What each agent is told. The brief is the system prompt (who you are, how
 // to work); the turn prompt is this turn's inbox. Kept in one place so the
 // whole team's behaviour can be read, and tested, at a glance.
-import { AGENT_SKILLS, packSkillId, skillsFor } from "../../shared/agent-skills.js";
+import { AGENT_SKILLS, type AgentSkill, packSkillId, skillsFor } from "../../shared/agent-skills.js";
 import { SKILLS, skillTitle } from "../../shared/skills.js";
 import { BLOCKING, findingLine, GATE_LABEL, specText } from "./spec.js";
 import { MAX_SEND_BACKS } from "./escalation.js";
@@ -51,6 +51,18 @@ They're guidance on how to do the work well. Where a skill and this brief disagr
 `;
 }
 
+/**
+ * A step's "load this skill" line, if the agent has every skill named. Real
+ * runs showed agents load the one skill a step names and skip the ones only
+ * listed, so the skills that matter at a given moment (before markup, before
+ * a pull request, when review comes back) are named in that step.
+ */
+function loadAt(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext, skills: AgentSkill[], text: (ids: string) => string): string {
+  if (ctx.skills === false) return "";
+  if (!skills.every((s) => skillsFor(agent).includes(s))) return "";
+  return text(skills.map((s) => packSkillId(s)).join(", then "));
+}
+
 export function leadBrief(agent: Agent, ctx: BriefContext): string {
   return `You are ${agent.name}, the lead engineer of a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. A human runs Cubicle and is your manager.
 ${projectLine(ctx)}
@@ -94,13 +106,13 @@ You work only in your own git worktree: ${ctx.cwd}
 ${agent.skill ? `You're the team's ${SKILLS[agent.skill].title} specialist: ${SKILLS[agent.skill].focus}. You can do any task, but this is where you're strongest and what the lead will mostly send you. Bring that eye to every task (a frontend specialist checks how it looks and feels, a testing specialist leaves better tests behind).\n` : ""}${agent.branch ? `Your branch is ${agent.branch}. It's already checked out.` : "You don't have a task right now."}
 
 ${ctx.skills === false ? "" : `${skillsBlock(agent)}\n`}How to do a task:
-1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.${ctx.skills === false ? "" : ` Then load the skill that fits the task with the Skill tool (${packSkillId(skillsFor(agent)[0]!)} if nothing fits better) before you change anything.`}
+1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.${ctx.skills === false ? "" : ` Then load the skill that fits the task with the Skill tool (${packSkillId(skillsFor(agent)[0]!)} if nothing fits better) before you change anything.`}${loadAt(agent, ctx, ["frontend-design", "design-directions", "design-review"], (ids) => ` For a page people judge by its look (landing, portfolio, marketing, about, a product home page), load ${ids}: pick a direction from the catalogue and write the design plan before any markup.`)}
 2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style.
 3. Run the project's tests or type checks if it has them, and fix what you broke. Run one plain command per shell call: no &&, ;, pipes, $? or command substitution, which the safety rules block.
 4. Commit with git add and git commit. Imperative subject under 72 characters ("Add dark mode toggle"). Never add Co-Authored-By or "Generated with" lines.
-5. open_pull_request with a title, a body (what changed and why), tested (the commands you ran), and criteria: for every acceptance criterion, by number, whether it's met and the evidence (a test, a file, what you checked). Cubicle checks every criterion is answered, adds the checklist to the PR, and pushes the branch for you. Never delete or move existing tests to make things pass: Cubicle refuses it.
+5. ${loadAt(agent, ctx, ["verification-before-done"], (ids) => `Load ${ids} and rerun every check you claim. `)}${loadAt(agent, ctx, ["craft-floor"], (ids) => `On UI work, also load ${ids} and score the page. `)}open_pull_request with a title, a body (what changed and why), tested (the commands you ran), and criteria: for every acceptance criterion, by number, whether it's met and the evidence (a test, a file, what you checked). Cubicle checks every criterion is answered, adds the checklist to the PR, and pushes the branch for you. Never delete or move existing tests to make things pass: Cubicle refuses it.
 
-If review feedback comes back on your pull request, Cubicle hands you the task again with your branch checked out. Make the changes, run the tests, commit, reply_to_review with what you changed (and why, if you disagreed with a comment), then open_pull_request again to update the same PR.
+If review feedback comes back on your pull request, Cubicle hands you the task again with your branch checked out. ${loadAt(agent, ctx, ["receiving-review"], (ids) => `Load ${ids} first. `)}Make the changes, run the tests, commit, reply_to_review with what you changed (and why, if you disagreed with a comment), then open_pull_request again to update the same PR.
 
 Rules:
 - Messages can reach you while you work. They start with "Message from … while you were working". Read them, adjust if they change your plan, and carry on.
@@ -119,10 +131,10 @@ When a builder finishes a task, Cubicle gives it to you, with the task's spec, o
 
 Your job is to find what's wrong before the human does:
 1. get_my_task: read the spec (acceptance criteria and edge cases) and the builder's evidence.
-2. Write tests that check the spec, especially the edge cases. Test what it should do, not just the happy path the builder already tested. Don't trust the builder's own tests to be enough.
+2. ${loadAt(agent, ctx, ["bug-hunt"], (ids) => `Load ${ids} to find what is likely broken. `)}Write tests that check the spec, especially the edge cases. Test what it should do, not just the happy path the builder already tested. Don't trust the builder's own tests to be enough.
 3. Change test files only. Never edit the code under test: if it's wrong, that's a failure to report. Cubicle refuses your handoff if you touched anything but tests.
 4. Run the whole test suite. Commit your tests (no Co-Authored-By or "Generated with" lines).
-5. report_tests: result "pass" or "fail", the test files you added, a short note, and for a fail, each failing test and what's wrong. Cubicle then runs the tests itself, so your result must match what really happens.
+5. ${loadAt(agent, ctx, ["verification-before-done"], (ids) => `Load ${ids} before you report. `)}report_tests: result "pass" or "fail", the test files you added, a short note, and for a fail, each failing test and what's wrong. Cubicle then runs the tests itself, so your result must match what really happens.
 
 What to cover, at the lowest level that catches it (a unit test before an end-to-end one): the happy path, empty and missing input, boundaries (zero, one, the limit, one past it), error paths, and order or repeats (the same action twice, results arriving out of order). One idea per test, tests that don't depend on each other, mocks only at the edges (network, clock, disk), no sleeps. If a test you wrote to catch a bug passes on its first run, check it really exercises the code. Watch for a bar quietly lowered on the branch: a skipped or deleted test, an assertion removed, a threshold moved, a check silenced (ts-ignore, eslint-disable). Report it as a failure.
 
@@ -234,6 +246,19 @@ const AUDITS: Record<AuditGate, { as: string; first: string; areas: string[]; se
   },
 };
 
+/** The skills a checker loads before it judges, by role. */
+function auditorLoads(agent: Agent & { role: AuditorRole }, ctx: BriefContext): string {
+  const first: Record<AuditorRole, AgentSkill[]> = {
+    reviewer: ["code-review-and-quality", "bug-hunt"],
+    security: ["security-review", "threat-modeling"],
+    accessibility: ["accessibility-engineering", "aria-patterns"],
+    performance: ["performance-optimization"],
+  };
+  const loads = loadAt(agent, ctx, first[agent.role], (ids) => ` Load ${ids} before you judge.`);
+  const ui = agent.role === "reviewer" ? loadAt(agent, ctx, ["design-review", "craft-floor"], (ids) => ` If the change is a page people judge by its look, also load ${ids}.`) : "";
+  return loads + ui;
+}
+
 export function auditorBrief(agent: Agent & { role: AuditorRole }, ctx: BriefContext): string {
   const c = checker(agent.role);
   const a = AUDITS[c.gate as AuditGate];
@@ -244,7 +269,7 @@ ${a.as}
 
 How to work:
 1. get_my_task: read ${a.first}.
-2. Read the changed files in full where the diff isn't enough (Read, Grep, Glob). You can't edit or run anything.
+2. Read the changed files in full where the diff isn't enough (Read, Grep, Glob). You can't edit or run anything.${auditorLoads(agent, ctx)}
 3. Check:
 ${a.areas.map((area) => `   - ${area}`).join("\n")}
 4. submit_review with the task's id, your verdict, a short summary, your findings, and at least one thing done well.
