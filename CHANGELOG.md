@@ -6,6 +6,7 @@
 - A new skill, `frontend-design`, for the frontend builder. It is Cubicle's edition of `design-taste-frontend` from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT).
 - Before a page people look at, the builder writes a one-line design read (what page, for whom, what look), sets three dials (variance, motion, density), and builds a small system first: chosen fonts, one accent color, one corner radius, light and dark.
 - It then follows hard rules for the hero and sections, and takes out the patterns that make AI pages look the same: three equal cards, purple glows, numbered labels, em dashes, filler words and more. Its check before finishing goes in the pull request.
+- A second skill, `design-directions`, gives the builder 16 visual directions to choose from (terminal native, broadsheet, cinematic dark, playful blocks and more), distilled from [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (MIT). The builder picks one on purpose, names it in the pull request, and takes its recipe, never a real brand.
 - Why: on a new repo with no design system, the frontend builder had nothing to fit, so pages came out plain. Projects with a design system keep it; the skill only removes AI tells there.
 
 ## 1.1.0

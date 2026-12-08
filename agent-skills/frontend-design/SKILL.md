@@ -27,6 +27,8 @@ AI pages look alike because the model jumps to a default look. Read first:
 
 Write one line and put it first in the PR body: "Design read: <page kind> for <audience>, in a <vibe> language, leaning toward <aesthetic>." For example: "Design read: designer portfolio for hiring managers, calm and editorial, leaning toward large sans type, an asymmetric grid and restrained motion."
 
+Then load `cubicle:design-directions`, pick one of its directions on purpose, and name it on the next line. The direction sets your fonts, palette and shape; the rules below still apply.
+
 If two readings give very different pages and the task doesn't settle it, ask one question with `ask_human`, with choices ("Calm and editorial, or bold and experimental?"), and end your turn. If you can infer it, don't ask.
 
 ## 2. Set three dials
@@ -106,7 +108,7 @@ Decide first: keep the brand, or a new look on the same content. Keep URLs, anch
 
 You have no browser, so read your markup and CSS the way a checker would:
 
-- Design read and dials are in the PR body.
+- Design read, direction and dials are in the PR body.
 - One accent, one radius system, one theme per page, both themes defined.
 - The hero fits: two-line headline, 20-word subtext, buttons visible, four text elements at most.
 - No repeated layout family, no three equal cards, labels within one per three sections, bento cells equal to items.
@@ -120,4 +122,4 @@ If a line fails, fix it before `open_pull_request`.
 
 ## Done when
 
-The `open_pull_request` body has, beside what `frontend-ui-engineering` asks: the design read, the dials, the fonts and palette and why, every placeholder image and any font loaded from the web, and a note that nothing was checked in a browser.
+The `open_pull_request` body has, beside what `frontend-ui-engineering` asks: the design read, the direction, the dials, the fonts and palette and why, every placeholder image and any font loaded from the web, and a note that nothing was checked in a browser.

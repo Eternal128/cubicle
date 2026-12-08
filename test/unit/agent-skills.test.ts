@@ -29,6 +29,7 @@ describe("who gets which skills", () => {
     expect(skillsFor(worker("frontend"))).toEqual([
       "frontend-ui-engineering",
       "frontend-design",
+      "design-directions",
       "accessibility-engineering",
       "incremental-implementation",
       "test-driven-development",
@@ -62,7 +63,7 @@ describe("the skill files", () => {
     expect(front, "frontmatter: name, then description").not.toBeNull();
     expect(front![1]).toBe(skill);
     expect(front![2]!.length).toBeLessThanOrEqual(1024);
-    expect(text).toMatch(/Cubicle's edition of .*(addyosmani\/agent-skills|Leonxlnx\/taste-skill).*\(MIT\)/);
+    expect(text).toMatch(/Cubicle's edition of .*(addyosmani\/agent-skills|Leonxlnx\/taste-skill|VoltAgent\/awesome-design-md).*\(MIT\)/);
     expect(text).toMatch(/brief/);
     expect(Buffer.byteLength(text)).toBeLessThan(12_000);
   });
@@ -147,6 +148,23 @@ describe("the skills are where the package expects them", () => {
       expect(text, rule).toContain(rule);
     }
     expect(text).not.toMatch(/[\u2013\u2014]/);
+  });
+
+  it("keeps design-directions varied and brand-free", () => {
+    const text = read("design-directions");
+    const directions = text.match(/^\*\*\d+\. [^*]+\*\*/gm) ?? [];
+    expect(directions.length).toBeGreaterThanOrEqual(12);
+    for (const rule of ["How to pick", "Direction:", "Never copy a brand", "least likely"]) expect(text, rule).toContain(rule);
+    for (const block of text.split(/^\*\*\d+\. /m).slice(1)) {
+      for (const part of ["Fits:", "Type:", "Color:", "Shape:", "Signature:"]) expect(block, `${block.slice(0, 30)}: ${part}`).toContain(part);
+    }
+    expect(text).not.toMatch(/[\u2013\u2014]/);
+    expect(read("frontend-design")).toContain("cubicle:design-directions");
+  });
+
+  it("keeps the awesome-design-md notice with the skill drawn from it", () => {
+    expect(read("design-directions")).toContain("VoltAgent/awesome-design-md (MIT)");
+    expect(readFileSync(join(SOURCE, "design-directions", "LICENSE"), "utf8")).toContain("Copyright (c) 2026 VoltAgent");
   });
 
   it("keeps the taste-skill notice with the skill drawn from it", () => {

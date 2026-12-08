@@ -1,6 +1,6 @@
 # The agents' skills
 
-These are the skills Cubicle's agents load while they work: Cubicle's editions of [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, see [LICENSE](LICENSE)), rewritten from commit `e997ac5` (v0.6.18). One more, `frontend-design`, is Cubicle's edition of `design-taste-frontend` from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT, see [its LICENSE](frontend-design/LICENSE)), rewritten from the version of December 2026.
+These are the skills Cubicle's agents load while they work: Cubicle's editions of [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (MIT, see [LICENSE](LICENSE)), rewritten from commit `e997ac5` (v0.6.18). One more, `frontend-design`, is Cubicle's edition of `design-taste-frontend` from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT, see [its LICENSE](frontend-design/LICENSE)), rewritten from the version of December 2026. And `design-directions` is Cubicle's edition of [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (MIT, see [its LICENSE](design-directions/LICENSE)), distilled from commit `7bbe41f`.
 
 Each folder is a Claude Code skill: a `SKILL.md` with a name, a one-line description, and the method. Cubicle gives every agent a pack of just its role's skills with `--plugin-dir`. The agent sees each skill's description, and loads the full text with the Skill tool when the work calls for it. Why it works this way: [ADR 024](../docs/decisions/024-agent-skills.md).
 
@@ -12,7 +12,7 @@ The list lives in [`src/shared/agent-skills.ts`](../src/shared/agent-skills.ts).
 | --- | --- |
 | Lead | planning-and-task-breakdown, api-and-interface-design |
 | Every builder | incremental-implementation, test-driven-development, debugging-and-error-recovery, code-simplification |
-| Frontend builder | + frontend-ui-engineering, frontend-design, accessibility-engineering |
+| Frontend builder | + frontend-ui-engineering, frontend-design, design-directions, accessibility-engineering |
 | Backend builder | + api-and-interface-design, security-and-hardening, observability-and-instrumentation |
 | Testing builder | + test-engineering |
 | DevOps builder | + ci-cd-and-automation, security-and-hardening |
@@ -42,6 +42,8 @@ So each edition keeps the source's method and its concrete checks (thresholds, c
 
 `frontend-ui-engineering` says how to build UI that fits a project's design system. On a new page with no system, that left builders with nothing to fit, so they shipped plain, safe pages. `frontend-design` fills that gap. It keeps the source's method: a one-line design read before any code, three dials (variance, motion, density) set from the kind of page, one accent and one radius system, hero and layout rules, a list of AI tells, and a check before finishing. It drops what Cubicle's agents can't or mustn't do: install React, Tailwind, Motion, GSAP or icon packages, use an image generator, or check the page in a browser. The rules are written in plain CSS terms, so they fit any stack. Why: [ADR 026](../docs/decisions/026-design-taste.md).
 
+Taste alone still tends toward one look. `design-directions` gives the builder 16 to choose from: monochrome precision, midnight product, terminal native, warm editorial paper, broadsheet, report cover, fashion austerity, cinematic dark, ruled spec sheet, soft atmosphere, playful blocks, bold friendly money, memo on tinted paper, enterprise trust, photo-first marketplace and retro web. Each is a family several real sites share in awesome-design-md's 134 DESIGN.md files, written as a recipe: when it fits, type, color, shape, layout and one signature move. The source files are 4 MB of single brands; the edition keeps the families and drops the brands. Agents take a recipe, never a company's name, logo, fonts or signature color.
+
 ## Left out
 
 | Skill | Why |
@@ -63,3 +65,5 @@ So each edition keeps the source's method and its concrete checks (thresholds, c
 4. Update the commit here and in `THIRD_PARTY_NOTICES.md`.
 
 For `frontend-design`, read what changed in `skills/taste-skill/SKILL.md` upstream, and carry over rules about taste, not about a stack. Keep it under the size the test allows.
+
+For `design-directions`, read the DESIGN.md files added upstream since `7bbe41f`. Add a direction only when several sites share a look none of the 16 covers, and keep every direction's five parts.

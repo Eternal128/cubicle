@@ -13,11 +13,12 @@ The reason was in the frontend builder's skills. `frontend-ui-engineering` says 
 1. **An edition, like the others.** `agent-skills/frontend-design/SKILL.md` keeps the method and the concrete rules: the one-line design read, the dials and their presets, type, color, shape and theme rules, hero and layout rules, image rules, motion with a reason, copy rules and the AI tells, and the check before finishing. It drops what doesn't fit Cubicle: stack choices, code for animation libraries, design-system install commands, and the image generator. Rules are in plain CSS terms, so they work in any stack. It is under 12 KB, like every skill.
 2. **Frontend builders only.** It joins the frontend specialty, after `frontend-ui-engineering`, which now tells the builder to load it for a page people look at, or when the project has no tokens yet. A project with a design system keeps its own; the skill then only removes AI tells.
 3. **What it decides goes in the pull request.** The design read, the dials, the fonts and palette, and any placeholder image or web font are in the PR body, so the human sees the direction at review.
-4. **Its core can't be trimmed by accident.** A test checks that the skill still holds its main rules and has no em or en dash.
+4. **Many looks, not one.** Taste rules alone pull every page toward the same "good" look. A second edition, `agent-skills/design-directions/SKILL.md`, from [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) (MIT), gives 16 directions, each a family several real sites share, written as a recipe (fits, type, color, shape, layout, signature). The builder lists two or three that fit the read, picks the one a template would least likely produce (the plainest for trust-first pages), and names it in the PR. The source is 134 single-brand files and 4 MB; shipping them would blow the skill size limit and invite copying a brand, so the edition keeps families and forbids brand names, logos, proprietary fonts and signature colors.
+5. **Its core can't be trimmed by accident.** A test checks that the skill still holds its main rules and has no em or en dash, and that every direction keeps its five parts.
 
 ## Consequences
 - Pages from the frontend builder should come out with a direction instead of a default. A skill is advice: the builder can skip it, and nothing enforces taste the way checks enforce tests.
-- One more description in a frontend builder's context, and about 11 KB more in turns that load it.
+- Two more descriptions in a frontend builder's context, and up to about 22 KB more in turns that load both skills.
 - Placeholder images come from picsum.photos when the task allows external images. They are listed in the PR as needing real ones.
 - The reviewer doesn't check design. If builders skip the skill, a design part for the reviewer is the next step.
 - Updating is by hand from upstream, under the same rules as the other editions.
