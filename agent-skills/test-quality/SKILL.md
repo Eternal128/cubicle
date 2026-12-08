@@ -78,6 +78,7 @@ If the mock is what you're checking, remove the mock or delete the assertion. Ca
 - Not sure? Run the test against the real code first and see what actually has to happen.
 - When arguments, call counts or order are part of the contract, assert them. A fake that accepts anything verifies nothing.
 - Give each branch (success, error, malformed) its own fixture, so the wrong branch can't pass the test.
+- Keep the real API's timing. `dns.lookup`, `fs` and socket callbacks never run synchronously; a fake that calls back at once (`setImmediate` fixes it) can pass on one Node version and throw on another. A QA fake `lookup` did that: an uncaught error on Node 22, a pass on Node 24, in a repo whose `engines` says `>=20`.
 
 ```ts
 // Too high: the real discoverAndCacheTools writes a config file that the
