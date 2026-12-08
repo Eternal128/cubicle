@@ -73,8 +73,8 @@ Work in two passes, both before any markup.
 - **Open with the subject.** The hero shows the most characteristic thing in the subject's world. A big number with a small label, supporting stats and a gradient accent is the default hero: use it only when that number is the story.
 - **Structure is information.** Borders, dividers, eyebrows, labels and numbering must encode something about the content. Numbering only for a real sequence (steps, a timeline, a ranking). Test: reorder the items; if no number becomes wrong, drop the numbers.
 - **Type treatments.** One word accented in a headline (italic, bold or a color) is a default: use it only when that word is the point, and then in the same family. All-caps labels stay within `frontend-design`'s one per three sections, and only when they say what the heading doesn't.
-- **One orchestrated motion moment.** One page-load sequence or one reveal beats scattered effects. Fade-and-slide-up on every section and hover transitions on every card read as generated. `frontend-design`'s "reveals on key sections" means two or three. Motion that answers a person's action (open, expand, confirm) is welcome when it shows what changed.
-- **Remove one accessory:** the decoration that adds least.
+- **One orchestrated motion moment.** One page-load sequence or one reveal beats scattered effects. Fade-and-slide-up on every section and hover transitions on every card read as generated. `frontend-design`'s "reveals on key sections" means two or three. Motion that answers a person's action and shows what changed is welcome.
+- **Remove one accessory.**
 - **Words:** `plain-writing` covers the copy.
 
 ## 4. CSS specificity traps
@@ -82,7 +82,7 @@ Work in two passes, both before any markup.
 - **Two rules, one property, one element.** `.section { padding: 6rem 0 }` and `.cta { padding: 2rem }` both hit `<section class="section cta">`; source order decides, often wrongly. Give each property one owner: the space between sections belongs to one rule (`gap` on the parent, or `.section + .section`), padding inside a component to the component.
 - **Element versus class.** `main > section` loses to `.hero`, but `section.cta` beats `.hero`. Keep selectors to one class. No ids for styling, no `!important` against your own rules.
 - **Theme overrides.** `[data-theme="dark"] .card` beats `.card--accent`, so the accent vanishes in dark mode. Switch themes by changing custom property values, not by redeclaring component rules.
-- **Collapsing margins.** Vertical margins between sections collapse to the larger one, so space set on both sides doesn't add up. Prefer `gap` or padding.
+- **Collapsing margins.** Vertical margins between sections collapse to the larger one. Prefer `gap` or padding.
 
 For each component class, find every rule that matches it and confirm which wins.
 
@@ -91,7 +91,7 @@ For each component class, find every rule that matches it and confirm which wins
 1. After the design read and direction, write the plan and review it (section 2).
 2. Build with `frontend-design`.
 3. **Self-critique by reading.** No browser: read the markup and CSS as a checker would:
-   - The first screen: is the bold move on it, large, and the subject's, not a template's? Is half of it empty?
+   - The first screen: is the bold move on it, large, and the subject's, not a template's? Is half of it empty? Work it out from the CSS: a line is about its characters × font size × 0.55 wide (0.6 in mono). A 76px line of 16 characters is about 670px of a 1088px container: with nothing beside it, the rest is empty. Set it larger or put the bold object beside it.
    - The tokens: do the hex values match the plan, with one accent?
    - Search the styles and markup for each cluster's fingerprints in the table. Every hit needs a reason from the brief.
    - List each animation and its trigger. More than one page-load moment, or reveals on over three sections: cut back.
@@ -106,7 +106,7 @@ You read; you never edit or run anything.
 
 1. `get_my_task`: read the brief and the PR body's plan. No plan in the body is itself a finding.
 2. Read the tokens and styles first, then the hero's markup, then each section.
-3. Check: the code matches the plan; the bold move is on the first screen and no half of it is empty; the direction's reason comes from the brief and borrows from the subject list; each cluster present was asked for; `frontend-design`'s rules hold (one accent, one radius system, the hero limits, no three equal cards, labels within one per three sections, contrast in both themes, reduced motion, the 768px rule, no em or en dashes); numbering only on sequences; one orchestrated motion moment; no specificity conflicts.
+3. Check: the code matches the plan; the bold move is on the first screen and no half of it is empty (estimate line widths from the CSS); the direction's reason comes from the brief and borrows from the subject list; each cluster present was asked for; `frontend-design`'s rules hold (one accent, one radius system, the hero limits, no three equal cards, labels within one per three sections, contrast in both themes, reduced motion, the 768px rule, no em or en dashes); numbering only on sequences; one orchestrated motion moment; no specificity conflicts.
 4. Grade:
 
    | Finding | Severity | Axis |
@@ -127,7 +127,6 @@ You read; you never edit or run anything.
 - Nothing on the page comes from the subject list: the same page would fit any other business.
 - Every section fades up; every card lifts on hover.
 - 01 / 02 / 03 on items that aren't steps.
-- A reviewer blocking on taste.
 
 ## Done when
 
