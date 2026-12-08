@@ -154,8 +154,8 @@ describe("the briefs", () => {
   });
 
   it("makes loading a skill a step in a builder's task, not just a suggestion", () => {
-    expect(briefFor(worker("frontend"), ctx)).toMatch(/1\. get_my_task[^\n]*Then load the skill that fits the task with the Skill tool \(cubicle:frontend-ui-engineering if nothing fits better\) before you change anything\./);
-    expect(briefFor(worker(null), { ...ctx, skills: false })).not.toContain("Then load the skill");
+    expect(briefFor(worker("frontend"), ctx)).toMatch(/1\. get_my_task[^\n]*Then, before you change anything, load with the Skill tool every skill in step 2's list whose moment is in this task: usually two or three, not one \(cubicle:frontend-ui-engineering if none fits\)\./);
+    expect(briefFor(worker(null), { ...ctx, skills: false })).not.toContain("load with the Skill tool");
   });
 
   it("names the skill for each moment that needs one, only to agents that have it", () => {
@@ -166,7 +166,7 @@ describe("the briefs", () => {
 
     const backend = briefFor(worker("backend"), ctx);
     expect(backend).toMatch(/5\. Load cubicle:code-simplification and cut what the diff doesn't need \(dead rules, unused helpers\)\. Load cubicle:verification-before-done and rerun every check you claim\. If the change adds config, a migration or a job, or is risky to ship, load cubicle:release-readiness and add ship notes\. open_pull_request/);
-    expect(backend).toContain("2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style. The first time a part of the work comes up, load its skill:\n   - calling a library or framework API (check it against the installed version): load cubicle:installed-source\n   - new logic (write the test and see it fail first): load cubicle:test-driven-development");
+    expect(backend).toContain("2. Read the relevant code first. Make the smallest change that fully does the task, matching the project's style. Each moment and its skill (load any you didn't in step 1 when its moment comes up):\n   - calling a library or framework API (check it against the installed version): load cubicle:installed-source\n   - new logic (write the test and see it fail first): load cubicle:test-driven-development");
     expect(backend).toContain("\n   - a schema, migration, index or query: load cubicle:database-design\n   - a slow query or a Postgres index: load cubicle:postgres-performance\n   - sign-in, access, secrets, money or other people's data: load cubicle:security-and-hardening, then cubicle:threat-modeling\n   - a call to another service, a background job or a retry: load cubicle:backend-reliability\n   - logs, metrics or errors someone will debug from: load cubicle:observability-and-instrumentation\n   - CI, build scripts or dependencies: load cubicle:ci-cd-and-automation\n   - a README, guide or decision record: load cubicle:documentation-and-adrs\n3. Run");
     expect(frontend).not.toContain("cubicle:release-readiness");
     expect(frontend).toContain("\n   - building or changing UI people use: load cubicle:interface-craft\n   - words people read (headings, page copy, labels, errors): load cubicle:plain-writing\n");
