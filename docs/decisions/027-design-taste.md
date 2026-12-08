@@ -1,4 +1,4 @@
-# 026: Design taste for the frontend builder
+# 027: Design taste for the frontend builder
 
 **Status:** Proposed. Adds to [024](024-agent-skills.md); changes nothing in it.
 
