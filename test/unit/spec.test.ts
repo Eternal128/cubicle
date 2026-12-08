@@ -3,6 +3,7 @@ import {
   applyRiskFloor,
   checkBuildReport,
   checkRoute,
+  inScopeText,
   isTestPath,
   missingRules,
   prSection,
@@ -35,6 +36,24 @@ describe("the risk floor", () => {
 
   it("doesn't cry wolf at ordinary words", () => {
     expect(riskSignals(["Show a shipping estimate at checkout", "Use the design tokens", "Add a dark mode toggle"], ["src/cart/total.ts"])).toEqual([]);
+  });
+
+  it("reads a sign-in session as risky, but not a workshop's opening sessions", () => {
+    expect(riskSignals(["All open sessions appear: Tuesday and Thursday 6 to 9 pm"], [])).toEqual([]);
+    expect(riskSignals(["Expire the session cookie after 30 days"], []).map((s) => s.reason)).toEqual(["auth"]);
+    expect(riskSignals(["Keep user sessions in Redis"], []).map((s) => s.reason)).toEqual(["auth"]);
+  });
+
+  it("ignores what the task leaves out of scope", () => {
+    const description = [
+      "Problem: first-timers can't tell when to come.",
+      "Out of scope: booking forms, online payments or donations.",
+      "  - a members' login - not needed yet",
+      "Never: change README.md",
+    ].join("\n");
+    expect(riskSignals([description], [])).toEqual([]);
+    expect(riskSignals(["Out of scope: refunds.\nAdd Stripe checkout"], []).map((s) => s.reason)).toEqual(["payments"]);
+    expect(inScopeText("**Out of scope:**\n- login\nAfter: a page")).toBe("After: a page");
   });
 
   it("raises a low-risk spec that looks risky, and says why", () => {

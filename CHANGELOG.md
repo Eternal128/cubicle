@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The risk floor no longer raises a task to high risk for what it leaves out: "Out of scope: online payments" isn't payments work. And "sessions" alone (a workshop's open sessions) no longer reads as sign-in; a user, login or browser session, or a session cookie or token, still does. A high-risk task brings in more checks, so these false alarms cost a run more than it needed.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.

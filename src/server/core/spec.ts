@@ -19,7 +19,11 @@ export const RISK_LABEL: Record<RiskReason, string> = {
 // What makes a change high risk, by its words and by the files it touches.
 // Deliberately specific: "checkout" or "design tokens" alone aren't risky.
 const WORDS: [RiskReason, RegExp][] = [
-  ["auth", /\b(auth\w*|log ?ins?|sign ?ins?|sign ?ups?|passwords?|sessions?|oauth|jwt|permissions?|access control|2fa|mfa)\b/i],
+  // "Sessions" alone is a workshop's opening times as often as a login: only a sign-in session counts.
+  [
+    "auth",
+    /\b(auth\w*|log ?ins?|sign ?ins?|sign ?ups?|passwords?|(user|login|browser) sessions?|session (cookies?|tokens?|ids?|keys?|stores?|storage|expir\w*|timeouts?|hijack\w*|fixation)|oauth|jwt|permissions?|access control|2fa|mfa)\b/i,
+  ],
   ["payments", /\b(payments?|stripe|billing|invoices?|refunds?|subscriptions?|paypal|card details)\b/i],
   ["data", /\b(migrations?|database schema|schema change|drop table|alter table|sql|backfill|delete (all )?user data)\b/i],
   ["infra", /\b(deploy\w*|dockerfile|docker|kubernetes|k8s|terraform|github actions|ci pipeline|nginx|load balancer)\b/i],
@@ -40,10 +44,27 @@ export interface RiskSignal {
   because: string;
 }
 
+/**
+ * A task's text without its "Out of scope" part: "Out of scope: online
+ * payments" says the work stays away from payments, so it mustn't make the
+ * task look like payments work. The part runs from that label to the first
+ * line that is neither indented nor a list item.
+ */
+export function inScopeText(text: string): string {
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of text.split("\n")) {
+    if (/^[\s*_#>-]*out of scope\b/i.test(line)) skipping = true;
+    else if (skipping && !/^(\s+\S|\s*[-*•]\s)/.test(line)) skipping = false;
+    if (!skipping) kept.push(line);
+  }
+  return kept.join("\n");
+}
+
 /** Why a change looks high risk, from its text and the files it lists or touches. */
 export function riskSignals(texts: string[], files: string[]): RiskSignal[] {
   const found = new Map<RiskReason, string>();
-  for (const text of texts) {
+  for (const text of texts.map(inScopeText)) {
     for (const [reason, re] of WORDS) {
       const m = re.exec(text);
       if (m && !found.has(reason)) found.set(reason, `"${m[0]}"`);
