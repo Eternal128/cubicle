@@ -77,6 +77,7 @@ const WORK_TRIGGERS: [AgentSkill[], string][] = [
   [["aria-patterns"], "a widget (dialog, menu, tabs, combobox, disclosure, toast)"],
   [["react-composition"], "a React component's props or structure"],
   [["react-performance"], "a slow React render or a long list"],
+  [["api-and-interface-design"], "an HTTP route, an API response or a module's public functions (test them without a port)"],
   [["database-design"], "a schema, migration, index or query"],
   [["postgres-performance"], "a slow query or a Postgres index"],
   [["security-and-hardening", "threat-modeling"], "sign-in, access, secrets, money or other people's data"],
