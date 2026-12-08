@@ -352,6 +352,12 @@ export interface ActionItem {
    * or only about things outside the task): you decide what happens to it.
    */
   escalation?: { taskId: string; gate: Exclude<CheckGate, "qa"> };
+  /**
+   * QA passed the task, but Cubicle's sandboxed run of the tests failed with
+   * `listen EPERM` (no local ports on macOS, ADR 026): code can't fix that, so
+   * you pass QA's check and run the tests yourself, or send it back.
+   */
+  blockedPorts?: { taskId: string };
   answer: string | null;
   /** The human closed it without answering. */
   dismissed?: boolean;

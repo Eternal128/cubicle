@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When Cubicle's sandboxed run of QA's tests fails on `listen EPERM` (tests that open a local port, on macOS) and QA found nothing wrong, the task no longer goes back to its builder, who can't fix it. You get one card instead: pass QA's check and run the tests yourself before merging, or send it back.
+
 ## 1.1.0
 
 A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.
