@@ -49,6 +49,7 @@ describe("who gets which skills", () => {
       "design-directions",
       "style-recipes",
       "visual-polish",
+      "site-navigation",
       "interface-craft",
       "motion-craft",
       "design-review",

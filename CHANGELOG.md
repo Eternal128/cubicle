@@ -11,7 +11,7 @@
 
 ### A deeper skill library for every role
 - 24 new skills, so each role works like a specialist. Every one is Cubicle's edition of an MIT or Apache-2.0 skill, rewritten for agents that run headless with Cubicle's limits. [agent-skills/README.md](agent-skills/README.md) lists them with their sources.
-- **Frontend:** a design plan checked against the brief before any markup (`design-review`), four styles taken all the way (`style-recipes`), the finish layer (`visual-polish`), interface details (`interface-craft`), motion with fixed numbers (`motion-craft`), a measurable quality floor with a scored audit (`craft-floor`), redesigns that keep what works (`redesign-audit`), worst-case data (`ui-stress-test`), widget semantics (`aria-patterns`), plain copy (`plain-writing`), and two React skills.
+- **Frontend:** a design plan checked against the brief before any markup (`design-review`), four styles taken all the way (`style-recipes`), the finish layer (`visual-polish`), a site header and nav designed with the page instead of default links (`site-navigation`), interface details (`interface-craft`), motion with fixed numbers (`motion-craft`), a measurable quality floor with a scored audit (`craft-floor`), redesigns that keep what works (`redesign-audit`), worst-case data (`ui-stress-test`), widget semantics (`aria-patterns`), plain copy (`plain-writing`), and two React skills.
 - **Backend:** `database-design`, `postgres-performance`, `backend-reliability` and `threat-modeling`.
 - **Every builder:** `verification-before-done` (no claim without a fresh run), `test-quality` and `receiving-review`.
 - **QA:** `e2e-testing`, `flaky-tests` and `bug-hunt`, on top of the test skills.

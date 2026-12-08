@@ -60,7 +60,7 @@ SOFTWARE.
 
 ## Leonxlnx/taste-skill
 
-The frontend builder's design skill, `agent-skills/frontend-design/SKILL.md`, is Cubicle's edition of `design-taste-frontend` (`skills/taste-skill/SKILL.md`) from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill): rewritten for Cubicle's agents. `redesign-audit`, `style-recipes` and `visual-polish` are editions of its `redesign-existing-projects`, `minimalist-ui`, `industrial-brutalist-ui`, `high-end-visual-design` and `gpt-taste` skills. Each of those folders holds the original licence as `LICENSE`.
+The frontend builder's design skill, `agent-skills/frontend-design/SKILL.md`, is Cubicle's edition of `design-taste-frontend` (`skills/taste-skill/SKILL.md`) from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill): rewritten for Cubicle's agents. `redesign-audit`, `style-recipes`, `visual-polish` and `site-navigation` are editions of its `redesign-existing-projects`, `minimalist-ui`, `industrial-brutalist-ui`, `high-end-visual-design` and `gpt-taste` skills. Each of those folders holds the original licence as `LICENSE`.
 
 ```
 MIT License
