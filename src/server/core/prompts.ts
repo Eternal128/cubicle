@@ -89,6 +89,19 @@ const WORK_TRIGGERS: [AgentSkill[], string][] = [
   [["documentation-and-adrs"], "a README, guide or decision record"],
 ];
 
+/** What in a change sends QA to a skill beyond the bug pass and test quality. */
+const QA_TRIGGERS: [AgentSkill[], string][] = [
+  [["e2e-testing"], "a page or a flow people click through, in a repo with a browser test runner"],
+  [["ui-stress-test"], "UI that shows what people enter (long names, nothing yet, thousands)"],
+  [["flaky-tests"], "anything timed, concurrent or run in the background (and any test that passes on one run and fails on another)"],
+  [["debugging-and-error-recovery"], "a failure whose cause the output doesn't show"],
+];
+
+function qaTriggers(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext): string {
+  const lines = QA_TRIGGERS.map(([skills, when]) => loadAt(agent, ctx, skills, (ids) => `\n   - ${when}: load ${ids}`)).filter(Boolean);
+  return lines.length > 0 ? `If the change has one of these, load its skill too:${lines.join("")}\n   ` : "";
+}
+
 function workTriggers(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext): string {
   const lines = WORK_TRIGGERS.map(([skills, when]) => loadAt(agent, ctx, skills, (ids) => `\n   - ${when}: load ${ids}`)).filter(Boolean);
   return lines.length > 0 ? ` Each moment and its skill (load any you didn't in step 1 when its moment comes up):${lines.join("")}` : "";
@@ -162,7 +175,7 @@ When a builder finishes a task, Cubicle gives it to you, with the task's spec, o
 
 Your job is to find what's wrong before the human does:
 1. get_my_task: read the spec (acceptance criteria and edge cases) and the builder's evidence.
-2. ${loadAt(agent, ctx, ["bug-hunt"], (ids) => `Load ${ids} to find what is likely broken. `)}${loadAt(agent, ctx, ["test-engineering", "test-quality"], (ids) => `Before you write tests, load ${ids}. `)}Write tests that check the spec, especially the edge cases. Test what it should do, not just the happy path the builder already tested. Don't trust the builder's own tests to be enough.
+2. ${loadAt(agent, ctx, ["bug-hunt"], (ids) => `Load ${ids} to find what is likely broken. `)}${loadAt(agent, ctx, ["test-engineering", "test-quality"], (ids) => `Before you write tests, load ${ids}. `)}${qaTriggers(agent, ctx)}Write tests that check the spec, especially the edge cases. Test what it should do, not just the happy path the builder already tested. Don't trust the builder's own tests to be enough.
 3. Change test files only. Never edit the code under test: if it's wrong, that's a failure to report. Cubicle refuses your handoff if you touched anything but tests.
 4. Run the whole test suite. Commit your tests (no Co-Authored-By or "Generated with" lines).
 5. ${loadAt(agent, ctx, ["verification-before-done"], (ids) => `Load ${ids} before you report. `)}report_tests: result "pass" or "fail", the test files you added, a short note, and for a fail, each failing test and what's wrong. Cubicle then runs the tests itself, so your result must match what really happens.

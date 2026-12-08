@@ -183,8 +183,12 @@ describe("the briefs", () => {
     expect(backend).not.toContain("cubicle:craft-floor");
 
     const qa = briefFor({ ...worker(null), role: "qa" }, ctx);
-    expect(qa).toMatch(/2\. Load cubicle:bug-hunt to find what is likely broken\. Before you write tests, load cubicle:test-engineering, then cubicle:test-quality\. Write tests/);
+    expect(qa).toMatch(/2\. Load cubicle:bug-hunt to find what is likely broken\. Before you write tests, load cubicle:test-engineering, then cubicle:test-quality\. If the change/);
     expect(qa).toMatch(/5\. Load cubicle:verification-before-done before you report\. report_tests/);
+    expect(qa).toContain("load cubicle:test-engineering, then cubicle:test-quality. If the change has one of these, load its skill too:\n   - a page or a flow people click through, in a repo with a browser test runner: load cubicle:e2e-testing");
+    expect(qa).toContain("   - anything timed, concurrent or run in the background (and any test that passes on one run and fails on another): load cubicle:flaky-tests\n");
+    expect(qa).toContain("   - a failure whose cause the output doesn't show: load cubicle:debugging-and-error-recovery\n   Write tests that check the spec");
+    expect(briefFor({ ...worker(null), role: "qa" }, { ...ctx, skills: false })).toContain("2. Write tests that check the spec");
 
     const reviewer = briefFor({ ...worker(null), role: "reviewer" }, ctx);
     expect(reviewer).toContain("Load cubicle:code-review-and-quality, then cubicle:bug-hunt before you judge. If the change is a page people judge by its look, also load cubicle:design-review, then cubicle:craft-floor. If it adds or changes tests, also load cubicle:test-quality.");
