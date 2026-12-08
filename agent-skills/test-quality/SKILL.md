@@ -149,6 +149,8 @@ You read the diff and the files; you don't edit or run anything. For each change
 
 Severity: `required` (axis `correctness`) when the weak test is the only evidence for an acceptance line, since that line is then unproven; say which mutation slips through. A test-only method on a production class is `required` on axis `architecture`. Otherwise `optional`. Check the rest of the suite first: a strong test elsewhere may already cover it.
 
+Not a problem: a request-in, response-out test beside a test that starts the server. Cubicle's sandbox blocks ports, so the portless one is often the only test that ran; it is deliberate, not duplication.
+
 ## Red flags
 
 - The setup and the assertion share the same object, so they're equal by construction.
