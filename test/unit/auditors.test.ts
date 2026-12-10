@@ -23,6 +23,7 @@ describe("which auditors read a task", () => {
     expect(checkNeeds(["Show which shops aren't receiving updates", report], ["src/app.js"])).toEqual({ ui: false, performance: false });
     expect(checkNeeds(["Add a resend button to the failing-shops page\nOut of scope: alerts"], [])).toEqual({ ui: true, performance: false });
     expect(checkNeeds(["Out of scope: caching the list"], [])).toEqual({ ui: false, performance: false });
+    expect(checkNeeds(["- Out of scope: caching.\n- Add a resend button to the page"], [])).toEqual({ ui: true, performance: false });
     expect(checkNeeds(["Add a failing-shops route\nOut of scope:\n- a resend button\n- caching\nSpecialty: backend."], [])).toEqual({ ui: false, performance: false });
   });
 
