@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The lead picks each task's skills
+- `create_task` and `edit_task` take `skills`: the two to four skills the builder should load first for that task, picked from the same moments builders have in their brief.
+- The builder's assignment and `get_my_task` name the ones it has, as a step: "load cubicle:interface-craft, then cubicle:plain-writing with the Skill tool before you change anything". It also names the passes before `open_pull_request` (`code-simplification` and `verification-before-done`, plus `visual-polish` and `craft-floor` when a pick is a UI skill), which builders skipped when the lead's list was the only one named. QA gets the ones it has, before it writes tests. Nothing is named when skills are off.
+- Why: in real runs builders loaded what their brief named at a step and little else. A list of 22 moments left them picking one; a list made for the task by the lead, who has read it closely, doesn't.
+
 ### The frontend builder has design taste
 - A new skill, `frontend-design`, for the frontend builder. It is Cubicle's edition of `design-taste-frontend` from [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) (MIT).
 - Before a page people look at, the builder writes a one-line design read (what page, for whom, what look), sets three dials (variance, motion, density), and builds a small system first: chosen fonts, one accent color, one corner radius, light and dark.

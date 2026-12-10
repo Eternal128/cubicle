@@ -247,6 +247,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     {
       testCommand: () => liveConfig.testCommand ?? null,
       approvePlans: () => liveConfig.approvePlans,
+      agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
       leadBusy: () => orchestrator.isBusy(store.lead().id),
       agentBusy: (agentId) => orchestrator.isBusy(agentId),
       pendingMail: (agentId) => orchestrator.pendingMail(agentId),

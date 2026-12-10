@@ -67,6 +67,8 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await card.locator(".spec summary").click();
   await expect(card.locator(".spec-criteria li")).toHaveCount(3);
   await expect(card.locator(".spec-criteria li.met").first()).toContainText("A switch in the header toggles light and dark");
+  // The lead picked the skills the builder loads first.
+  await expect(card.locator(".spec-skills")).toHaveText("Skills picked: Interface craft, ARIA patterns, Test-driven development");
   await expect(card.locator(".checks-row .c-passed")).toHaveText(["✓ QA", "✓ Accessibility", "✓ Review"]);
   // The accessibility auditor sent it back once: the switch had no name for screen readers.
   await expect(card.locator(".qa-line").filter({ hasText: "Accessibility:" })).toContainText("✓ approved · after 1 round of changes");

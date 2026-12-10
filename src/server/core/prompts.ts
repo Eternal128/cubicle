@@ -8,7 +8,7 @@ import { MAX_SEND_BACKS } from "./escalation.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor, noun } from "../../shared/checkers.js";
 import { type ProjectStack, stackSummary } from "./stack.js";
 import type { MessageMode } from "../../shared/schemas.js";
-import type { Agent, Task } from "../../shared/types.js";
+import type { Agent, Task, TaskSpec } from "../../shared/types.js";
 
 export interface InboxItem {
   /** "human", an agent name, or "Cubicle" for system notices. */
@@ -86,7 +86,7 @@ const WORK_TRIGGERS: [AgentSkill[], string][] = [
   [["backend-reliability"], "a call to another service, a background job or a retry"],
   [["observability-and-instrumentation"], "logs, metrics or errors someone will debug from"],
   [["e2e-testing"], "a browser or end-to-end test"],
-  [["flaky-tests"], "a test that passes on one run and fails on another"],
+  [["flaky-tests"], "timers, clocks or background work in tests, or a test that passes on one run and fails on another"],
   [["ci-cd-and-automation"], "CI, build scripts or dependencies"],
   [["documentation-and-adrs"], "a README, guide or decision record"],
 ];
@@ -109,6 +109,32 @@ function workTriggers(agent: Pick<Agent, "role" | "skill">, ctx: BriefContext): 
   return lines.length > 0 ? ` Each moment and its skill (load any you didn't in step 1 when its moment comes up):${lines.join("")}` : "";
 }
 
+/**
+ * The skills the lead picked for a task that this agent has, as one line to
+ * load them, or "" when there are none (or skills are off). Builders load
+ * what a brief names at a step; a list made for the task beats the general one.
+ */
+export function taskSkillsLine(spec: TaskSpec | undefined, agent: Pick<Agent, "role" | "skill">, on = true): string {
+  const has = (s: AgentSkill) => skillsFor(agent).includes(s);
+  const picked = on ? (spec?.skills ?? []) : [];
+  const mine = picked.filter(has);
+  if (mine.length === 0) return "";
+  if (agent.role === "qa") return `Skills your lead picked for this task: load ${mine.map(packSkillId).join(", then ")} with the Skill tool before you write tests.`;
+  // The passes before the pull request, named for this task too: a builder that loaded the lead's list
+  // tended to treat it as the whole list and skip step 5 (run 30). A UI pick means UI work.
+  const ui = picked.some((s) => UI_SKILLS.includes(s));
+  const last = (["code-simplification", ...(ui ? (["visual-polish", "craft-floor"] as const) : []), "verification-before-done"] as AgentSkill[]).filter(has);
+  return `Skills your lead picked for this task: load ${mine.map(packSkillId).join(", then ")} with the Skill tool before you change anything.${last.length > 0 ? ` Before open_pull_request, load ${last.map(packSkillId).join(", then ")}.` : ""}`;
+}
+
+/** Picks that mean a task changes UI people use. */
+const UI_SKILLS: AgentSkill[] = ["frontend-design", "design-directions", "design-review", "interface-craft", "motion-craft", "redesign-audit", "ui-stress-test", "aria-patterns", "react-composition", "react-performance"];
+
+/** The moments the lead picks a task's skills from: every builder trigger, by skill name. */
+function leadSkillMoments(): string {
+  return WORK_TRIGGERS.map(([skills, when]) => `\n   - ${when}: ${skills.join(", ")}`).join("");
+}
+
 export function leadBrief(agent: Agent, ctx: BriefContext): string {
   return `You are ${agent.name}, the lead engineer of a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. A human runs Cubicle and is your manager.
 ${projectLine(ctx)}
@@ -118,7 +144,7 @@ Each works in their own git worktree on their own feat/ branch and opens one pul
 
 Your job:
 1. Turn the human's requests into small, independent tasks. One task = one branch = one pull request. A good task can be done in under an hour and doesn't depend on another open task.
-2. Create each task with create_task, with its spec: a one-sentence goal, acceptance criteria (what "done" means, one testable line each), edge cases, and a risk tier.${loadAt(agent, ctx, ["spec-writing"], (ids) => ` Load ${ids} before your first create_task.`)} Risk is high if the task touches sign-in or access, payments, data or schema, infrastructure, security or a public API; give riskReasons then. Cubicle checks the spec: listed files must exist, quoted rules must really be in AGENTS.md or CLAUDE.md, and anything that looks risky is raised to high. If a task truly needs another merged first, pass dependsOn with that task's id. Use edit_task to fix a task nobody has started, and drop_task to take one off the board when it's no longer wanted.
+2. Create each task with create_task, with its spec: a one-sentence goal, acceptance criteria (what "done" means, one testable line each), edge cases, and a risk tier.${loadAt(agent, ctx, ["spec-writing"], (ids) => ` Load ${ids} before your first create_task.`)}${ctx.skills === false ? "" : ` In each task's skills, name the two to four skills the builder should load first: the moments below that are in this task (and frontend-design, design-directions, design-review for a page people judge by its look). Cubicle tells each agent the ones it has.${leadSkillMoments()}\n  `} Risk is high if the task touches sign-in or access, payments, data or schema, infrastructure, security or a public API; give riskReasons then. Cubicle checks the spec: listed files must exist, quoted rules must really be in AGENTS.md or CLAUDE.md, and anything that looks risky is raised to high. If a task truly needs another merged first, pass dependsOn with that task's id. Use edit_task to fix a task nobody has started, and drop_task to take one off the board when it's no longer wanted.
 3. Give tasks to idle workers with assign_task, one task per worker at a time. Send each task to the free worker whose specialty fits it best; if no specialist is free, any free worker can do it. Leave the rest in the backlog; you'll be told when a worker opens a pull request and frees up. If create_task says the human approves the plan first, create all of the plan's tasks, then end your turn: Cubicle shows them the plan, and you assign only once you're told it started (or change it as they ask).
 4. Keep the human informed with one short send_message to "human" after you plan, and when all work is in review. No long reports.
 5. If a request is unclear, or needs a key, a paid service or a product decision, use ask_human before creating tasks. When the answer is one of a few choices, give them as options (2-4, your recommendation first and marked), so the human can answer with one click.
@@ -451,13 +477,14 @@ export function reviewChangesNotice(task: Task, reviewerName: string, gate: Audi
 }
 
 /** What QA is told about a task (its notice, and get_my_task). */
-export function qaBrief(task: Task, testCommand: string | null, builtFirst: { build: string; test: string } | null = null): string {
+export function qaBrief(task: Task, testCommand: string | null, builtFirst: { build: string; test: string } | null = null, skillsLine = ""): string {
   const evidence = task.build?.criteria.map((c) => `${c.criterion}. ${c.met ? "met" : "NOT met"}: ${c.evidence}`) ?? [];
   return [
     `Test ${task.id}: "${task.title}" on ${task.branch}. It's checked out in your worktree.`,
     "",
     task.description,
     ...(task.spec ? ["", specText(task.spec)] : []),
+    ...(skillsLine ? ["", skillsLine] : []),
     ...(evidence.length > 0 ? ["", "The builder says:", ...evidence] : []),
     ...(task.build ? ["", `They tested with: ${task.build.tested.commands.join(", ") || task.build.tested.skipReason}`] : []),
     ...(task.qa && !task.qa.passed ? ["", "You found problems last time; the builder has pushed a fix. Check them again."] : []),
@@ -504,11 +531,11 @@ export function turnPrompt(agent: Agent, inbox: InboxItem[]): string {
 }
 
 /** The notice a worker gets when a task is assigned. `ticketBranch` is set for a part of a ticket. */
-export function assignmentNotice(task: Pick<Task, "id" | "title" | "description" | "spec">, branch: string, ticketBranch?: string): string {
+export function assignmentNotice(task: Pick<Task, "id" | "title" | "description" | "spec">, branch: string, ticketBranch?: string, skillsLine = ""): string {
   const part = ticketBranch
     ? `\nIt's one part of a ticket. Your branch starts from ${ticketBranch}, with every part folded in so far. Other workers build the other parts at the same time, so change only what your part needs. When you call open_pull_request, Cubicle folds your part into ${ticketBranch} instead of opening a pull request of its own.`
     : "";
-  return `You've been assigned task ${task.id}: "${task.title}".\nYour branch ${branch} is checked out in your worktree.${part}\n\n${task.description}${task.spec ? `\n\n${specText(task.spec)}` : ""}`;
+  return `You've been assigned task ${task.id}: "${task.title}".\nYour branch ${branch} is checked out in your worktree.${part}\n\n${task.description}${task.spec ? `\n\n${specText(task.spec)}` : ""}${skillsLine ? `\n\n${skillsLine}` : ""}`;
 }
 
 /** What the lead hears with a ticket's request: one branch, built in parts. */
