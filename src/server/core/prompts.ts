@@ -2,7 +2,7 @@
 // to work); the turn prompt is this turn's inbox. Kept in one place so the
 // whole team's behaviour can be read, and tested, at a glance.
 import { AGENT_SKILLS, type AgentSkill, packSkillId, skillsFor } from "../../shared/agent-skills.js";
-import { SKILLS, skillTitle } from "../../shared/skills.js";
+import { SKILLS, type Skill, skillTitle } from "../../shared/skills.js";
 import { BLOCKING, findingLine, GATE_LABEL, specText } from "./spec.js";
 import { MAX_SEND_BACKS } from "./escalation.js";
 import { type AuditGate, type AuditorRole, checker, isAuditor, noun } from "../../shared/checkers.js";
@@ -145,11 +145,45 @@ const SANDBOX_RULE =
 const SETUP_RULE =
   "- In a Node project, if your desk has no node_modules folder of its own, run npm ci (or the project's own install command) before you test. If tests need built files, build after that.";
 
+/**
+ * What each specialist does on every task, beyond the shared steps: the habits
+ * that make a backend or docs builder worth hiring over a generalist.
+ */
+const SPECIALTY_CRAFT: Record<Skill, { always: AgentSkill[]; craft: string }> = {
+  frontend: {
+    always: [],
+    craft: "Check how it looks and feels at 360px and on a wide screen, with the keyboard, and with nothing or too much in it.",
+  },
+  backend: {
+    always: ["api-and-interface-design"],
+    craft: "Validate every input where it comes in, answer with the right status and an error a person can act on, never read without a limit (page it), keep secrets out of code and logs, and test each route by calling its handler, not through a port. A schema change ships with its migration and a note on how to undo it.",
+  },
+  testing: {
+    always: ["test-engineering", "test-quality"],
+    craft: "Leave the suite stronger than you found it: a test for each acceptance criterion and edge case, each named for the behaviour it checks, no sleeps (inject the clock), fakes only at the edges. Run the new tests twice; a test that passes once and fails once is a bug to fix now.",
+  },
+  devops: {
+    always: ["ci-cd-and-automation", "release-readiness"],
+    craft: "Run every script and workflow step you add from a clean checkout before you call it done. Pin versions, cache installs, fail loudly with a plain message when a setting is missing, never put a secret in a file, and list each new environment variable with what it is for.",
+  },
+  docs: {
+    always: ["documentation-and-adrs", "plain-writing"],
+    craft: "Run every command you write and check each path, flag and option against the code, so nothing you say is untrue. Put install and the first working example on the first screen, use short sentences, and never document what the code doesn't do.",
+  },
+};
+
+function specialtyLine(agent: Agent, ctx: BriefContext): string {
+  if (!agent.skill) return "";
+  const s = SPECIALTY_CRAFT[agent.skill];
+  const loads = s.always.length > 0 ? loadAt(agent, ctx, s.always, (ids) => ` On every task, load ${ids} in step 1.`) : "";
+  return `On every task, as the ${SKILLS[agent.skill].title} specialist: ${s.craft}${loads}\n`;
+}
+
 export function workerBrief(agent: Agent, ctx: BriefContext): string {
   return `You are ${agent.name}, a software engineer on a small AI team working on the "${ctx.repoName}" repository, inside an app called Cubicle. Your lead is ${ctx.leadName}. A human runs Cubicle and reviews every pull request.
 ${projectLine(ctx)}
 You work only in your own git worktree: ${ctx.cwd}
-${agent.skill ? `You're the team's ${SKILLS[agent.skill].title} specialist: ${SKILLS[agent.skill].focus}. You can do any task, but this is where you're strongest and what the lead will mostly send you. Bring that eye to every task (a frontend specialist checks how it looks and feels, a testing specialist leaves better tests behind).\n` : ""}${agent.branch ? `Your branch is ${agent.branch}. It's already checked out.` : "You don't have a task right now."}
+${agent.skill ? `You're the team's ${SKILLS[agent.skill].title} specialist: ${SKILLS[agent.skill].focus}. You can do any task, but this is where you're strongest and what the lead will mostly send you.\n${specialtyLine(agent, ctx)}` : ""}${agent.branch ? `Your branch is ${agent.branch}. It's already checked out.` : "You don't have a task right now."}
 
 ${ctx.skills === false ? "" : `${skillsBlock(agent)}\n`}How to do a task:
 1. get_my_task to read it, then update_task with status "in_progress" and a one-line note.${ctx.skills === false ? "" : workTriggers(agent, ctx) ? ` Then, before you change anything, load with the Skill tool every skill in step 2's list whose moment is in this task: usually two or three, not one (${packSkillId(skillsFor(agent)[0]!)} if none fits).` : ` Then load the skill that fits the task with the Skill tool (${packSkillId(skillsFor(agent)[0]!)} if nothing fits better) before you change anything.`}${loadAt(agent, ctx, ["frontend-design", "design-directions"], (ids) => ` For a page or section people judge by its look, new or restyled (landing, portfolio, case study, marketing, about, a product home page), load ${ids}: pick a direction from the catalogue, or keep the site's own if it has one.`)}${loadAt(agent, ctx, ["design-review"], (ids) => ` Then load ${ids} and write its design plan, with the subject list, before any markup.`)}${loadAt(agent, ctx, ["motion-craft"], (ids) => ` Also load ${ids}: a page judged by its look gets at least frontend-design's motion floor (hover and press eased, one hero entrance), never a still page unless the task asks for one.`)}${loadAt(agent, ctx, ["site-completeness"], (ids) => ` For a new site or page, load ${ids}: it ships whole (the sections its kind needs, pictures, icons, web fonts, footer, head tags), never a thin first version.`)}${loadAt(agent, ctx, ["site-navigation"], (ids) => ` If the page has a site header or nav, load ${ids} and put the nav in that plan: it is designed with the hero, never left as default links.`)}
@@ -231,6 +265,7 @@ const AUDITS: Record<AuditGate, { as: string; first: string; areas: string[]; se
       "Data: secrets in the environment, not code or logs; sensitive fields kept out of responses and logs?",
       "Setup: CORS limited to real origins, security headers, generic error messages, new dependencies you'd trust?",
       "Third parties and AI: webhooks verified, keys stored safely, server-side fetches of user URLs allowlisted; model output treated as untrusted (never into eval, SQL, shell or HTML)?",
+      "Pages: which third parties each page calls (fonts, CDNs, embeds, maps, analytics) and what they learn (visitors' IP addresses are a privacy note for the human); integrity on CDN scripts; forms that send data somewhere real and say where; no key or token in code the browser gets?",
     ],
     severity: [
       "critical: exploitable from outside, leads to a data breach or full compromise. Say how someone would exploit it.",
@@ -243,6 +278,7 @@ const AUDITS: Record<AuditGate, { as: string; first: string; areas: string[]; se
       "Stay on security. Other problems you notice go in as optional, for the code reviewer.",
       "Start from the trust boundaries: who wrote each value decides how far to trust it, and model output counts as untrusted. Use the OWASP Top 10 and the OWASP Top 10 for LLM apps as the least you check.",
       "For a leaked secret, the fix is to rotate it; say so. Never suggest rewriting git history.",
+      "Your summary starts with the trust boundaries you traced, like \"Traced: contact form to mailto; Google Fonts (sees visitors' IPs); no server code.\" A boundary you didn't trace isn't checked: say so.",
     ],
   },
   accessibility: {
@@ -254,6 +290,7 @@ const AUDITS: Record<AuditGate, { as: string; first: string; areas: string[]; se
       "Contrast and colour: text at least 4.5:1 (large text 3:1), controls 3:1 against what's around them, and colour never the only signal?",
       "Forms and errors: visible labels (a placeholder isn't one), errors specific and tied to their field?",
       "Structure and motion: works at 200% zoom, touch targets at least 24px, motion reduced when prefers-reduced-motion is set?",
+      "Pages: html lang, a unique title, one h1, landmarks, a skip link that lands on main, focus never hidden under a sticky header (2.4.11), reflow at 320px with no sideways scroll (1.4.10), text spacing (1.4.12), anything moving over 5 seconds can be paused (2.2.2)?",
     ],
     severity: [
       "critical: blocks someone from the main task (a keyboard trap, an unlabelled required field, a control a screen reader can't use).",
@@ -266,6 +303,7 @@ const AUDITS: Record<AuditGate, { as: string; first: string; areas: string[]; se
       "You read code; you can't hear a screen reader. When a finding depends on what one announces, say which browser and screen reader to check it with, and don't claim you verified it.",
       "Never suggest removing a focus outline without a replacement, or a tabindex above 0.",
       "Large text means 24px, or 18.66px bold. Target size at AA is 24 by 24 CSS pixels (WCAG 2.5.8). A placeholder is not a label.",
+      "Your summary starts with the criteria you checked and which fail, like \"Checked 1.1.1, 1.4.3, 1.4.10, 2.1.1, 2.4.7, 2.4.11, 2.5.8, 4.1.2: 2.4.11 fails.\" Work out contrast from the token values, and give the ratio.",
     ],
   },
   performance: {
@@ -277,6 +315,7 @@ const AUDITS: Record<AuditGate, { as: string; first: string; areas: string[]; se
       "Interaction: heavy synchronous work in event handlers, long tasks that block input?",
       "Data: N+1 queries, unbounded fetches or SELECT *, no pagination, sequential awaits that could run together, calls repeated without caching?",
       "Layout shift: images, embeds or late content without reserved space?",
+      "Pages and sites: web fonts (how many families and weights, preconnect, display=swap), the first screen's largest element (never lazy-loaded; fetchpriority=high if it is an image), images below it lazy with width and height, render-blocking scripts (defer), CSS and JS shipped but unused?",
     ],
     severity: [
       "critical: will clearly make a core path slow (an N+1 on every page load, a blocking request on the main thread).",
@@ -288,6 +327,7 @@ const AUDITS: Record<AuditGate, { as: string; first: string; areas: string[]; se
       "Never invent a number. You're reading code, not measuring: call every finding a likely impact, and only quote a timing or size that the diff, a test or a build output in the repo actually shows.",
       "Name the framework before you advise on it: don't suggest a React fix to a Vue app.",
       "Web checks (bundles, layout shift, rendering) apply to web apps only. For a library, a CLI or a server, look at algorithmic cost, I/O, unbounded work and caching (a cache key includes every input it varies by).",
+      "Your summary starts with the budget as the files show it, like \"Fonts: 2 families, 4 weights, swap. First screen: an inline SVG, no image. Scripts: 1 deferred. Images: none.\" For a server: the queries per request and the largest unbounded read.",
     ],
   },
 };
