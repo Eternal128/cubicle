@@ -1034,7 +1034,8 @@ export class ToolHost {
 
   /** The human passes QA's check (and runs the tests themselves), or sends the task back to its builder. */
   private async answerBlockedPorts(itemId: string, taskId: string, answer: string): Promise<void> {
-    this.store.answerActionItem(itemId, answer);
+    const item = this.store.answerActionItem(itemId, answer);
+    this.settleWaiting(item.agentId);
     const task = this.store.task(taskId);
     const check = task?.checks?.find((c) => c.gate === "qa");
     if (!task || task.status !== "checks" || check?.status !== "failed") return; // it moved on meanwhile
@@ -1047,7 +1048,13 @@ export class ToolHost {
     }
     const note = "You passed it: run the tests yourself before you merge (the sandbox blocked ports)";
     const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "passed" as const, note } : c));
-    this.store.updateTask(task.id, { checks, note: `QA: ${note}` });
+    // The result itself passes too, or the board, the merge case and the next checkers' briefs still say "found problems".
+    const qa = task.qa && {
+      ...task.qa,
+      passed: true,
+      notes: [`The human passed this: Cubicle's run failed only where the sandbox blocks local ports, so they run the tests themselves before merging.`, task.qa.notes].filter(Boolean).join("\n"),
+    };
+    this.store.updateTask(task.id, { checks, note: `QA: ${note}`, ...(qa ? { qa } : {}) });
     this.notify(this.store.lead().id, "Cubicle", `The human passed QA's check on "${task.title}" and will run the tests themselves.`, undefined, { wake: false });
     await this.advanceChecks(task.id);
     await this.dispatchWaitingChecks();
@@ -1873,7 +1880,7 @@ export class ToolHost {
   dismiss(itemId: string): void {
     const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
     if (open?.plan) throw new ToolError("A plan can't be dismissed: pick Start, or say what to change.");
-    if (open?.escalation && open.answer === null) throw new ToolError("The task waits on this one: pick an answer, or say what to do.");
+    if ((open?.escalation || open?.blockedPorts) && open.answer === null) throw new ToolError("The task waits on this one: pick an answer, or say what to do.");
     if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, WEBSITE_KEEP); // dismissing keeps it blocked
     const item = this.store.dismissActionItem(itemId);
     this.notify(

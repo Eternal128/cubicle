@@ -62,6 +62,27 @@ describe("a QA run the sandbox's port block failed", () => {
     expect(app.store.task(id)!.checks!.find((c) => c.gate === "review")!.status).toBe("running");
   });
 
+  it("records the pass on QA's result, so the board and the next checkers don't say it found problems", async () => {
+    const id = await qaRun(EPERM);
+    await app.tools.answer(card()!.id, PORTS_PASS);
+    expect(app.store.task(id)!.qa).toMatchObject({ passed: true, notes: expect.stringMatching(/^The human passed this: .*sandbox blocks local ports/) });
+  });
+
+  it("can't be dismissed, so the task can't drift back to the builder unanswered", async () => {
+    const id = await qaRun(EPERM);
+    expect(() => app.tools.dismiss(card()!.id)).toThrow(/waits on this one/);
+    await app.tools.afterTurn("linus");
+    expect(app.store.task(id)).toMatchObject({ status: "checks" });
+    expect(app.store.agent("linus")!.taskId).toBeNull();
+  });
+
+  it("stops the lead waiting once you answer", async () => {
+    await qaRun(EPERM);
+    app.store.updateAgent("lead", { status: "waiting" });
+    await app.tools.answer(card()!.id, PORTS_PASS);
+    expect(app.store.agent("lead")!.status).not.toBe("waiting");
+  });
+
   it("goes back to the builder, with what you said, when you send it back", async () => {
     const id = await qaRun(EPERM);
     await app.tools.answer(card()!.id, "The auth tests fail for another reason too");
