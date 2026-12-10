@@ -21,4 +21,5 @@ A disagreement costs at most three review rounds before a person sees it, and a 
 
 Limits:
 - QA isn't covered. A failing test is evidence, not an opinion, and QA's failures still go back every time.
+- A problem the spec hands to another task ("don't edit src/orders.js; a parallel task is making it faster") isn't a finding at all: the checker says in its summary that it left it to that task, whose own checks cover it. Otherwise the human is asked about work that is already planned, and the lead writes a task that duplicates it.
 - The checker decides what's outside the task. A checker that marks a real problem of the change as outside it hands you the call, and doesn't let it through: the card still shows it to you.

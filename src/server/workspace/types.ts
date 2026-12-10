@@ -197,9 +197,12 @@ export interface Workspace {
 
   /**
    * Runs a command in a worker's desk and reports how it went: Cubicle's own
-   * check of QA's work. The output is cut to its last lines.
+   * check of QA's work. The output is cut to its last lines. `sandbox`: in the
+   * OS sandbox (writes only in the desk and a temp folder of its own, no
+   * network). Where no sandbox can start it runs nothing and says why in
+   * `noSandbox`: that's this machine, not the branch, so it isn't a failed run.
    */
-  runInDesk(workerName: string, command: string, timeoutMs: number): Promise<{ exitCode: number | null; output: string }>;
+  runInDesk(workerName: string, command: string, timeoutMs: number, options?: { sandbox?: boolean }): Promise<{ exitCode: number | null; output: string; noSandbox?: string }>;
   /** Files in a worker's desk that aren't committed (changed, deleted or new). `untracked: false` leaves out new files git doesn't track. */
   uncommitted(workerName: string, options?: { untracked?: boolean }): Promise<string[]>;
 }

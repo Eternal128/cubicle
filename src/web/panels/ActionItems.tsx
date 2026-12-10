@@ -117,14 +117,14 @@ function ActionCard({ item, agent, planned }: { item: ActionItem; agent: Agent |
           id={`answer-${item.id}`}
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-          placeholder={item.plan ? "Or say what to change…" : item.escalation ? "Or say what to change, and it goes back…" : options.length > 0 ? "Or type an answer…" : "Your answer…"}
+          placeholder={item.plan ? "Or say what to change…" : item.escalation || item.blockedPorts ? "Or say what to change, and it goes back…" : options.length > 0 ? "Or type an answer…" : "Your answer…"}
           maxLength={4000}
           autoComplete="off"
         />
         <button className="btn primary" disabled={!answer.trim() || busy}>
           Answer
         </button>
-        {!item.plan && !item.escalation && (
+        {!item.plan && !item.escalation && !item.blockedPorts && (
           // A plan has no Dismiss: nothing starts until it's started or changed. Nor does a check waiting on you: the task waits on the answer.
           <button
             type="button"

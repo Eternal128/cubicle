@@ -105,6 +105,14 @@ describe("cubicle doctor", () => {
       expect(checks.find((c) => c.name === "Budgets")).toMatchObject({ ok: false, required: false, detail: expect.stringMatching(/tokens, not dollars/) });
       expect(checks.find((c) => c.name === "Sandbox")).toMatchObject({ ok: true, detail: expect.stringMatching(/no network/) });
     });
+
+    it("says when Cubicle can't sandbox its run of QA's tests, without blocking the start", async () => {
+      const ready = await runChecks("/repo", machine(CODEX), "v22.17.0", opts());
+      expect(ready.find((c) => c.name === "QA test runs")).toMatchObject({ ok: true });
+      const checks = await runChecks("/repo", machine({ ...CODEX, "bwrap --version": null }), "v22.17.0", opts());
+      expect(checks.find((c) => c.name === "QA test runs")).toMatchObject({ ok: false, required: false, detail: expect.stringMatching(/bubblewrap/) });
+      expect(formatChecks(checks).ok).toBe(true);
+    });
   });
 
   describe("with the Agent SDK runtime", () => {

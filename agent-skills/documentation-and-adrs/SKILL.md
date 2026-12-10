@@ -68,7 +68,7 @@ For public functions, routes and library interfaces, use the project's existing 
 
 ### README and changelog
 
-- A README should cover what the project is, how to install and run it, the main commands, a short architecture overview linking to the ADRs, and how to contribute. Copy the commands from the manifest or scripts. Run the ones your brief allows; say in the PR body which you couldn't run.
+- A README should cover what the project is, how to install and run it, the main commands, a short architecture overview linking to the ADRs, and how to contribute. Copy the commands from the manifest or scripts. Run the ones your brief allows; say in the PR body which you couldn't run. A runbook's steps (backup, restore, rotating a key) are commands someone will run in a bad hour: prove each with a test the project's test command runs, on a temp directory or database, so the doc and the test fail together when the code changes (`verification-before-done`).
 - Changelog: follow the file's existing format. If it has none, group entries under Added, Changed, Deprecated, Removed, Fixed, Security, newest first, each written as the effect on users.
 - When a doc has a change log of its own, **append** a dated entry saying why it changed. Never rewrite or merge earlier entries: git keeps the old text, but only the log keeps the reasons.
 

@@ -29,7 +29,7 @@ describe("MCP tools", () => {
     const leadTools = (await lead.listTools()).tools.map((t) => t.name).sort();
     const workerTools = (await ada.listTools()).tools.map((t) => t.name).sort();
     expect(leadTools).toEqual(["ask_human", "assign_task", "create_task", "drop_task", "edit_task", "list_tasks", "send_message"]);
-    expect(workerTools).toEqual(["ask_human", "get_my_task", "get_pr_checks", "list_tasks", "open_pull_request", "reply_to_review", "request_website", "send_message", "update_task"]);
+    expect(workerTools).toEqual(["ask_human", "get_my_task", "get_pr_checks", "list_tasks", "open_pull_request", "reply_to_review", "request_website", "send_message", "update_from_main", "update_task"]);
   });
 
   it("shows a worker the CI checks on their own task's PR", async () => {
@@ -55,6 +55,27 @@ describe("MCP tools", () => {
     expect(text(await call(ada, "get_pr_checks"))).toBe(
       "Checks on PR #1, as GitHub reports them:\n- Vercel: failing — Deployment rate limited — retry in 24 hours\n- test (22): passing",
     );
+  });
+
+  it("merges main into a worker's branch when they ask, and leaves conflicts for them", async () => {
+    expect(text(await call(ada, "update_from_main"))).toMatch(/don't have a task/);
+
+    const taskId = /task_\w+/.exec(text(await call(lead, "create_task", { title: "Fix reminders", description: "Timers.", goal: "Ship it", acceptance: ["It works"], risk: "low" })))![0];
+    await call(lead, "assign_task", { taskId, workerName: "ada" });
+    const ws = app.workspace as MemoryWorkspace;
+    const before = (await ws.branchCommits("feat/fix-reminders")).length;
+    expect(text(await call(ada, "update_from_main"))).toBe("Your branch now has everything on main. Run the tests again: results from before the merge no longer count.");
+    expect(await ws.branchCommits("feat/fix-reminders")).toHaveLength(before + 1);
+
+    ws.conflictsOnMerge.set("Ada", ["test/due.test.js"]);
+    const conflicted = text(await call(ada, "update_from_main"));
+    expect(conflicted).toMatch(/^Merging main into your branch left conflicts in:\n- test\/due.test.js\nResolve the conflict markers/);
+
+    // While the branch is being checked, it isn't the builder's to change.
+    app.store.updateTask(taskId, { status: "checks" });
+    const refused = await call(ada, "update_from_main");
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toBe(`${taskId} is checks, so its branch is being checked. Wait until it comes back to you.`);
   });
 
   it("runs a task from creation to pull request", async () => {
