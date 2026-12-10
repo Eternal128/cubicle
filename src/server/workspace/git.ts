@@ -480,8 +480,25 @@ export class GitWorkspace implements Workspace {
     return path;
   }
 
-  async branchCommits(branch: string, from = this.baseBranch): Promise<string[]> {
-    const out = await exec("git", ["log", `${from}..${branch}`, "--format=%B%x00"], this.root);
+  /**
+   * What a branch's own work is measured from: the newer of the local base and
+   * origin's copy. update_from_main merges origin's base into a desk, and
+   * Cubicle never moves your local base, so measured from it the commits main
+   * gained would count as the builder's (an AI co-author line, a deleted test).
+   * Local ahead of origin, or the two apart, keeps the local base, as before.
+   */
+  private async compareBase(): Promise<string> {
+    if (!this.hasRemote) return this.baseBranch;
+    const remote = `origin/${this.baseBranch}`;
+    const newer = await exec("git", ["merge-base", "--is-ancestor", this.baseBranch, remote], this.root).then(
+      () => true,
+      () => false,
+    );
+    return newer ? remote : this.baseBranch;
+  }
+
+  async branchCommits(branch: string, from?: string): Promise<string[]> {
+    const out = await exec("git", ["log", `${from ?? (await this.compareBase())}..${branch}`, "--format=%B%x00"], this.root);
     return out
       .split("\0")
       .map((m) => m.trim())
@@ -695,12 +712,12 @@ export class GitWorkspace implements Workspace {
   }
 
   async branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
-    const out = await exec("git", ["diff", "--stat", "--patch", "-M", "--no-color", `${this.baseBranch}...${branch}`], this.root).catch(() => "");
+    const out = await exec("git", ["diff", "--stat", "--patch", "-M", "--no-color", `${await this.compareBase()}...${branch}`], this.root).catch(() => "");
     return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
   }
 
   async branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
-    const out = await exec("git", ["log", "--patch", "--no-color", "--format=", `${this.baseBranch}..${branch}`], this.root).catch(() => "");
+    const out = await exec("git", ["log", "--patch", "--no-color", "--format=", `${await this.compareBase()}..${branch}`], this.root).catch(() => "");
     return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
   }
 
@@ -756,7 +773,7 @@ export class GitWorkspace implements Workspace {
   }
 
   async changedFiles(branch: string): Promise<FileChange[]> {
-    const out = await exec("git", ["diff", "--name-status", "-M", `${this.baseBranch}...${branch}`], this.root);
+    const out = await exec("git", ["diff", "--name-status", "-M", `${await this.compareBase()}...${branch}`], this.root);
     return parseNameStatus(out);
   }
 }

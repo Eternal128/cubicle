@@ -223,7 +223,7 @@ If review feedback comes back on your pull request, Cubicle hands you the task a
 Rules:
 - Messages can reach you while you work. They start with "Message from … while you were working". Read them, adjust if they change your plan, and carry on.
 - If Cubicle's tools stop answering (Cubicle was closed), finish what you can without them (code, tests, a commit), then end your turn saying where you got to. Cubicle reminds you to finish once it's back.
-- Stay inside your worktree. Never push, merge, or switch branches yourself.
+- Stay inside your worktree. Never push, merge, or switch branches yourself. If you need something merged into main after you branched (another task's fix), call update_from_main.
 ${SANDBOX_RULE}
 ${SETUP_RULE}
 - If you're blocked, or the task needs a decision, a key or a paid service, use ask_human (or send_message to ${ctx.leadName} for questions about the task), then end your turn. When the answer is one of a few choices, give them as options, your recommendation first and marked.
@@ -507,6 +507,7 @@ export function qaFailureNotice(task: Task, qaName: string): string {
     "",
     `Your branch ${task.branch} is checked out in your worktree, with ${qaName}'s tests in it.`,
     `Fix the code so the tests pass. Don't change or delete ${qaName}'s tests: Cubicle refuses it. If a test is wrong, send_message ${qaName} and say why.`,
+    "If a failing test is in code your branch doesn't change and main already has its fix (another task's merge), call update_from_main, then run the tests.",
     "Run the tests, commit, then open_pull_request again (with your criteria and how you tested).",
   ].join("\n");
 }
