@@ -26,7 +26,9 @@ export const DEFAULT_PACKS_DIR = join(tmpdir(), "cubicle-skill-packs");
 export function packRules(pack: string | null): { allow: string[]; deny: string[] } {
   if (!pack) return { allow: [], deny: [] };
   const real = existsSync(pack) ? realpathSync(pack) : pack;
-  return { allow: [`Read(/${real}/**)`], deny: [`Edit(/${real}/**)`] };
+  // Both spellings: macOS's temp folder is a symlink (/var is /private/var), and the agent may read through either.
+  const paths = [...new Set([pack, real])];
+  return { allow: paths.map((p) => `Read(/${p}/**)`), deny: paths.map((p) => `Edit(/${p}/**)`) };
 }
 
 /** Every file under a folder, as sorted relative paths. */
