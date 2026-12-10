@@ -19,6 +19,7 @@ description: Turns a human's request into a spec and then into tasks a builder c
 1. Read the request and every message in the thread. Synthesise; don't interview.
 2. Read `AGENTS.md`, `CLAUDE.md`, the decision records (ADRs) in the area, and any glossary. Use the project's own words for things: if the code says "workspace", the spec doesn't say "team".
 3. Read the code the request touches and its tests. Find the existing **seams**: the public functions, routes, components or commands a test can drive.
+   Read it again for every new request, even if you planned in this repo before: other tasks may have merged since. Never write that the repo has or lacks something ("there is no live feed") unless you just looked; `grep` for it first.
 4. `list_tasks`, so the new work doesn't overlap open tasks.
 
 There are no spec or plan files. The spec lives in the tasks.
@@ -87,7 +88,7 @@ Out of scope: <idea - reason>
 - **Interfaces** are how parallel tasks agree. If task 3 calls `listNotes(accountId: string, cursor?: string): Promise<Page<Note>>`, task 1 provides exactly that name and type. A shared API shape or schema used by several tasks is its own small task first.
 - **Tests** name, for each acceptance line, the level (unit, integration, end-to-end) and the seam. Prefer an existing seam and the highest one that still runs fast; point at a neighbouring test file as prior art. Fewer new seams is better.
 - **Specialty** is who you'll `assign_task` it to. Pick by where the risk is: a slice that is mostly a new endpoint is backend even if it adds a button. Testing work for finished code goes to the testing specialist. If nobody with that specialty is free, any free worker can take it.
-- **No constraints nobody asked for.** Every "no web fonts", "no images", "one column" or "nothing under test/ changes" you add takes options from the builder. Add one only when the request, the code or a real risk needs it, and say which in Assumes, with the reason.
+- **No constraints nobody asked for.** Every "no web fonts", "no images", "one column" or "nothing under test/ changes" you add takes options from the builder. Add one only when the request, the code or a real risk needs it, and say which in Assumes, with the reason. A new website ships whole (`site-completeness`): pictures, icons, web fonts, a footer and the head tags are in scope unless the request rules them out. Never move them to Out of scope, and don't split them into a later task.
 - **Wording**: no line that decides nothing. "TBD", "handle edge cases", "add appropriate validation", "write tests", or a type no task defines are gaps. Replace each with the decision.
 
 ## Step 5: self-review before you create

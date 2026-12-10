@@ -53,7 +53,9 @@ Each line is a check on the code, not an intention.
 
 **Browser surfaces**, themed from the palette in both themes: `::selection`, `caret-color`, `accent-color` on native checkboxes and radios, `scrollbar-color` on scrolling panels, the `:focus-visible` ring, `text-underline-offset` on links, `font-variant-numeric: tabular-nums` in tables and figures. Defaults here are the cheapest sign a page was assembled, not built.
 
-**Motion**: one orchestrated page-load moment, plus reveals on two or three key sections at most; never the same entrance on every section. `motion-craft` has the rest.
+**Motion**: at least `frontend-design`'s floor on a page people judge by its look (hover and press eased, one hero entrance), unless the brief asks for a still page. At most one orchestrated page-load moment, plus reveals on two or three key sections; never the same entrance on every section. `motion-craft` has the rest.
+
+**Completeness** (a new site or page): `site-completeness`'s check table holds. A correct page with no pictures, no footer or no head tags is not finished: it scores layout or system at most 2, however clean the code.
 
 **Coverage**: every acceptance line is on screen and findable.
 
@@ -68,7 +70,7 @@ Each line is a check on the code, not an intention.
 - Glass and backdrop blur as decoration.
 - Sparklines, progress rings or soft rounded boxes standing in for real content.
 - Monospace as a costume for "technical", outside code, data, measurements, `design-directions` 1, 3 and 9, and `style-recipes` A and B.
-- Emoji or Unicode glyphs as icons. Use the project's icon set, one stroke weight.
+- Emoji or Unicode glyphs as icons. Use the project's icon set (or `site-completeness`'s pack), one stroke weight.
 - A circle or polygon mask faking the edge of a photographed subject.
 - A modal for a task that needs neither interruption nor protected focus.
 - Copy that sends people to the address bar or a terminal ("end the address with ?date=2026-03-02") on a page they use. It is a missing control: add the link (previous day, next day, today) or say plainly what the page shows.
@@ -85,7 +87,7 @@ Score five dimensions from 0 to 4:
 |---|---|
 | Readability | Contrast in both themes, body size, measure, line height, tracking, display cap, type steps, landmarks and headings |
 | Layout | Spacing scale, group spacing, heading spacing, alignment, the item and option counts, refuse-list hits, a first screen with no empty half |
-| States | Every control and view state, button and error wording |
+| States | Every control and view state, button and error wording, the motion floor |
 | System | Tokens instead of raw values, dark theme defined, browser surfaces themed, one icon family |
 | Responsive | 320 to 1440px without fixed widths or overflow, target sizes, touch paths, text at 200% zoom (no fixed `px` heights on text boxes) |
 

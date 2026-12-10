@@ -73,7 +73,7 @@ Work in two passes, both before any markup.
 - **Open with the subject.** The hero shows the most characteristic thing in the subject's world. A big number with a small label, supporting stats and a gradient accent is the default hero: use it only when that number is the story.
 - **Structure is information.** Borders, dividers, eyebrows, labels and numbering must encode something about the content. Numbering only for a real sequence (steps, a timeline, a ranking). Test: reorder the items; if no number becomes wrong, drop the numbers.
 - **Type treatments.** One word accented in a headline (italic, bold or a color) is a default: use it only when that word is the point, and then in the same family. All-caps labels stay within `frontend-design`'s one per three sections, and only when they say what the heading doesn't.
-- **One orchestrated motion moment.** One page-load sequence or one reveal beats scattered effects. Fade-and-slide-up on every section and hover transitions on every card read as generated. `frontend-design`'s "reveals on key sections" means two or three. Motion that answers a person's action and shows what changed is welcome.
+- **One orchestrated motion moment.** One page-load sequence or one reveal beats scattered effects. Fade-and-slide-up on every section and hover transitions on every card read as generated. `frontend-design`'s "reveals on key sections" means two or three. Too little fails too: no eased hover and no hero entrance is below `frontend-design`'s motion floor (dial 3).
 - **Remove one accessory.**
 - **Words:** `plain-writing` covers the copy.
 
@@ -94,7 +94,7 @@ For each component class, find every rule that matches it and confirm which wins
    - The first screen: is the bold move on it, large, and the subject's, not a template's? Is half of it empty? Work it out from the CSS: a line is about its characters × font size × 0.55 wide (0.6 in mono). A 76px line of 16 characters is about 670px of a 1088px container: with nothing beside it, the rest is empty. Set it larger or put the bold object beside it.
    - The tokens: do the hex values match the plan, with one accent?
    - Search the styles and markup for each cluster's fingerprints in the table. Every hit needs a reason from the brief.
-   - List each animation and its trigger. More than one page-load moment, or reveals on over three sections: cut back.
+   - List each animation and its trigger. More than one page-load moment, or reveals on over three sections: cut back. None: add the floor.
    - Run the specificity check in section 4.
    - Remove one accessory.
    - Run the similar-prompt test on the finished page, not the plan.

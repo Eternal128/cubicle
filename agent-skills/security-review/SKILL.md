@@ -95,6 +95,7 @@ You read; you never edit or run anything.
 - Only high-confidence findings are `critical` or `required`. "Needs verification" items are `optional` and never block.
 - A real secret is `critical`; the `fix` says the human must revoke and rotate it first. Never suggest rewriting history.
 - Problems the diff didn't introduce keep their severity, with `outsideTask: true`.
+- Rate by what an attacker can reach, not by what the response shows: blind SSRF to internal addresses is still High. If a finding needs another gap to exploit (no access control on the route), report that gap too, at its own severity; don't lower this one because of it. The change made it worse (now retried, now stored): that's still `outsideTask`, with the change named in the issue.
 - Name in the summary what you couldn't trace (a value from another service, runtime config you can't see).
 
 ## Red flags

@@ -12,13 +12,13 @@ The list lives in [`src/shared/agent-skills.ts`](../src/shared/agent-skills.ts).
 | --- | --- |
 | Lead | planning-and-task-breakdown, spec-writing, api-and-interface-design, threat-modeling, plain-writing |
 | Every builder | incremental-implementation, test-driven-development, test-quality, verification-before-done, debugging-and-error-recovery, code-simplification, receiving-review, installed-source, deprecation-and-migration, documentation-and-adrs |
-| Frontend builder | + frontend-ui-engineering, frontend-design, design-directions, style-recipes, visual-polish, interface-craft, motion-craft, design-review, craft-floor, redesign-audit, plain-writing, ui-stress-test, aria-patterns, accessibility-engineering, react-performance, react-composition |
+| Frontend builder | + frontend-ui-engineering, frontend-design, design-directions, style-recipes, visual-polish, site-navigation, site-completeness, interface-craft, motion-craft, design-review, craft-floor, redesign-audit, plain-writing, ui-stress-test, aria-patterns, accessibility-engineering, react-performance, react-composition |
 | Backend builder | + api-and-interface-design, database-design, postgres-performance, backend-reliability, security-and-hardening, threat-modeling, observability-and-instrumentation, release-readiness, ci-cd-and-automation |
 | Testing builder | + test-engineering, e2e-testing, flaky-tests |
 | DevOps builder | + ci-cd-and-automation, release-readiness, flaky-tests, security-and-hardening |
 | Docs builder | + documentation-and-adrs, plain-writing, api-and-interface-design |
 | QA | test-engineering, test-quality, ui-stress-test, e2e-testing, flaky-tests, bug-hunt, test-driven-development, debugging-and-error-recovery, verification-before-done |
-| Code reviewer | code-review-and-quality, bug-hunt, code-simplification, test-quality, design-review, craft-floor, interface-craft, motion-craft, redesign-audit, ui-stress-test, database-design, backend-reliability |
+| Code reviewer | code-review-and-quality, bug-hunt, code-simplification, test-quality, design-review, craft-floor, interface-craft, site-navigation, site-completeness, motion-craft, redesign-audit, ui-stress-test, database-design, backend-reliability |
 | Security auditor | security-and-hardening, security-review, threat-modeling, bug-hunt |
 | Accessibility auditor | accessibility-engineering, aria-patterns, interface-craft |
 | Performance auditor | performance-optimization, react-performance, postgres-performance, database-design |
@@ -55,6 +55,8 @@ The engineering core says what good work looks like. These editions add the dept
 | design-review | A design plan checked against the brief before any markup, a test for the five looks AI design falls into, and CSS rules that cancel each other | anthropics/skills |
 | style-recipes | Four styles taken all the way (utilitarian minimalism, industrial brutalism, soft structuralism, kinetic editorial), each with light and dark tokens | Leonxlnx/taste-skill |
 | visual-polish | The finish layer: one light source, tinted shadows, nested radii, spacing rhythm, finished controls | Leonxlnx/taste-skill, vercel-labs/web-interface-guidelines |
+| site-navigation | The header and nav designed with the hero: a wordmark, 3-5 links in the visitor's words, the current page, sticky rules and a phone menu that never wraps | Leonxlnx/taste-skill |
+| site-completeness | A new site ships whole: sections from true facts, drawn pictures, a bundled Lucide icon pack, web fonts, a motion recipe, footer, head tags, favicon and 404 | anthropics/skills, emilkowalski/skills |
 | interface-craft | Focus, hit targets, forms, loading and optimistic states, URL state, type details, theming | vercel-labs/web-interface-guidelines, vercel-labs/agent-skills |
 | motion-craft | Whether a change should move at all, then fixed durations, curves, stagger caps and reduced motion | emilkowalski/skills |
 | craft-floor | The measurable floor (contrast, measure, line height, targets, every state) and a five-part audit scored 0 to 4 | pbakaus/impeccable |
@@ -96,15 +98,15 @@ Every source is MIT or Apache-2.0. Each folder holds its sources' licences: `LIC
 | Source | Licence | Used for |
 | --- | --- | --- |
 | [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) | MIT | The engineering core (18 skills) |
-| [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | MIT | frontend-design, style-recipes, visual-polish, redesign-audit |
+| [Leonxlnx/taste-skill](https://github.com/Leonxlnx/taste-skill) | MIT | frontend-design, style-recipes, visual-polish, site-navigation, redesign-audit |
 | [VoltAgent/awesome-design-md](https://github.com/VoltAgent/awesome-design-md) | MIT | design-directions |
-| [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 | design-review, e2e-testing, plain-writing |
+| [anthropics/skills](https://github.com/anthropics/skills) | Apache-2.0 | design-review, e2e-testing, plain-writing, site-completeness |
 | [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official) | Apache-2.0 | bug-hunt |
 | [vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines) | MIT | interface-craft, visual-polish, plain-writing |
 | [vercel-labs/agent-skills](https://github.com/vercel-labs/agent-skills) | MIT | react-performance, react-composition, interface-craft |
 | [obra/superpowers](https://github.com/obra/superpowers) | MIT | verification-before-done, test-quality, receiving-review, flaky-tests, backend-reliability, spec-writing |
 | [wshobson/agents](https://github.com/wshobson/agents) | MIT | database-design, backend-reliability, threat-modeling, aria-patterns, plain-writing, e2e-testing, flaky-tests |
-| [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | motion-craft, ui-stress-test |
+| [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | motion-craft, ui-stress-test, site-completeness |
 | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | craft-floor |
 | [getsentry/skills](https://github.com/getsentry/skills) | Apache-2.0 | bug-hunt, security-review |
 | [supabase/agent-skills](https://github.com/supabase/agent-skills) | MIT | postgres-performance |

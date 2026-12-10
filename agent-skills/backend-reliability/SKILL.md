@@ -41,6 +41,7 @@ Test each layer by skipping the one before it: call the inner function directly 
 
 - Expected failures are typed errors or result values the caller must handle. Bugs throw.
 - Classify at the adapter: wrap a provider's error in your own type, keeping `cause`.
+- Node's `fetch` rejects every network failure as `TypeError: fetch failed`. The reason (`ECONNREFUSED`, `ENOTFOUND`, `UND_ERR_CONNECT_TIMEOUT`) is in `err.cause.code`: record that, or every failure reads the same.
 - Catch only what you can handle. Log once, where it's handled, not at every layer it passes.
 - A process with an unhandled rejection or uncaught exception logs and exits 1. Its state is unknown; the supervisor restarts it.
 
@@ -55,6 +56,8 @@ Test each layer by skipping the one before it: call the inner function directly 
 ## 4. Retries only when safe
 
 Retry when **both** hold: the error is transient (network error, timeout, 408, 429, 500, 502, 503, 504), **and** the operation is safe to repeat (a read, a naturally idempotent write, or a write carrying an idempotency key). Never retry other 4xx, validation errors, auth failures or bugs.
+
+**Outbound webhooks are the exception.** Delivering to an endpoint someone else runs, retry any non-2xx and any timeout: their 404 or 401 is often a deploy in progress. Stripe retries for up to 3 days. Bound it the same way: backoff with jitter over a fixed window, then mark the endpoint failing, stop sending to it and tell its owner, keeping what's undelivered so it can be resent. Don't follow redirects, and send each shop's backlog a few at a time, not all at once after an outage.
 
 - **At most 3 attempts**, and a total time budget (the source stops at 60 s).
 - **Exponential backoff with full jitter and a cap.** Honour `Retry-After` when present.
@@ -88,7 +91,7 @@ Every job will one day run twice, or twice at once.
 - The payload carries ids, not copies of data. Reload, then check it still needs doing (`status = 'pending'`).
 - Claim with a conditional update or `FOR UPDATE SKIP LOCKED`. A lease or visibility timeout is longer than the job's own timeout.
 - Side effects use idempotency keys built from the job id.
-- Bounded attempts (for example 5), then a dead-letter record with the last error. Never retry forever.
+- Bounded attempts (for example 5), then a dead-letter record with the last error. Never retry forever: if the spec says to, ask what happens to a destination that is gone for good.
 - A long job saves progress so a rerun resumes.
 - A schedule processes "everything due up to now", never "the last minute", so a missed or doubled tick is harmless.
 
