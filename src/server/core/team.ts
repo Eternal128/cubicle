@@ -50,12 +50,23 @@ export function makeChecker(role: CheckerRole, hire: { name: string; model?: str
   return makeAgent(hire.name.toLowerCase(), hire.name, role, null, hire.model ?? null);
 }
 
+type CheckerHire = { enabled: boolean; name: string; model?: string };
+
+/**
+ * Who checks the work: each checker as the config says, or hired when the
+ * config doesn't mention them (ADR 029). Routing sends a task only to the
+ * checkers it needs, so a hired auditor with nothing to read costs nothing.
+ */
+export function hiredCheckers(config: Partial<Record<CheckerRole, CheckerHire | undefined>>): Record<CheckerRole, CheckerHire> {
+  return Object.fromEntries(CHECKERS.map((c) => [c.role, config[c.role] ?? { enabled: true, name: c.name }])) as Record<CheckerRole, CheckerHire>;
+}
+
 export function initialState(
   repoName: string,
   workers: number,
   demo: boolean,
   team?: TeamMember[],
-  checkers: Partial<Record<CheckerRole, { enabled: boolean; name: string; model?: string }>> = {},
+  checkers: Partial<Record<CheckerRole, CheckerHire>> = {},
 ): TeamState {
   const hired = CHECKERS.flatMap((c) => {
     const hire = checkers[c.role];
