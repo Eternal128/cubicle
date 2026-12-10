@@ -201,7 +201,7 @@ For the full picture (request flow, every tool, design decisions and code layout
 | **Vint** | Accessibility auditor | Checks UI changes against WCAG |
 | **Donald** | Performance auditor | Reads changes that could make things slower |
 
-The lead and two builders start by default. Hire checkers, rename people, add builders and pick models in **Settings** (press <kbd>,</kbd>). The [browser demo](https://cubicle-rho.vercel.app) comes with everyone.
+A new team has the lead, two builders and every checker: QA, the code reviewer, and the security, accessibility and performance auditors. Each task goes only to the checkers it needs, so an auditor with nothing to read costs nothing. Turn checkers off, rename people, add builders and pick models in **Settings** (press <kbd>,</kbd>).
 
 ## See it
 
