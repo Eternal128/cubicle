@@ -83,6 +83,8 @@ describe("sdkOptions", () => {
     expect(o.model).toBe("sonnet");
     expect(o.effort).toBe("medium");
     expect(o.plugins).toEqual([{ type: "local", path: "/packs/ada" }]);
+    expect(o.allowedTools).toContain("Read(//packs/ada/**)");
+    expect(o.disallowedTools).toContain("Edit(//packs/ada/**)");
   });
 });
 
