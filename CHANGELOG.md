@@ -8,6 +8,9 @@
 - Every agent's file tools are also refused the key folders (`~/.ssh`, `~/.aws` and the rest), `.env` and `.env.*` files, and Cubicle's own `.cubicle/` folder. One side effect: agents can't read an `.env.example` either. They can still write a new one.
 - `npm run check:desk-walls` checks all of this against the real Claude Code CLI, with the arguments Cubicle really passes. It costs about $0.03 of your Claude account. Run it after upgrading Claude Code.
 
+- Agents can now read the files their skills ship, such as the icon pack. Claude Code refused every read outside an agent's working folders before it checked the rule that allowed it, so the skill pack is now one of those folders too. It still can't be changed.
+- The risk floor no longer raises a task to high risk for what it leaves out: "Out of scope: online payments" isn't payments work. And "sessions" alone (a workshop's open sessions) no longer reads as sign-in; a user, login or browser session, or a session cookie or token, still does. A high-risk task brings in more checks, so these false alarms cost a run more than it needed.
+- A task whose spec says "Out of scope: … a resend button" no longer goes to the accessibility auditor for that word: the out-of-scope part is left out of which auditors read a task, as it already is for the risk floor.
 ### Fixes
 - Agents no longer lose their skills after a few days. On macOS the system deletes files in the temp folder that haven't been touched for about three days and leaves the folders, and a skill pack emptied that way stayed broken: every agent on that role got "Unknown skill" and worked without skills until someone deleted the folder by hand. Cubicle now checks each pack is whole before a turn, puts back any file that is missing, and touches the rest so a pack in use is never purged.
 

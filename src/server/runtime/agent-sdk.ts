@@ -96,7 +96,8 @@ export function sdkOptions(
     ...(rules.model ? { model: rules.model } : {}),
     ...(request.spend?.effort ? { effort: request.spend.effort } : {}),
     ...(request.agent.sessionId ? { resume: request.agent.sessionId } : {}),
-    ...(pluginDir ? { plugins: [{ type: "local" as const, path: pluginDir }] } : {}),
+    // A working folder too, as with the CLI, so a skill's own files can be read.
+    ...(pluginDir ? { plugins: [{ type: "local" as const, path: pluginDir }], additionalDirectories: [pluginDir] } : {}),
   };
 }
 
