@@ -38,7 +38,11 @@ const READ_ONLY = ["Read", "Glob", "Grep", "TodoWrite", "Skill"];
 /** The lead plans. It can read the repo and use Cubicle's tools, nothing else. */
 const LEAD_TOOLS = [...READ_ONLY, `mcp__${MCP_SERVER_NAME}`];
 
-/** Workers build. Edits are limited to their worktree (the cwd) by acceptEdits mode. */
+/**
+ * Workers build. These bare names would reach any file the user can, so the
+ * walls come from FILE_TOOL_WALLS in agentSettingsObject(), not from this list
+ * or from acceptEdits mode.
+ */
 const WORKER_TOOLS = [
   ...READ_ONLY,
   "Edit",
@@ -87,21 +91,68 @@ export const AGENT_CONFIG_FILES = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)", 
 export { SECRET_FOLDERS };
 
 /**
+ * Files no agent's file tools (Read, Grep, Glob) may read, in any role. The
+ * sandbox's denyRead only covers shell commands: Claude Code's file tools run
+ * outside it. So the secret folders are denied here too, along with the
+ * repo's .env files and Cubicle's own folder, which holds every agent's MCP
+ * token and the env vars set in Settings (private.ts). The lead works in the
+ * repo root, so these rules are what keep it out; a desk sits inside
+ * .cubicle/, but its own files are below the agent's working folder, which
+ * "./.cubicle/**" (relative to that folder) doesn't reach.
+ */
+export const SECRET_READS = [
+  ...SECRET_FOLDERS.flatMap((path) => [`Read(${path})`, `Read(${path}/**)`]),
+  "Read(./.cubicle/**)",
+  "Read(**/.env)",
+  "Read(**/.env.*)",
+];
+
+/**
+ * Claude Code permissions that keep every agent's file tools inside its
+ * working folder (its desk, or the repo root for the lead), whatever its
+ * allow list says. No allow rule lifts them.
+ * - blockWritesOutsideWorkingDirectories: Write, Edit and NotebookEdit refuse
+ *   any path outside the folder (and Claude Code's settings files inside it).
+ * - blockFileToolReadsOutsideWorkingDirectories: Read, Grep and Glob refuse
+ *   paths outside it. Claude Code reads this one only from --settings at
+ *   launch, which is how Cubicle passes it. Unlike
+ *   blockReadsOutsideWorkingDirectories it leaves shell commands alone, so
+ *   `npm test` can still read the toolchain; the sandbox limits those.
+ */
+export const FILE_TOOL_WALLS = {
+  blockWritesOutsideWorkingDirectories: true,
+  blockFileToolReadsOutsideWorkingDirectories: true,
+};
+
+/**
  * Claude Code's settings for one agent. Commits and PRs carry no AI
  * attribution (AGENTS.md). With the sandbox on, every command (and anything
  * it starts, like an npm script) can write only in the agent's folder and
  * reach only the allowed websites. It fails closed: if the sandbox can't
  * start, the agent doesn't run, and it can't retry a command outside it.
  */
-export function agentSettings(sandbox?: SandboxSettings): string {
-  return JSON.stringify(agentSettingsObject(sandbox));
+export function agentSettings(sandbox?: SandboxSettings, privatePaths: string[] = []): string {
+  return JSON.stringify(agentSettingsObject(sandbox, privatePaths));
+}
+
+/**
+ * Files in this repo no agent's commands may read, as absolute paths: Cubicle's
+ * secrets and each run's MCP config (agents' tokens), and the repo's .env files.
+ * SECRET_READS keeps file tools out of them; this keeps out shell commands, like
+ * an npm script that cats ../../secrets.json from a desk.
+ */
+export function repoPrivatePaths(root: string, names: string[]): string[] {
+  const envFiles = names.filter((n) => n === ".env" || n.startsWith(".env."));
+  return [join(root, ".cubicle", "config.json"), join(root, ".cubicle", "secrets.json"), join(root, ".cubicle", "runs"), ...envFiles.map((n) => join(root, n))];
 }
 
 /** agentSettings() as an object, for the Agent SDK, which takes settings in-process. */
-export function agentSettingsObject(sandbox?: SandboxSettings): Record<string, unknown> {
+export function agentSettingsObject(sandbox?: SandboxSettings, privatePaths: string[] = []): Record<string, unknown> {
   return {
     includeCoAuthoredBy: false,
     attribution: { commit: "", pr: "" },
+    // On even with the sandbox off: the sandbox only ever limited shell commands.
+    permissions: { ...FILE_TOOL_WALLS },
     ...(sandbox?.enabled
       ? {
           sandbox: {
@@ -109,7 +160,7 @@ export function agentSettingsObject(sandbox?: SandboxSettings): Record<string, u
             failIfUnavailable: true,
             allowUnsandboxedCommands: false,
             network: { allowedDomains: sandbox.allowedDomains },
-            filesystem: { denyRead: SECRET_FOLDERS },
+            filesystem: { denyRead: [...SECRET_FOLDERS, ...privatePaths] },
           },
         }
       : {}),
@@ -159,6 +210,8 @@ export interface ClaudeCodeOptions {
   env?: Record<string, string>;
   /** Where commands may write and which sites they may reach. Off when left out. */
   sandbox?: SandboxSettings;
+  /** Files in the repo the sandbox keeps commands from reading (repoPrivatePaths). */
+  privatePaths?: string[];
   /** Shell variables agents get even though they look secret. */
   passEnv?: string[];
   /** The shell environment agents start from (tests pass their own). */
@@ -226,7 +279,9 @@ export function turnRules(
   const readOnly = role === "lead" || isAuditor(role);
   const project = readOnly ? [] : projectCommandRules(options.projectCommands?.() ?? []).filter((rule) => !WORKER_TOOLS.includes(rule));
   const allowed = readOnly ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...project, ...(options.workerAllowedTools ?? []), ...extraServers];
-  const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : [...ALWAYS_DENIED, ...AGENT_CONFIG_FILES];
+  const denied = readOnly
+    ? [...ALWAYS_DENIED, ...SECRET_READS, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"]
+    : [...ALWAYS_DENIED, ...SECRET_READS, ...AGENT_CONFIG_FILES];
   // QA, the reviewer and the auditors work in a builder's branch: its .claude/settings.json (hooks, permissions, sandbox
   // exceptions) mustn't apply to them. Builders work on the human's own branch point, so the repo's settings still apply.
   const userSettingsOnly = role === "qa" || isAuditor(role);
@@ -275,7 +330,7 @@ export function claudeArgs(
     "--max-budget-usd",
     request.budgetUsd.toFixed(2),
     "--settings",
-    agentSettings(options.sandbox),
+    agentSettings(options.sandbox, options.privatePaths),
     ...(model ? ["--model", model] : []),
     ...(request.spend?.effort && options.flags?.effort ? ["--effort", request.spend.effort] : []),
     ...(options.flags?.excludeDynamic ? ["--exclude-dynamic-system-prompt-sections"] : []),

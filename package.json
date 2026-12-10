@@ -51,6 +51,7 @@
     "typecheck:web": "tsc -p tsconfig.web.json --noEmit",
     "e2e": "playwright test",
     "check:bundle": "node scripts/check-bundle.mjs",
+    "check:desk-walls": "tsx scripts/check-desk-walls.ts",
     "build:demo": "vite build --configLoader runner --mode demo --outDir ../../dist/demo --emptyOutDir",
     "preview:demo": "vite preview --configLoader runner --outDir ../../dist/demo --port 4173"
   },

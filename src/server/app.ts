@@ -3,7 +3,7 @@
 // Claude Code + git worktrees. Everything else is the same code.
 import { makePrivate } from "./private.js";
 import { lockOffice } from "./office-lock.js";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Consoles } from "./console.js";
 import { type ConsoleHost, DemoConsoles } from "./core/console-text.js";
 import { DEMO_STACK } from "./core/stack.js";
@@ -28,7 +28,7 @@ import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
 import { recordHistory } from "./core/history.js";
 import { AgentSdkRuntime } from "./runtime/agent-sdk.js";
-import { ClaudeCodeRuntime } from "./runtime/claude-code.js";
+import { ClaudeCodeRuntime, repoPrivatePaths } from "./runtime/claude-code.js";
 import { CodexRuntime } from "./runtime/codex.js";
 import { ScriptedRuntime } from "./runtime/scripted.js";
 import { agentEnv } from "./runtime/agent-env.js";
@@ -166,6 +166,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   let tools: ToolHost | null = null;
   let baseUrl = "";
 
+  // Read once: a .env added while Cubicle runs is covered from the next start (file tools are kept out of it at once).
+  const privatePaths = demo ? [] : repoPrivatePaths(workspace.root, readdirSync(workspace.root));
   // Builders and QA may run the project's own commands, read each turn so a new test command or a re-detected stack applies.
   const projectCommands = () => {
     const stack = store.stack();
@@ -189,6 +191,7 @@ export async function createApp(options: AppOptions): Promise<App> {
             mcpServers: config.mcpServers,
             env: config.env,
             sandbox: config.sandbox,
+          privatePaths,
             passEnv: config.passEnv,
           })
         : new ClaudeCodeRuntime({
@@ -200,6 +203,7 @@ export async function createApp(options: AppOptions): Promise<App> {
           mcpServers: config.mcpServers,
           env: config.env,
           sandbox: config.sandbox,
+          privatePaths,
           passEnv: config.passEnv,
         });
 

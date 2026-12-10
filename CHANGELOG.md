@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security: agents' file tools stay in their folder
+- Claude Code's file tools (Read, Edit, Write, Grep, Glob) run outside the OS sandbox, and Cubicle allowed them by bare name. So in 1.1.0 a builder could write a file anywhere you can, and any agent, the lead included, could read files outside its folder: `~/.ssh`, your repo's `.env`, and `.cubicle/secrets.json` with every agent's MCP token. A live run on Claude Code 2.1.334 confirmed it. Fixed.
+- Every agent now starts with Claude Code's settings that refuse file-tool writes and reads outside its working folder (its desk, or the repo for the lead). No allow rule can lift them, and they stay on with the sandbox off.
+- Every agent's file tools are also refused the key folders (`~/.ssh`, `~/.aws` and the rest), `.env` and `.env.*` files, and Cubicle's own `.cubicle/` folder. One side effect: agents can't read an `.env.example` either. They can still write a new one.
+- `npm run check:desk-walls` checks all of this against the real Claude Code CLI, with the arguments Cubicle really passes. It costs about $0.03 of your Claude account. Run it after upgrading Claude Code.
+
 ### Fixed: tasks that got stuck for good
 - Restarting Cubicle while a ticket was open broke the ticket: it could take no new parts and never assembled into its pull request. A ticket now stays open across restarts.
 - Marking a task done by hand (the only way to finish one without GitHub) left the tasks waiting for it stuck in backlog. They now move to ready, and the lead is told it can assign them.
@@ -16,6 +22,7 @@
 - A task whose spec says "Out of scope: … a resend button" no longer goes to the accessibility auditor for that word: the out-of-scope part is left out of which auditors read a task, as it already is for the risk floor.
 ### Fixes
 - Agents no longer lose their skills after a few days. On macOS the system deletes files in the temp folder that haven't been touched for about three days and leaves the folders, and a skill pack emptied that way stayed broken: every agent on that role got "Unknown skill" and worked without skills until someone deleted the folder by hand. Cubicle now checks each pack is whole before a turn, puts back any file that is missing, and touches the rest so a pack in use is never purged.
+
 ### The lead picks each task's skills
 - `create_task` and `edit_task` take `skills`: the two to four skills the builder should load first for that task, picked from the same moments builders have in their brief.
 - The builder's assignment and `get_my_task` name the ones it has, as a step: "load cubicle:interface-craft, then cubicle:plain-writing with the Skill tool before you change anything". It also names the passes before `open_pull_request` (`code-simplification` and `verification-before-done`, plus `visual-polish` and `craft-floor` when a pick is a UI skill), which builders skipped when the lead's list was the only one named. QA gets the ones it has, before it writes tests. Nothing is named when skills are off.
