@@ -892,7 +892,10 @@ export class ToolHost {
     this.testRuns.delete(report.taskId); // the desk can go from here
     const run = outcome === "timeout" ? { exitCode: null, output: "", timedOut: true } : outcome;
     try {
-      await this.finishReport(report, run);
+      // No sandbox on this machine (Linux without bubblewrap, say): nothing ran. Sending the task back would loop,
+      // since no builder can fix the machine, so QA's word stands, unverified, and the human hears why.
+      if ("noSandbox" in run && run.noSandbox) await this.finishReport(report, null, run.noSandbox);
+      else await this.finishReport(report, run);
     } catch (error) {
       // The branch moved during the run, or pushing QA's tests failed: nothing is recorded, and QA fixes it and reports again, as when it failed in the call itself.
       const task = this.store.task(report.taskId);
@@ -906,7 +909,7 @@ export class ToolHost {
    * moved-on check, pushing QA's tests, the verdict, and the next step for
    * the task. Returns what QA is told.
    */
-  private async finishReport(report: QaReport, run: { exitCode: number | null; output: string; timedOut?: boolean } | null): Promise<string> {
+  private async finishReport(report: QaReport, run: { exitCode: number | null; output: string; timedOut?: boolean } | null, noSandbox?: string): Promise<string> {
     const { taskId, agentId, branch, head, qaChanges, input, command, builtFirst } = report;
     // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
     const still = this.store.task(taskId);
@@ -957,7 +960,9 @@ export class ToolHost {
         : (input.failures ?? (run && run.exitCode !== 0 ? [{ test: command!, reason: `exited with ${run.exitCode}` }] : [])),
       at: Date.now(),
     };
-    const summary = passed
+    const summary = noSandbox
+      ? `${passed ? "Passed on QA's word" : "Failed on QA's word"}: Cubicle couldn't run \`${command}\` without a sandbox (${noSandbox})`
+      : passed
       ? `${run ? `\`${command}\` passed${builtFirst ? ` (Cubicle built first with \`${builtFirst.build}\`, then ran \`${builtFirst.test}\`)` : ""}` : "Passed (no test command to verify with)"}${written.length > 0 ? `, ${written.length} test file${written.length === 1 ? "" : "s"} added` : ""}`
       : timedOut
         ? `Failed: \`${command}\` didn't finish in 10 minutes`
@@ -972,7 +977,8 @@ export class ToolHost {
     const reply = passed
       ? `Recorded. ${summary}. The task moves on.`
       : `Recorded. ${summary}. It goes back to the builder; your tests are kept and they can't change them.`;
-    if (run) this.notify(agentId, "Cubicle", `${reply} You're free.`, undefined, { wake: false }); // QA's call returned before the run ended, so the verdict comes here
+    if (noSandbox) this.store.addMessage("Cubicle", "human", `Cubicle couldn't check QA's tests on "${task.title}": ${noSandbox}. Run \`cubicle doctor\` for the fix, and run \`${command}\` on the branch yourself before you merge.`);
+    if (run || noSandbox) this.notify(agentId, "Cubicle", `${reply} You're free.`, undefined, { wake: false }); // QA's call returned before the run ended, so the verdict comes here
     return reply;
   }
 
