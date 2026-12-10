@@ -53,8 +53,10 @@ it('sets completedAt when a task is completed', async () => {
 - **Real over fake over stub over mock.** Mock only at boundaries that are slow, non-deterministic or have side effects you can't control: network, external APIs, email, the clock. Don't mock your own business logic, validation or pure functions.
 - **Arrange, act, assert.** Set up, do one thing, check the outcome.
 - **One concept per test**, named like a spec: `[unit] [behaviour] [condition]`, such as `createTask throws ValidationError when title is empty`. Not "works" or "test 3".
-- **Deterministic.** No network, no sleeps or wall-clock waits. Inject or fake the clock and pass dates in. Each test sets up and cleans up its own state. Always `await` async work and assert on rejections with `rejects`.
+- **Deterministic.** No network, no sleeps or wall-clock waits. Inject or fake the clock and pass dates in. Code that depends on a time zone gets a test that would fail in another one: pick a date where the zones disagree (just after midnight in one, still yesterday in the other), so the test doesn't pass only on a machine set to the right zone. Each test sets up and cleans up its own state. Always `await` async work and assert on rejections with `rejects`.
 - **Real boundaries for crash and rollback.** A thrown error is not a process crash; a mocked transaction is not a rollback.
+- **A test you can run beats one you can't.** Cubicle's sandbox stops a test from opening a port (`listen EPERM`). Drive HTTP code through a function that takes a request and returns a response (`api-and-interface-design`), and keep that test in the PR: a test written only to check your work is the one that ran. Port tests that couldn't run are "not run", never a pass.
+- **Background work ends inside its test.** Work a call starts and doesn't await (a send, a timer) must be awaitable, for example a `drain()` the test and shutdown both call. Otherwise it finishes during the next test and breaks it.
 - Find UI elements by role or label, not by test id, when the project's tools allow it.
 
 | Anti-pattern | Fix |

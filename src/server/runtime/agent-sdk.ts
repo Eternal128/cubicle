@@ -12,7 +12,7 @@ import { skillsFor } from "../../shared/agent-skills.js";
 import type { McpServer, SandboxSettings } from "../../shared/schemas.js";
 import { agentEnv } from "./agent-env.js";
 import { agentSettingsObject, mcpConfig, turnRules } from "./claude-code.js";
-import { DEFAULT_PACKS_DIR, SKILLS_SOURCE, skillPack } from "./skill-pack.js";
+import { DEFAULT_PACKS_DIR, packRules, SKILLS_SOURCE, skillPack } from "./skill-pack.js";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, RuntimeSettings, TurnRequest } from "./types.js";
 
@@ -77,6 +77,7 @@ export function sdkOptions(
   abortController: AbortController,
 ): Options {
   const rules = turnRules(request, options);
+  const pack = packRules(pluginDir);
   const { mcpServers } = JSON.parse(mcpConfig(request, options.mcpServers)) as { mcpServers: NonNullable<Options["mcpServers"]> };
   return {
     cwd: request.cwd,
@@ -88,14 +89,15 @@ export function sdkOptions(
     // As with the CLI: every settings file, except for agents working in someone else's branch.
     settingSources: rules.userSettingsOnly ? ["user"] : ["user", "project", "local"],
     permissionMode: rules.readOnly ? "default" : "acceptEdits",
-    allowedTools: rules.allowed,
-    disallowedTools: rules.denied,
+    allowedTools: [...rules.allowed, ...pack.allow],
+    disallowedTools: [...rules.denied, ...pack.deny],
     maxBudgetUsd: request.budgetUsd,
     settings: agentSettingsObject(options.sandbox) as Options["settings"],
     ...(rules.model ? { model: rules.model } : {}),
     ...(request.spend?.effort ? { effort: request.spend.effort } : {}),
     ...(request.agent.sessionId ? { resume: request.agent.sessionId } : {}),
-    ...(pluginDir ? { plugins: [{ type: "local" as const, path: pluginDir }] } : {}),
+    // A working folder too, as with the CLI, so a skill's own files can be read.
+    ...(pluginDir ? { plugins: [{ type: "local" as const, path: pluginDir }], additionalDirectories: [pluginDir] } : {}),
   };
 }
 

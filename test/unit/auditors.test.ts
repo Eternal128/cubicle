@@ -18,6 +18,13 @@ describe("which auditors read a task", () => {
     expect(checkNeeds(["Refactor the parser"], ["src/parser/Header.tsx"]).ui).toBe(true);
     expect(checkNeeds(["Refactor the parser"], ["src/parser/lex.ts", "src/parser/Header.test.tsx"]).ui).toBe(false); // a UI test file isn't UI
     expect(checkNeeds(["Add retries to the webhook client"], ["src/webhooks/client.ts"]).ui).toBe(false);
+    // What the spec leaves out isn't the work: a JSON route whose spec rules out a page and a button.
+    const report = "Problem: we only learn a shop isn't getting updates when it complains.\nOut of scope: a web page (the repo has no UI), alerts, a manual resend button (retries are automatic).\nSpecialty: backend.";
+    expect(checkNeeds(["Show which shops aren't receiving updates", report], ["src/app.js"])).toEqual({ ui: false, performance: false });
+    expect(checkNeeds(["Add a resend button to the failing-shops page\nOut of scope: alerts"], [])).toEqual({ ui: true, performance: false });
+    expect(checkNeeds(["Out of scope: caching the list"], [])).toEqual({ ui: false, performance: false });
+    expect(checkNeeds(["- Out of scope: caching.\n- Add a resend button to the page"], [])).toEqual({ ui: true, performance: false });
+    expect(checkNeeds(["Add a failing-shops route\nOut of scope:\n- a resend button\n- caching\nSpecialty: backend."], [])).toEqual({ ui: false, performance: false });
   });
 
   it("sends anything that could get slower to performance", () => {
@@ -40,6 +47,12 @@ describe("which auditors read a task", () => {
     ["Add a CSV export for the accounts team: GET /admin/orders.csv lists every order", [], false, true],
     ["Add bulk delete for old drafts", [], false, true],
     ["Add a search form to the header", [], true, false],
+    // A new site: people use it, and its fonts and pictures decide how fast it opens (run 49's café site reached neither).
+    ["Build the Mend Street Repair Café website", [], true, true],
+    ["Redesign the home page around today's tides", [], true, true],
+    // Docs and tests alone: nothing rendered, nothing slower, whatever the words say.
+    ["Document running the website locally in the README", ["README.md", "test/readme.test.js"], false, false],
+    ["Build the café website", ["README.md", "index.html"], true, true],
     ["Export the helper from index.ts", [], false, false],
     ["Refactor the auth module: no UI changes", [], false, false],
     ["Rename a helper, not a performance fix", [], false, false],

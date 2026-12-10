@@ -67,6 +67,8 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await card.locator(".spec summary").click();
   await expect(card.locator(".spec-criteria li")).toHaveCount(3);
   await expect(card.locator(".spec-criteria li.met").first()).toContainText("A switch in the header toggles light and dark");
+  // The lead picked the skills the builder loads first.
+  await expect(card.locator(".spec-skills")).toHaveText("Skills picked: Interface craft, ARIA patterns, Test-driven development");
   await expect(card.locator(".checks-row .c-passed")).toHaveText(["✓ QA", "✓ Accessibility", "✓ Review"]);
   // The accessibility auditor sent it back once: the switch had no name for screen readers.
   await expect(card.locator(".qa-line").filter({ hasText: "Accessibility:" })).toContainText("✓ approved · after 1 round of changes");
@@ -101,8 +103,11 @@ test("a demo team goes from one request to merged pull requests", async ({ page 
   await page.getByRole("button", { name: /^Ada, worker/ }).click();
   const drawer = page.getByRole("dialog", { name: "Ada" });
   await expect(drawer).toBeVisible();
-  // Ada is the frontend specialist: her own skills come first.
-  await expect(drawer.getByRole("heading", { name: "Skills" })).toBeVisible();
+  // Ada is the frontend specialist: her own skills come first, behind a closed disclosure.
+  const skills = drawer.locator(".drawer-skills summary");
+  await expect(skills).toHaveText(/^Skills \(\d+\)$/);
+  await expect(drawer.locator(".skill-list li").first()).toBeHidden();
+  await skills.click();
   await expect(drawer.locator(".skill-list li").first()).toContainText("Frontend UI engineering");
   await expect(drawer.locator(".stat-context dd")).toHaveText(/^\d+% left: .+ tokens left$/);
   await expect(drawer.locator(".log-entry").filter({ hasText: "Opening a pull request" }).first()).toBeVisible();

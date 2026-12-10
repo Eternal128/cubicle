@@ -115,11 +115,10 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
         </div>
       </dl>
 
-      <section className="drawer-skills" aria-labelledby="drawer-skills-title">
-        <h3 id="drawer-skills-title" className="log-title">
-          Skills
-        </h3>
-        <ul className="skill-list">
+      {/* Closed by default: a builder has 20 or more, and open they push the console off a short screen. */}
+      <details className="drawer-skills">
+        <summary className="log-title">Skills ({skillsFor(agent).length})</summary>
+        <ul className="skill-list" role="list">
           {skillsFor(agent).map((skill) => (
             <li key={skill} title={`Used ${AGENT_SKILLS[skill].use}`}>
               {AGENT_SKILLS[skill].title}
@@ -127,7 +126,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
             </li>
           ))}
         </ul>
-      </section>
+      </details>
 
       <div className="drawer-controls" role="group" aria-label={`Control ${agent.name}`}>
         {agent.paused ? (

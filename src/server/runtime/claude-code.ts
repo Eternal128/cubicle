@@ -27,7 +27,7 @@ import { z } from "zod";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
 import { agentEnv } from "./agent-env.js";
-import { DEFAULT_PACKS_DIR, SKILLS_SOURCE, skillPack } from "./skill-pack.js";
+import { DEFAULT_PACKS_DIR, packRules, SKILLS_SOURCE, skillPack } from "./skill-pack.js";
 
 /** Our MCP server's name inside Claude Code. Tools appear as mcp__cubicle__<tool>. */
 export const MCP_SERVER_NAME = "cubicle";
@@ -244,6 +244,7 @@ export function claudeArgs(
   pluginDir: string | null = null,
 ): string[] {
   const { readOnly, allowed, denied, userSettingsOnly, model } = turnRules(request, options);
+  const pack = packRules(pluginDir);
 
   return [
     "-p",
@@ -260,14 +261,18 @@ export function claudeArgs(
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
-    ...(pluginDir ? ["--plugin-dir", pluginDir] : []),
+    // A Read rule alone isn't enough: outside the working folders Claude Code refuses a read before it checks the rules.
+    // So the pack is a working folder too, and packRules still denies every edit to it.
+    ...(pluginDir ? ["--plugin-dir", pluginDir, "--add-dir", pluginDir] : []),
     ...(userSettingsOnly ? ["--setting-sources", "user"] : []),
     "--permission-mode",
     readOnly ? "default" : "acceptEdits",
     "--allowedTools",
     ...allowed,
+    ...pack.allow,
     "--disallowedTools",
     ...denied,
+    ...pack.deny,
     "--max-budget-usd",
     request.budgetUsd.toFixed(2),
     "--settings",
