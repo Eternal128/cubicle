@@ -42,6 +42,9 @@ describe("the risk floor", () => {
     expect(riskSignals(["All open sessions appear: Tuesday and Thursday 6 to 9 pm"], [])).toEqual([]);
     expect(riskSignals(["Expire the session cookie after 30 days"], []).map((s) => s.reason)).toEqual(["auth"]);
     expect(riskSignals(["Keep user sessions in Redis"], []).map((s) => s.reason)).toEqual(["auth"]);
+    for (const text of ["Revoke all sessions on account delete", "Invalidate sessions on logout", "Add session management"]) {
+      expect(riskSignals([text], []).map((s) => s.reason)).toEqual(["auth"]);
+    }
   });
 
   it("ignores what the task leaves out of scope", () => {
@@ -54,6 +57,20 @@ describe("the risk floor", () => {
     expect(riskSignals([description], [])).toEqual([]);
     expect(riskSignals(["Out of scope: refunds.\nAdd Stripe checkout"], []).map((s) => s.reason)).toEqual(["payments"]);
     expect(inScopeText("**Out of scope:**\n- login\nAfter: a page")).toBe("After: a page");
+  });
+
+  it("keeps in scope what follows the out-of-scope part", () => {
+    const reasons = (text: string) => riskSignals([text], []).map((s) => s.reason);
+    // A sibling bullet is back in scope.
+    expect(reasons("- Context: members want a page.\n- Out of scope: email reminders.\n- Store each member's password hashed with bcrypt.")).toEqual(["auth"]);
+    // A new label ends a heading's list, even as a bullet.
+    expect(reasons("Out of scope:\n- reminders\n- Never: touch the Stripe billing code")).toEqual(["payments"]);
+    // A plain line after a one-line label is in scope.
+    expect(reasons("Out of scope: refunds.\n- Add Stripe checkout")).toEqual(["payments"]);
+    // Blank lines straight after a heading are still part of it; the list below is out of scope.
+    expect(reasons("Out of scope:\n\n- online payments\n- a members' login")).toEqual([]);
+    // Nested lines under a bulleted label belong to it.
+    expect(reasons("- Out of scope:\n  - payments\n  - sign-in\n- Add a search box")).toEqual([]);
   });
 
   it("raises a low-risk spec that looks risky, and says why", () => {
