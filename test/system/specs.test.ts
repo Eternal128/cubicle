@@ -128,6 +128,13 @@ describe("the skills a lead picks for a task", () => {
     await expect(app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" })).resolves.toContain("Assigned");
   });
 
+  it("lets any builder take it when the one with the picks is paused", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Run the tests in CI", skills: ["ci-cd-and-automation"] });
+    const task = app.store.tasks()[0]!;
+    app.store.updateAgent("linus", { paused: true });
+    await expect(app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" })).resolves.toContain("Assigned");
+  });
+
   it("lets any builder take it when the one with the picks is busy", async () => {
     await app.tools.createTask("lead", { ...base, title: "Add a booking endpoint" });
     await app.tools.createTask("lead", { ...base, title: "Run the tests in CI", skills: ["ci-cd-and-automation"] });

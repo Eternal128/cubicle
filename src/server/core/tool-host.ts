@@ -1263,7 +1263,10 @@ export class ToolHost {
     const lacks = (agent: Agent) => (task.spec?.skills ?? []).filter((s) => !skillsFor(agent).includes(s));
     const missing = lacks(worker);
     if (missing.length === 0) return;
+    // Free as everywhere else in this file: not paused, not mid-turn, holding nothing active. A paused builder
+    // would keep the task unread until resumed while the one the lead picked sits idle.
     const free = (w: Agent) => {
+      if (w.paused || this.busy(w.id)) return false;
       const held = w.taskId ? this.store.task(w.taskId) : undefined;
       return !held || !isActive(held.status);
     };

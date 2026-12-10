@@ -260,7 +260,7 @@ function SpecSummary({ task }: { task: Task }) {
         )}
         {spec.skills && spec.skills.length > 0 && (
           <p className="spec-edges spec-skills">
-            <strong>Skills picked:</strong> {spec.skills.map((s) => AGENT_SKILLS[s].title).join(", ")}
+            <strong>Skills picked:</strong> {spec.skills.map((s) => AGENT_SKILLS[s]?.title ?? s).join(", ")}
           </p>
         )}
         {task.qa && <QaLine qa={task.qa} />}
