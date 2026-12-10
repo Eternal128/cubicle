@@ -11,7 +11,7 @@ The websites the frontend builder makes (ADR 028, runs 49 to 52) never reached t
 
 ## Decision
 1. **Every checker is hired unless the config turns it off.** `hiredCheckers` fills in each checker the config doesn't mention. Routing (ADR 019) already sends a task only to the checkers it needs, so an idle auditor costs nothing. A checker turned off in Settings is saved as `enabled: false` and stays off.
-2. **A new website is UI and performance work.** `checkNeeds` reads "website", "home page" and "landing page" as both, and "web fonts" as performance.
+2. **A new website is UI and performance work.** `checkNeeds` reads "website", "home page" and "landing page" as both, and "web fonts" as performance. A change whose files are all docs and tests needs neither: in the proof run, a README task that said "website" went to both auditors, and both said there was nothing to read.
 3. **Each auditor signs its review with what only it checks.** The summary starts with the trust boundaries traced (security), the WCAG criteria checked and failed (accessibility), or the budget the files show (performance). A boundary or criterion not listed wasn't checked, and the human can see that. Each also has a "pages" line for whole sites.
 4. **Each builder specialty has a habit and its own skills.** `SPECIALTY_CRAFT` gives backend, testing, devops and docs one line of what they do on every task, and the skills they load in step 1 every time. The habits are things a reviewer can check: tests run twice, scripts run from a clean checkout, every command in the docs run.
 

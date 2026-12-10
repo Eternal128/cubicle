@@ -43,6 +43,9 @@ describe("which auditors read a task", () => {
     // A new site: people use it, and its fonts and pictures decide how fast it opens (run 49's café site reached neither).
     ["Build the Mend Street Repair Café website", [], true, true],
     ["Redesign the home page around today's tides", [], true, true],
+    // Docs and tests alone: nothing rendered, nothing slower, whatever the words say.
+    ["Document running the website locally in the README", ["README.md", "test/readme.test.js"], false, false],
+    ["Build the café website", ["README.md", "index.html"], true, true],
     ["Export the helper from index.ts", [], false, false],
     ["Refactor the auth module: no UI changes", [], false, false],
     ["Rename a helper, not a performance fix", [], false, false],

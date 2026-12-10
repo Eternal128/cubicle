@@ -11,7 +11,7 @@
 
 ### Every role is a specialist
 - A new team now has every checker: QA, the code reviewer and the three auditors. Before, they were off until you hired them in Settings, so most real runs had no security, accessibility or performance read at all. A task still goes only to the checkers it needs. Turning one off in Settings keeps it off.
-- A new website now reaches the accessibility and performance auditors, even when the request never says "UI" or "slow": people use it, and its fonts and pictures decide how fast it opens.
+- A new website now reaches the accessibility and performance auditors, even when the request never says "UI" or "slow": people use it, and its fonts and pictures decide how fast it opens. A change to docs and tests alone goes to neither, whatever its words say.
 - Each auditor starts its summary with what only it checks: the security auditor the trust boundaries it traced (and which third parties each page calls), the accessibility auditor the WCAG criteria it checked and which fail, the performance auditor the page's budget (fonts, first-screen element, scripts, images). Each also gets site-level checks: skip links, focus under a sticky header and reflow at 320px; font weights, lazy loading and render-blocking scripts.
 - The backend, testing, devops and docs builders each get their own habit on every task, and load their own skills first. Backend validates input at the edge, never reads without a limit and tests routes without a port; testing runs new tests twice; devops runs every script from a clean checkout; docs runs every command it writes.
 - Why: [ADR 029](docs/decisions/029-specialist-roles.md).
