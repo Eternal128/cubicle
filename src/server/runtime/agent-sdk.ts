@@ -54,6 +54,8 @@ export interface AgentSdkOptions {
   mcpServers?: Record<string, McpServer>;
   env?: Record<string, string>;
   sandbox?: SandboxSettings;
+  /** Files in the repo the sandbox keeps commands from reading (repoPrivatePaths). */
+  privatePaths?: string[];
   passEnv?: string[];
   /** The shell environment agents start from (tests pass their own). */
   shellEnv?: Record<string, string | undefined>;
@@ -89,7 +91,7 @@ export function sdkOptions(
     allowedTools: rules.allowed,
     disallowedTools: rules.denied,
     maxBudgetUsd: request.budgetUsd,
-    settings: agentSettingsObject(options.sandbox) as Options["settings"],
+    settings: agentSettingsObject(options.sandbox, options.privatePaths) as Options["settings"],
     ...(rules.model ? { model: rules.model } : {}),
     ...(request.spend?.effort ? { effort: request.spend.effort } : {}),
     ...(request.agent.sessionId ? { resume: request.agent.sessionId } : {}),

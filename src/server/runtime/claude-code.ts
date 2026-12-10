@@ -132,12 +132,23 @@ export const FILE_TOOL_WALLS = {
  * reach only the allowed websites. It fails closed: if the sandbox can't
  * start, the agent doesn't run, and it can't retry a command outside it.
  */
-export function agentSettings(sandbox?: SandboxSettings): string {
-  return JSON.stringify(agentSettingsObject(sandbox));
+export function agentSettings(sandbox?: SandboxSettings, privatePaths: string[] = []): string {
+  return JSON.stringify(agentSettingsObject(sandbox, privatePaths));
+}
+
+/**
+ * Files in this repo no agent's commands may read, as absolute paths: Cubicle's
+ * secrets and each run's MCP config (agents' tokens), and the repo's .env files.
+ * SECRET_READS keeps file tools out of them; this keeps out shell commands, like
+ * an npm script that cats ../../secrets.json from a desk.
+ */
+export function repoPrivatePaths(root: string, names: string[]): string[] {
+  const envFiles = names.filter((n) => n === ".env" || n.startsWith(".env."));
+  return [join(root, ".cubicle", "config.json"), join(root, ".cubicle", "secrets.json"), join(root, ".cubicle", "runs"), ...envFiles.map((n) => join(root, n))];
 }
 
 /** agentSettings() as an object, for the Agent SDK, which takes settings in-process. */
-export function agentSettingsObject(sandbox?: SandboxSettings): Record<string, unknown> {
+export function agentSettingsObject(sandbox?: SandboxSettings, privatePaths: string[] = []): Record<string, unknown> {
   return {
     includeCoAuthoredBy: false,
     attribution: { commit: "", pr: "" },
@@ -150,7 +161,7 @@ export function agentSettingsObject(sandbox?: SandboxSettings): Record<string, u
             failIfUnavailable: true,
             allowUnsandboxedCommands: false,
             network: { allowedDomains: sandbox.allowedDomains },
-            filesystem: { denyRead: SECRET_FOLDERS },
+            filesystem: { denyRead: [...SECRET_FOLDERS, ...privatePaths] },
           },
         }
       : {}),
@@ -198,6 +209,8 @@ export interface ClaudeCodeOptions {
   env?: Record<string, string>;
   /** Where commands may write and which sites they may reach. Off when left out. */
   sandbox?: SandboxSettings;
+  /** Files in the repo the sandbox keeps commands from reading (repoPrivatePaths). */
+  privatePaths?: string[];
   /** Shell variables agents get even though they look secret. */
   passEnv?: string[];
   /** The shell environment agents start from (tests pass their own). */
@@ -294,7 +307,7 @@ export function claudeArgs(
     "--max-budget-usd",
     request.budgetUsd.toFixed(2),
     "--settings",
-    agentSettings(options.sandbox),
+    agentSettings(options.sandbox, options.privatePaths),
     ...(model ? ["--model", model] : []),
     ...(request.spend?.effort && options.flags?.effort ? ["--effort", request.spend.effort] : []),
     ...(options.flags?.excludeDynamic ? ["--exclude-dynamic-system-prompt-sections"] : []),

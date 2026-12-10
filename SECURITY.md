@@ -11,7 +11,7 @@ Please don't open a public issue. Use GitHub's private reporting instead: **Secu
 | Risk | Protection |
 | --- | --- |
 | Agents changing your own checkout | Workers write only in their own git worktree under `.cubicle/desks/`: Claude Code refuses their file tools any path outside it, and the sandbox does the same for their commands. The lead has read-only file tools. |
-| Agents reading your other files | Every agent's file tools (Read, Grep, Glob) are refused paths outside its own folder (its desk, or the repo for the lead), and inside it `.env` files and `.cubicle/`. Key folders like `~/.ssh` and `~/.aws` are refused to file tools and commands alike. `npm run check:desk-walls` checks this against the real Claude Code. |
+| Agents reading your other files | Every agent's file tools (Read, Grep, Glob) are refused paths outside its own folder (its desk, or the repo for the lead), and inside it `.env` files and `.cubicle/`. With the sandbox on, commands can't read the repo's `.env` files (those there when Cubicle starts) or Cubicle's secrets and run folders either. Key folders like `~/.ssh` and `~/.aws` are refused to file tools and commands alike. `npm run check:desk-walls` checks this against the real Claude Code. |
 | Agents running dangerous commands | Each role has a Claude Code tool allow-list. `git push`, `git merge`, `gh pr merge`, `rm -rf` and web access are always denied. Anything not on the list is refused. |
 | Code reaching `main` without review | There is no merge tool. Code leaves a worktree only through `open_pull_request`, which checks the branch name and refuses AI co-author lines. |
 | Runaway spending | A cap per turn (enforced by Claude Code between model calls) and a total cap per agent. |

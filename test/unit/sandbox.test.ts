@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { agentSettings, claudeArgs, FILE_TOOL_WALLS, mcpConfig, SECRET_FOLDERS, SECRET_READS } from "../../src/server/runtime/claude-code.js";
+import { agentSettings, claudeArgs, FILE_TOOL_WALLS, mcpConfig, repoPrivatePaths, SECRET_FOLDERS, SECRET_READS } from "../../src/server/runtime/claude-code.js";
 import { sdkOptions } from "../../src/server/runtime/agent-sdk.js";
 import { CHECKER_ROLES } from "../../src/shared/checkers.js";
 import { allows } from "../../src/server/core/tool-host.js";
@@ -41,6 +41,14 @@ describe("the sandbox", () => {
     expect(JSON.parse(agentSettings())).not.toHaveProperty("sandbox");
   });
 
+  it("keeps commands out of Cubicle's secrets, the runs' tokens and the repo's .env files", () => {
+    const paths = repoPrivatePaths("/repo", ["src", ".env", ".env.local", ".envrc", "package.json"]);
+    expect(paths).toEqual(["/repo/.cubicle/config.json", "/repo/.cubicle/secrets.json", "/repo/.cubicle/runs", "/repo/.env", "/repo/.env.local"]);
+    const denied = JSON.parse(agentSettings({ enabled: true, allowedDomains: [] }, paths)).sandbox.filesystem.denyRead;
+    expect(denied).toEqual(expect.arrayContaining([...SECRET_FOLDERS, ...paths]));
+    expect(JSON.parse(agentSettings({ enabled: true, allowedDomains: [] })).sandbox.filesystem.denyRead).toEqual(SECRET_FOLDERS);
+  });
+
   it("never lets commands open local ports", () => {
     const settings = agentSettings({ enabled: true, allowedDomains: [] });
     expect(settings).not.toMatch(/allowLocalBinding|0\.0\.0\.0|excludedCommands/);
@@ -72,7 +80,7 @@ describe("the sandbox", () => {
 // The sandbox only limits shell commands. Claude Code's own file tools (Read,
 // Edit, Write, Grep, Glob) run outside it, so these rules are what keep them in
 // the agent's folder. A live run on Claude Code 2.1.334 showed a worker without
-// them writing outside its desk and reading ~/.ssh. scripts/check-desk-walls.sh
+// them writing outside its desk and reading ~/.ssh. scripts/check-desk-walls.ts
 // replays that against the real CLI.
 describe("the desk walls for file tools", () => {
   const roles: Role[] = ["lead", "worker", ...CHECKER_ROLES];
