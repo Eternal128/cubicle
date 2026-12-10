@@ -77,8 +77,8 @@ export interface TurnSpend {
  * The model and effort for one turn. `agentModel` is a model set for this
  * agent (its seat, the lead's or a checker's), `teamModel` the one for the
  * whole team: either wins over the profile's model. `sendBacks` is how many
- * times this agent's current task has come back to it from QA or a review;
- * only builders step up on it.
+ * times this agent's current task has come back to it from QA, a review or a
+ * person's comments; only builders step up on it.
  */
 export function turnSpend(input: {
   role: Role;

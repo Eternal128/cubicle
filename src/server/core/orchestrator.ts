@@ -10,6 +10,7 @@ import type { Agent, Task, TokenUsage } from "../../shared/types.js";
 import type { AgentEvent, AgentRuntime, RateLimit } from "../runtime/types.js";
 import type { Workspace } from "../workspace/types.js";
 import { askNote, briefFor, type InboxItem, turnPrompt } from "./prompts.js";
+import { PEOPLE_SEND_BACKS } from "./review.js";
 import { planRateLimit, type RateLimitPlan, restingActivity, resumesAt, waitingOnRateLimit } from "./rate-limit.js";
 import type { Store } from "./store.js";
 
@@ -834,10 +835,15 @@ function rateLimitQuestion(name: string, plan: Extract<RateLimitPlan, { kind: "a
   return `${name} hit a rate limit and stopped: ${why}. Reply here when they should try again.`;
 }
 
-/** How many times a task has come back to its builder: each request for changes, and QA's failure while it stands. */
-export function sendBacks(task: Pick<Task, "reviews" | "qa">): number {
+/**
+ * How many times a task has come back to its builder: each request for
+ * changes, QA's failure while it stands, and the send-back it is on now when a
+ * person asked for it (your comments, or review comments on the pull request).
+ */
+export function sendBacks(task: Pick<Task, "reviews" | "qa" | "sentBack">): number {
   const asked = Object.values(task.reviews ?? {}).reduce((n, review) => n + (review?.changesAsked ?? 0), 0);
-  return asked + (task.qa && !task.qa.passed ? 1 : 0);
+  const byPeople = task.sentBack && PEOPLE_SEND_BACKS.includes(task.sentBack) ? 1 : 0;
+  return asked + (task.qa && !task.qa.passed ? 1 : 0) + byPeople;
 }
 
 /** Does this inbox hold anything that should start a turn (not just quiet news)? */
