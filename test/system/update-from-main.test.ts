@@ -20,6 +20,20 @@ it("tells the builder to commit first when git won't merge over their changes", 
   );
 });
 
+it("doesn't blame uncommitted changes when the fetch itself failed", async () => {
+  const ws = app.workspace as MemoryWorkspace;
+  ws.mergeBase = () => Promise.reject(new Error("fatal: unable to access 'https://github.com/x/y/': Could not resolve host: github.com"));
+  const error = await app.tools.updateFromMain("ada").catch((e: Error) => e);
+  expect((error as Error).message).toMatch(/Could not resolve host.*Try again later/);
+  expect((error as Error).message).not.toMatch(/uncommitted/);
+});
+
+it("is refused for a ticket's part, which builds on the ticket's branch", async () => {
+  const task = app.store.tasks()[0]!;
+  app.store.updateTask(task.id, { partOf: "task_ticket" });
+  await expect(app.tools.updateFromMain("ada")).rejects.toThrow(/part of a ticket/);
+});
+
 it("is for builders only", async () => {
   await expect(app.tools.updateFromMain("lead")).rejects.toThrow();
 });

@@ -1314,8 +1314,10 @@ export class ToolHost {
     this.requireRole(agent, "worker");
     const task = this.currentTask(agent);
     if (task.status !== "in_progress" && task.status !== "assigned") {
-      throw new ToolError(`${task.id} is ${task.status}, so its branch is being checked. Wait until it comes back to you.`);
+      throw new ToolError(`${task.id} is ${label(task.status)}, so its branch is being checked. Wait until it comes back to you.`);
     }
+    // A ticket's part builds on the ticket's branch, and Cubicle folds it in there: main would bring in what the ticket hasn't taken.
+    if (task.partOf) throw new ToolError(`${task.id} is part of a ticket and builds on its branch, not ${this.workspace.baseBranch}. Cubicle brings the ticket's other parts in when it folds yours in.`);
     const base = this.workspace.baseBranch;
     const owned = Object.keys(task.qaOwned ?? {});
     const before = owned.length > 0 && task.branch ? await this.workspace.fileIds(await this.workspace.branchHead(task.branch), owned) : null;
@@ -1323,8 +1325,13 @@ export class ToolHost {
     try {
       ({ conflicts } = await this.workspace.mergeBase(agent.name));
     } catch (error) {
-      const why = ((error as Error).message.split("\n")[0] ?? "").trim();
-      throw new ToolError(`Cubicle couldn't merge ${base} into your branch${why ? ` (${why})` : ""}. Commit or restore your uncommitted changes first (git status shows them), then try again.`);
+      const message = (error as Error).message;
+      const why = (message.split("\n")[0] ?? "").trim();
+      // Only git's "would be overwritten" is about your changes; a failed fetch or a refused desk isn't fixed by committing.
+      const hint = /would be overwritten by merge|local changes/i.test(message)
+        ? " Commit or restore your uncommitted changes first (git status shows them), then try again."
+        : " Try again later; if it keeps failing, tell the lead.";
+      throw new ToolError(`Cubicle couldn't merge ${base} into your branch${why ? ` (${why})` : ""}.${hint}`);
     }
     if (conflicts.length > 0) {
       return [
