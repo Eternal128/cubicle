@@ -41,6 +41,22 @@ describe("a restart with a ticket open", () => {
     const after = await open({ persistence });
     expect(after.store.task(task.id)!.status).toBe("spec_ready");
   });
+
+  it("frees a task an older version left in backlog after its blocker was marked done", async () => {
+    const persistence = memoryPersistence();
+    const before = await open({ persistence });
+    const blocker = before.store.addTask("Add a search box", "UI.", [], undefined, true);
+    const waiting = before.store.addTask("Show search results", "Needs the box.", [blocker.id], undefined, true);
+    const elsewhere = before.store.addTask("Still blocked", "Needs the results.", [waiting.id], undefined, true);
+    await before.close({ keepAgents: false });
+    // The old bug: the blocker reached done and its dependent stayed in backlog.
+    const saved = persistence.load()!;
+    persistence.save({ ...saved, tasks: saved.tasks.map((t) => (t.id === blocker.id ? { ...t, status: "done" as const } : t)) });
+
+    const after = await open({ persistence });
+    expect(after.store.task(waiting.id)!.status).toBe("spec_ready");
+    expect(after.store.task(elsewhere.id)!.status).toBe("backlog"); // its blocker isn't done
+  });
 });
 
 /** Has Ada build `taskId` with the scripted team, so it waits in review for the human. */
