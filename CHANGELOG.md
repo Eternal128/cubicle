@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- When Cubicle's sandboxed run of QA's tests fails on `listen EPERM` (tests that open a local port, on macOS) and QA found nothing wrong, the task no longer goes back to its builder, who can't fix it. You get one card instead: pass QA's check and run the tests yourself before merging, or send it back.
 - In the `economy` and `balanced` profiles, a builder now steps up its effort when you send work back with your comments, or when review comments on the pull request send it back, as it already did for a checker's send-back. Before, your comments came back to a builder still on its lowest effort.
 - Builders can bring main into their branch with a new `update_from_main` tool. Before, a builder whose QA run failed only on a test another task had already fixed on main had no way to get that fix: `git merge` is blocked for agents, so the task went round in circles. Cubicle does the merge in their desk and leaves any conflicts for them to resolve.
 - A checker no longer asks you about a problem another task is already fixing. When the spec says a parallel task owns that code, the checker leaves it to that task's own checks and says so, instead of asking for a follow-up that would duplicate it.
