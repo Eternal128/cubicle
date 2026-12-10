@@ -22,7 +22,7 @@ const WORDS: [RiskReason, RegExp][] = [
   // "Sessions" alone is a workshop's opening times as often as a login: only a sign-in session counts.
   [
     "auth",
-    /\b(auth\w*|log ?ins?|sign ?ins?|sign ?ups?|passwords?|(user|login|browser) sessions?|session (cookies?|tokens?|ids?|keys?|stores?|storage|expir\w*|timeouts?|hijack\w*|fixation)|oauth|jwt|permissions?|access control|2fa|mfa)\b/i,
+    /\b(auth\w*|log ?ins?|sign ?ins?|sign ?ups?|passwords?|(user|login|browser) sessions?|session (cookies?|tokens?|ids?|keys?|stores?|storage|expir\w*|timeouts?|hijack\w*|fixation|management)|(revoke|invalidate|expire|end)\w* (all |their |the user's |every )?sessions?|oauth|jwt|permissions?|access control|2fa|mfa)\b/i,
   ],
   ["payments", /\b(payments?|stripe|billing|invoices?|refunds?|subscriptions?|paypal|card details)\b/i],
   ["data", /\b(migrations?|database schema|schema change|drop table|alter table|sql|backfill|delete (all )?user data)\b/i],
@@ -44,19 +44,40 @@ export interface RiskSignal {
   because: string;
 }
 
+const OUT_OF_SCOPE = /^(\s*)([-*•]\s+)?[*_#>\s]*out of scope\b[*_]*:?[*_]*\s*(.*)$/i;
+const LABEL = /^\s*(?:[-*•]\s+)?[*_#>\s]*[A-Za-z][\w' ]{0,30}:/;
+
 /**
  * A task's text without its "Out of scope" part: "Out of scope: online
  * payments" says the work stays away from payments, so it mustn't make the
- * task look like payments work. The part runs from that label to the first
- * line that is neither indented nor a list item.
+ * task look like payments work. The part is the label's line and the lines
+ * nested under it. A bare "Out of scope:" heading also owns the list right
+ * below it (blank lines straight after it too), up to a new label. A sibling
+ * bullet is in scope again: "- Out of scope: x" then "- Hash passwords" is
+ * a password task.
  */
 export function inScopeText(text: string): string {
   const kept: string[] = [];
-  let skipping = false;
+  let part: { indent: number; heading: boolean; started: boolean } | null = null;
   for (const line of text.split("\n")) {
-    if (/^[\s*_#>-]*out of scope\b/i.test(line)) skipping = true;
-    else if (skipping && !/^(\s+\S|\s*[-*•]\s)/.test(line)) skipping = false;
-    if (!skipping) kept.push(line);
+    const label = OUT_OF_SCOPE.exec(line);
+    if (label) {
+      part = { indent: label[1]!.length, heading: !label[2] && !label[3]!.trim(), started: false };
+      continue;
+    }
+    if (part) {
+      const indent = /^\s*/.exec(line)![0].length;
+      const blank = line.trim() === "";
+      const inside = blank
+        ? part.heading && !part.started
+        : indent > part.indent || (part.heading && /^\s*[-*•]\s/.test(line) && !LABEL.test(line));
+      if (inside) {
+        if (!blank) part.started = true;
+        continue;
+      }
+      part = null;
+    }
+    kept.push(line);
   }
   return kept.join("\n");
 }
