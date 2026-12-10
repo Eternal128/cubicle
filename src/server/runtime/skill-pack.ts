@@ -10,7 +10,7 @@
 // folders. So every use checks the pack is whole, puts back any file that is
 // gone, and touches the rest, so a pack in use is never old enough to purge.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,19 @@ export const SKILLS_SOURCE = fileURLToPath(new URL("../../../agent-skills", impo
 export const DEFAULT_PACKS_DIR = join(tmpdir(), "cubicle-skill-packs");
 
 const MANIFEST = ".claude-plugin/plugin.json";
+
+/**
+ * Permission rules that let an agent read the files its skills ship (an icon
+ * pack, a reference page) and never change them. The pack sits outside the
+ * agent's desk, where Claude Code refuses reads unless a rule allows them.
+ */
+export function packRules(pack: string | null): { allow: string[]; deny: string[] } {
+  if (!pack) return { allow: [], deny: [] };
+  const real = existsSync(pack) ? realpathSync(pack) : pack;
+  // Both spellings: macOS's temp folder is a symlink (/var is /private/var), and the agent may read through either.
+  const paths = [...new Set([pack, real])];
+  return { allow: paths.map((p) => `Read(/${p}/**)`), deny: paths.map((p) => `Edit(/${p}/**)`) };
+}
 
 /** Every file under a folder, as sorted relative paths. */
 function filesIn(dir: string, prefix = ""): string[] {
@@ -83,7 +96,7 @@ export function skillPack(skills: AgentSkill[], source = SKILLS_SOURCE, packsDir
         JSON.stringify({
           name: SKILL_PACK_NAME,
           version: "1.0.0",
-          description: "Cubicle's editions of addyosmani/agent-skills (MIT), for one agent's role.",
+          description: "Cubicle's editions of open-source agent skills (MIT and Apache-2.0), for one agent's role.",
         }),
       ),
     ],

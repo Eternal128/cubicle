@@ -129,18 +129,25 @@ export interface CheckNeeds {
 // Deliberately specific, like the risk words: "page" alone isn't UI work, and "fast" alone isn't performance work.
 // An endpoint that returns a list (a search API, an export) is performance work even when nobody says "slow":
 // the gate benchmark's unbounded search never reached the performance auditor.
+// A new website is both: people use it (accessibility), and its fonts, pictures and page weight decide how fast it opens.
 const UI_WORDS =
-  /\b(ui|user interface|buttons?|forms? (fields?|validation|errors?|labels?)|(sign ?up|sign ?in|log ?in|checkout|contact|search|settings) forms?|modals?|dialogs?|menus?|toggles?|page layouts?|navigation|nav bar|screens?|dark mode|light mode|themes?|colou?r contrast|colou?rs?|keyboard|focus|screen readers?|accessib\w*|a11y|aria)\b/i;
+  /\b(ui|user interface|buttons?|forms? (fields?|validation|errors?|labels?)|(sign ?up|sign ?in|log ?in|checkout|contact|search|settings) forms?|modals?|dialogs?|menus?|toggles?|page layouts?|navigation|nav bar|screens?|dark mode|light mode|themes?|colou?r contrast|colou?rs?|keyboard|focus|screen readers?|accessib\w*|a11y|aria|websites?|web ?sites?|(home|landing|new) ?pages?)\b/i;
 // Web UI, server-rendered templates, and markup in other UI stacks.
 const UI_FILES = /\.(tsx|jsx|vue|svelte|astro|html?|css|scss|sass|less|mdx|erb|hbs|handlebars|ejs|jinja2?|j2|twig|liquid|cshtml|razor|xaml)$|\.blade\.php$/i;
 const PERF_WORDS =
-  /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|(database|db|sql|slow) quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp|search (apis?|endpoints?|results?)|(csv|bulk|data) exports?|bulk|unbounded|(returns?|lists?|fetch(es)?|loads?) (all|every)( the)? \w+)\b/i;
+  /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|(database|db|sql|slow) quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp|search (apis?|endpoints?|results?)|(csv|bulk|data) exports?|bulk|unbounded|(returns?|lists?|fetch(es)?|loads?) (all|every)( the)? \w+|websites?|web ?sites?|(home|landing) ?pages?|web fonts?)\b/i;
 const PERF_FILES = /(^|\/)(vite|webpack|rollup|next|astro)\.config\.[cm]?[jt]s$|(^|\/)(db|queries|sql)\/|\.sql$/i;
 /** "No UI changes", "not a performance fix": said to rule a check out, not in. */
 const RULED_OUT = /\b(no|not( an?)?|without( any)?|nothing (in|on) the)\s+(user[- ]facing |visual )?(ui|user interface|performance|perf|visual)( changes?| work| impact)?\b/gi;
 
+// Plain docs: a page people read on GitHub, not one a site serves (.mdx renders as UI, so it isn't here).
+const DOC_FILES = /\.(md|markdown|txt|rst|adoc)$/i;
+
 /** Which auditors a change needs, from its words and the files it lists or touches. */
 export function checkNeeds(texts: string[], files: string[]): CheckNeeds {
+  // A change to docs and tests alone renders nothing and runs nothing users wait on, even when it is about
+  // a website: run 53's README task went to both auditors for saying "website", and both found nothing to read.
+  if (files.length > 0 && files.every((f) => DOC_FILES.test(f) || isTestPath(f))) return { ui: false, performance: false };
   const said = texts.map((t) => t.replace(RULED_OUT, " "));
   return {
     ui: said.some((t) => UI_WORDS.test(t)) || files.some((f) => UI_FILES.test(f) && !isTestPath(f)),
