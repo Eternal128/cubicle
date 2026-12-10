@@ -51,6 +51,8 @@ export type QueryFn = (params: { prompt: string; options: Options }) => AsyncIte
 export interface AgentSdkOptions {
   model?: string;
   workerAllowedTools?: string[];
+  /** The project's own commands, read each turn: see ClaudeCodeOptions. */
+  projectCommands?: () => readonly (string | null | undefined)[];
   mcpServers?: Record<string, McpServer>;
   env?: Record<string, string>;
   sandbox?: SandboxSettings;
