@@ -18,6 +18,13 @@ describe("which auditors read a task", () => {
     expect(checkNeeds(["Refactor the parser"], ["src/parser/Header.tsx"]).ui).toBe(true);
     expect(checkNeeds(["Refactor the parser"], ["src/parser/lex.ts", "src/parser/Header.test.tsx"]).ui).toBe(false); // a UI test file isn't UI
     expect(checkNeeds(["Add retries to the webhook client"], ["src/webhooks/client.ts"]).ui).toBe(false);
+    // What the spec leaves out isn't the work: a JSON route whose spec rules out a page and a button.
+    const report = "Problem: we only learn a shop isn't getting updates when it complains.\nOut of scope: a web page (the repo has no UI), alerts, a manual resend button (retries are automatic).\nSpecialty: backend.";
+    expect(checkNeeds(["Show which shops aren't receiving updates", report], ["src/app.js"])).toEqual({ ui: false, performance: false });
+    expect(checkNeeds(["Add a resend button to the failing-shops page\nOut of scope: alerts"], [])).toEqual({ ui: true, performance: false });
+    expect(checkNeeds(["Out of scope: caching the list"], [])).toEqual({ ui: false, performance: false });
+    expect(checkNeeds(["- Out of scope: caching.\n- Add a resend button to the page"], [])).toEqual({ ui: true, performance: false });
+    expect(checkNeeds(["Add a failing-shops route\nOut of scope:\n- a resend button\n- caching\nSpecialty: backend."], [])).toEqual({ ui: false, performance: false });
   });
 
   it("sends anything that could get slower to performance", () => {

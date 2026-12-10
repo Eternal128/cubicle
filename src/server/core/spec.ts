@@ -190,7 +190,7 @@ export function checkNeeds(texts: string[], files: string[]): CheckNeeds {
   // A change to docs and tests alone renders nothing and runs nothing users wait on, even when it is about
   // a website: run 53's README task went to both auditors for saying "website", and both found nothing to read.
   if (files.length > 0 && files.every((f) => DOC_FILES.test(f) || isTestPath(f))) return { ui: false, performance: false };
-  const said = texts.map((t) => t.replace(RULED_OUT, " "));
+  const said = texts.map((t) => inScopeText(t).replace(RULED_OUT, " "));
   return {
     ui: said.some((t) => UI_WORDS.test(t)) || files.some((f) => UI_FILES.test(f) && !isTestPath(f)),
     performance: said.some((t) => PERF_WORDS.test(t)) || files.some((f) => PERF_FILES.test(f)),

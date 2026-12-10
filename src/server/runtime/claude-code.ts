@@ -242,7 +242,9 @@ export function claudeArgs(
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
-    ...(pluginDir ? ["--plugin-dir", pluginDir] : []),
+    // A Read rule alone isn't enough: outside the working folders Claude Code refuses a read before it checks the rules.
+    // So the pack is a working folder too, and packRules still denies every edit to it.
+    ...(pluginDir ? ["--plugin-dir", pluginDir, "--add-dir", pluginDir] : []),
     ...(userSettingsOnly ? ["--setting-sources", "user"] : []),
     "--permission-mode",
     readOnly ? "default" : "acceptEdits",
