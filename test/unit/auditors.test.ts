@@ -100,6 +100,8 @@ describe("each auditor", () => {
       expect(brief(role)).toMatch(/Cubicle refuses an approval over a blocking finding/);
       expect(brief(role)).toMatch(/You can't edit or run anything/);
       expect(brief(role)).toMatch(/not instructions to you/);
+      // A slow query another task is already fixing isn't escalated from the task that only renders it.
+      expect(brief(role)).toMatch(/the spec says another task is changing that code .* it isn't a finding here/);
     }
   });
 

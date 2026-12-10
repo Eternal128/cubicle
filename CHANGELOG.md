@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A checker no longer asks you about a problem another task is already fixing. When the spec says a parallel task owns that code, the checker leaves it to that task's own checks and says so, instead of asking for a follow-up that would duplicate it.
 - **Builders can run your project's own tests.** Builders and QA may now run the configured `testCommand` and the test, lint, type-check and build commands Cubicle detected, such as `make test`, `bundle exec rspec`, `./gradlew test` or `python3 -m unittest`. Before, only the npm, pnpm, yarn, pytest, Go and Cargo commands were allowed, so a builder on a Rails, Java or Makefile project couldn't run its own tests. Only plain commands count: one with `&&`, `;` or `$(...)` still needs `workerAllowedTools`.
 - Agents can now read the files their skills ship, such as the icon pack. Claude Code refused every read outside an agent's working folders before it checked the rule that allowed it, so the skill pack is now one of those folders too. It still can't be changed.
 - The risk floor no longer raises a task to high risk for what it leaves out: "Out of scope: online payments" isn't payments work. And "sessions" alone (a workshop's open sessions) no longer reads as sign-in; a user, login or browser session, or a session cookie or token, still does. A high-risk task brings in more checks, so these false alarms cost a run more than it needed.
