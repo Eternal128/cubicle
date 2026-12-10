@@ -41,7 +41,25 @@ describe("the background test run: edges (QA)", () => {
     await t.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
     await t.tools.whenTestsDone();
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy).toHaveBeenCalledWith("Margaret", "npm test", 600_000);
+    expect(spy).toHaveBeenCalledWith("Margaret", "npm test", 600_000, { sandbox: false }); // no sandbox configured here
+  });
+
+  it("runs the tests in the sandbox while it's on, and outside it once you turn it off", async () => {
+    const t = team({ workers: 2 });
+    let enabled = true;
+    const tools = new ToolHost(t.store, t.ws, t.notify, { testCommand: () => "npm test", sandbox: () => ({ enabled, allowedDomains: [] }) });
+    const spy = vi.spyOn(t.ws, "runInDesk");
+    await t.built("Add theme switch");
+    await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
+    expect(spy).toHaveBeenLastCalledWith("Margaret", "npm test", 600_000, { sandbox: true });
+
+    enabled = false;
+    await t.built("Add dark mode", 1);
+    await tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await tools.whenTestsDone();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenLastCalledWith("Margaret", "npm test", 600_000, { sandbox: false });
   });
 
   it("records a failure when the run itself can't start", async () => {
@@ -57,6 +75,20 @@ describe("the background test run: edges (QA)", () => {
     expect(after.qa!.output).toContain("no such desk");
     expect(after.status).toBe("in_progress");
     expect(after.qaRun).toBeUndefined();
+  });
+
+  it("goes on QA's word, and tells the human, when this machine has no sandbox to run the tests in", async () => {
+    // Codex on Linux without bubblewrap: its agents sandbox themselves, but Cubicle's run can't. No builder can fix that.
+    const t = team();
+    const task = await t.built("Add theme switch");
+    t.ws.runInDesk = async () => ({ exitCode: null, output: "", noSandbox: "bubblewrap isn't installed" });
+    await t.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await t.tools.whenTestsDone();
+    const after = t.store.task(task.id)!;
+    expect(after.qa).toMatchObject({ passed: true, verified: false });
+    expect(after.checks![0]).toMatchObject({ status: "passed", note: expect.stringMatching(/Passed on QA's word: Cubicle couldn't run `npm test` without a sandbox \(bubblewrap isn't installed\)/) });
+    expect(after.status).not.toBe("in_progress"); // not sent back to the builder
+    expect(t.store.snapshot().messages.some((m) => m.to === "human" && /cubicle doctor/.test(m.text))).toBe(true);
   });
 
   it("fails a task when QA says pass but the run exits non-zero", async () => {

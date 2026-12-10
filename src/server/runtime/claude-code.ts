@@ -4,7 +4,7 @@
 // can use only the tools on its role's allow-list.
 import { skillsFor } from "../../shared/agent-skills.js";
 import { isAuditor } from "../../shared/checkers.js";
-import type { McpServer, SandboxSettings } from "../../shared/schemas.js";
+import { type McpServer, type SandboxSettings, SECRET_FOLDERS } from "../../shared/schemas.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -88,8 +88,7 @@ const ALWAYS_DENIED = ["Bash(git push:*)", "Bash(git merge:*)", "Bash(gh pr merg
  */
 export const AGENT_CONFIG_FILES = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)", "Edit(**/CLAUDE.local.md)"];
 
-/** Folders with credentials that agents' commands may not read, even inside the sandbox. */
-export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.azure", "~/.kube", "~/.docker", "~/.netrc"];
+export { SECRET_FOLDERS };
 
 /**
  * Files no agent's file tools (Read, Grep, Glob) may read, in any role. The
