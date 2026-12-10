@@ -90,8 +90,16 @@ export class Store {
       {
         ...initial,
         agents,
-        // Tasks saved before specs: an unblocked backlog task is ready to assign.
-        tasks: (saved.tasks ?? []).map((t) => (t.status === "backlog" && !t.dependsOn?.length ? { ...t, status: "spec_ready" } : t)),
+        // A backlog task with nothing left to wait for is ready to assign: tasks saved before specs, and
+        // tasks whose blockers were marked done before 1.2 unblocked dependents (they stayed in backlog for good).
+        // Not a ticket: it waits in backlog by design until its parts are folded in.
+        tasks: (() => {
+          const tasks = saved.tasks ?? [];
+          const done = new Set(tasks.filter((t) => t.status === "done").map((t) => t.id));
+          const known = new Set(tasks.map((t) => t.id));
+          const waiting = (t: Task) => (t.dependsOn ?? []).some((id) => known.has(id) && !done.has(id));
+          return tasks.map((t) => (t.status === "backlog" && !t.ticket && !waiting(t) ? { ...t, status: "spec_ready" as const } : t));
+        })(),
         messages: saved.messages ?? [],
         actionItems: saved.actionItems ?? [],
         log: saved.log ?? [],
