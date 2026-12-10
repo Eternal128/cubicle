@@ -1,6 +1,7 @@
 // zod schemas for everything that crosses a boundary: REST bodies from the UI
 // and tool inputs from agents. Server code parses with these; the UI uses the
 // inferred types so both sides agree.
+import { AGENT_SKILL_NAMES, type AgentSkill } from "./agent-skills.js";
 import { COST_PROFILES } from "./cost-profiles.js";
 import { z } from "zod";
 import { CHECKERS, type CheckerRole, noun } from "./checkers.js";
@@ -77,6 +78,11 @@ const specShape = {
     .max(10)
     .optional()
     .describe("Lines quoted word for word from AGENTS.md or CLAUDE.md that apply to this task (Cubicle checks they're really there)"),
+  skills: z
+    .array(z.enum(AGENT_SKILL_NAMES as [AgentSkill, ...AgentSkill[]]))
+    .max(6)
+    .optional()
+    .describe("Skills the builder should load before changing anything: the ones whose moment is in this task, usually two to four, by name without the pack (\"interface-craft\")"),
 };
 
 export const createTaskInput = {

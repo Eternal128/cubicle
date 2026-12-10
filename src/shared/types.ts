@@ -2,6 +2,7 @@
 // UI receives a full snapshot on connect and then one event per change.
 
 import type { AuditGate, CheckerRole } from "./checkers.js";
+import type { AgentSkill } from "./agent-skills.js";
 import type { Skill } from "./skills.js";
 
 /** lead plans; workers build; checkers (QA, the auditors, the reviewer) check what's built: see shared/checkers.ts. */
@@ -104,6 +105,8 @@ export interface TaskSpec {
   files: string[];
   /** Lines quoted from AGENTS.md / CLAUDE.md that apply (they really are in there). */
   rules: string[];
+  /** Skills the lead picked for this task; each agent is told to load the ones it has. Older tasks have none. */
+  skills?: AgentSkill[];
   /** Set when Cubicle raised the risk itself, and why. */
   raisedBecause?: string;
 }
