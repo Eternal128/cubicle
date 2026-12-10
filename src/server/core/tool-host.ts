@@ -1342,6 +1342,46 @@ export class ToolHost {
     return [`Checks on PR #${number}, as GitHub reports them:`, ...lines].join("\n");
   }
 
+  /**
+   * Merges the base branch into the worker's desk. Builders can't run git
+   * merge themselves; this is for a fix that landed on the base after they
+   * branched (another task's merge), which their tests or QA's run need.
+   */
+  async updateFromMain(agentId: string): Promise<string> {
+    const agent = this.agent(agentId);
+    this.requireRole(agent, "worker");
+    const task = this.currentTask(agent);
+    if (task.status !== "in_progress" && task.status !== "assigned") {
+      throw new ToolError(`${task.id} is ${label(task.status)}, so its branch is being checked. Wait until it comes back to you.`);
+    }
+    // A ticket's part builds on the ticket's branch, and Cubicle folds it in there: main would bring in what the ticket hasn't taken.
+    if (task.partOf) throw new ToolError(`${task.id} is part of a ticket and builds on its branch, not ${this.workspace.baseBranch}. Cubicle brings the ticket's other parts in when it folds yours in.`);
+    const base = this.workspace.baseBranch;
+    const owned = Object.keys(task.qaOwned ?? {});
+    const before = owned.length > 0 && task.branch ? await this.workspace.fileIds(await this.workspace.branchHead(task.branch), owned) : null;
+    let conflicts: string[];
+    try {
+      ({ conflicts } = await this.workspace.mergeBase(agent.name));
+    } catch (error) {
+      const message = (error as Error).message;
+      const why = (message.split("\n")[0] ?? "").trim();
+      // Only git's "would be overwritten" is about your changes; a failed fetch or a refused desk isn't fixed by committing.
+      const hint = /would be overwritten by merge|local changes/i.test(message)
+        ? " Commit or restore your uncommitted changes first (git status shows them), then try again."
+        : " Try again later; if it keeps failing, tell the lead.";
+      throw new ToolError(`Cubicle couldn't merge ${base} into your branch${why ? ` (${why})` : ""}.${hint}`);
+    }
+    if (conflicts.length > 0) {
+      return [
+        `Merging ${base} into your branch left conflicts in:`,
+        ...conflicts.map((f) => `- ${f}`),
+        "Resolve the conflict markers in those files (keep both sides' changes where you can), git add them and git commit to finish the merge. Then run the tests.",
+      ].join("\n");
+    }
+    if (before) await this.followBaseMerge(task.id, before);
+    return `Your branch now has everything on ${base}. Run the tests again: results from before the merge no longer count.`;
+  }
+
   updateTask(agentId: string, input: { status: "in_progress"; note: string }): string {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker");

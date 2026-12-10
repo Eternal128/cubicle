@@ -73,6 +73,7 @@ Cubicle runs an MCP server at `/mcp/<agentId>`. Each agent only sees the tools f
 | `update_task` | | ✓ | Move the task to `in_progress` and leave a short note |
 | `open_pull_request` | | ✓ | Cubicle checks the branch and commits, pushes, and opens the PR with `gh` (or updates the open one) |
 | `reply_to_review` | | ✓ | Post a reply on the task's PR to the review feedback (signed, never with AI attribution) |
+| `update_from_main` | | ✓ | Cubicle merges the base branch into the worker's desk (builders can't run `git merge`), leaving any conflicts for them |
 | `send_message` | ✓ | ✓ | Message another agent, or the human |
 | `ask_human` | ✓ | ✓ | Create an action item and wait for the answer |
 

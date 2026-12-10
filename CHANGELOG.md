@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Builders can bring main into their branch with a new `update_from_main` tool. Before, a builder whose QA run failed only on a test another task had already fixed on main had no way to get that fix: `git merge` is blocked for agents, so the task went round in circles. Cubicle does the merge in their desk and leaves any conflicts for them to resolve.
 - A checker no longer asks you about a problem another task is already fixing. When the spec says a parallel task owns that code, the checker leaves it to that task's own checks and says so, instead of asking for a follow-up that would duplicate it.
 - **Builders can run your project's own tests.** Builders and QA may now run the configured `testCommand` and the test, lint, type-check and build commands Cubicle detected, such as `make test`, `bundle exec rspec`, `./gradlew test` or `python3 -m unittest`. Before, only the npm, pnpm, yarn, pytest, Go and Cargo commands were allowed, so a builder on a Rails, Java or Makefile project couldn't run its own tests. Only plain commands count: one with `&&`, `;` or `$(...)` still needs `workerAllowedTools`.
 - Agents can now read the files their skills ship, such as the icon pack. Claude Code refused every read outside an agent's working folders before it checked the rule that allowed it, so the skill pack is now one of those folders too. It still can't be changed.
