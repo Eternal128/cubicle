@@ -528,7 +528,8 @@ describe("GitWorkspace: a branch updated from origin's main", () => {
       git(desk.path, "commit", "-q", "-m", "Add due date");
 
       // Someone else merges a PR on GitHub: it deletes a test and has an AI co-author line.
-      git(other, "clone", "-q", remote, ".");
+      // By name: a bare remote's HEAD follows git's default branch, which is master on CI.
+      git(other, "clone", "-q", "-b", "main", remote, ".");
       git(other, "config", "user.email", "o@example.com");
       git(other, "config", "user.name", "Other");
       git(other, "rm", "-q", "old.test.js");
