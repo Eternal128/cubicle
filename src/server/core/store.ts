@@ -353,7 +353,7 @@ export class Store {
   // ---- action items ----
 
   /** `about` marks what answering does beyond telling the agent: start a plan, or allow a website. */
-  addActionItem(agentId: string, question: string, options?: Choice[], about: Pick<ActionItem, "plan" | "website" | "escalation"> = {}): ActionItem {
+  addActionItem(agentId: string, question: string, options?: Choice[], about: Pick<ActionItem, "plan" | "website" | "escalation" | "blockedPorts"> = {}): ActionItem {
     const item: ActionItem = {
       id: newId("ask"),
       agentId,
@@ -362,6 +362,7 @@ export class Store {
       ...(about.plan ? { plan: { taskIds: [...about.plan.taskIds] } } : {}),
       ...(about.website ? { website: { ...about.website } } : {}),
       ...(about.escalation ? { escalation: { ...about.escalation } } : {}),
+      ...(about.blockedPorts ? { blockedPorts: { ...about.blockedPorts } } : {}),
       answer: null,
       at: Date.now(),
     };

@@ -126,7 +126,7 @@ export interface ToolHostOptions {
   approvePlans?: () => boolean;
   /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
   agentSkills?: () => boolean;
-  /** The sandbox as configured now. Without it, there's no sandbox to ask past. */
+  /** The sandbox as configured now. Without it, there's no sandbox to ask past, and QA's tests run outside one. */
   sandbox?: () => SandboxSettings;
   /** Adds a website to the sandbox's list (and saves it), after the human allows it. */
   allowWebsite?: (domain: string) => void;
@@ -167,6 +167,14 @@ interface QaReport {
   /** Set when Cubicle builds before the tests: the two halves of `command`. */
   builtFirst: QaCommand["builtFirst"];
 }
+
+/**
+ * A test that opens a local port, run in the sandbox on macOS (ADR 026). Node
+ * says `listen EPERM: operation not permitted 127.0.0.1`.
+ */
+const BLOCKED_PORT = /\blisten EPERM\b/;
+export const PORTS_PASS = "Pass it: I'll run the tests";
+export const PORTS_SEND_BACK = "Send it back";
 
 const alreadyRunning = (taskId: string) => new ToolError(`Cubicle is already running the tests for ${taskId}. You'll be told when they finish.`);
 
@@ -648,6 +656,7 @@ export class ToolHost {
   /** On each check: a failed check goes back to a builder who's now free, and waiting tasks reach a free checker. */
   private async retryChecks(task: Task): Promise<void> {
     const failed = task.checks?.find((c) => c.status === "failed");
+    if (failed && this.openEscalation(task.id)) return; // the human is deciding (a blocked-ports card, an escalation)
     if (failed?.gate === "qa" && task.qa && !task.qa.passed) return this.returnToBuilder(task);
     if (failed && failed.gate !== "qa" && task.reviews?.[failed.gate]?.approved === false) return this.returnForChanges(task, failed.gate);
     const next = task.checks?.find((c) => isNext(task, c.gate));
@@ -796,7 +805,7 @@ export class ToolHost {
 
   /** The open question about a task's checks, if the human hasn't answered it yet. */
   private openEscalation(taskId: string) {
-    return this.store.snapshot().actionItems.find((i) => i.answer === null && !i.dismissed && i.escalation?.taskId === taskId);
+    return this.store.snapshot().actionItems.find((i) => i.answer === null && !i.dismissed && (i.escalation?.taskId === taskId || i.blockedPorts?.taskId === taskId));
   }
 
   /** The reviewer or an auditor asked for changes: the task goes back to its builder, with the findings. */
@@ -881,8 +890,11 @@ export class ToolHost {
     const limit = new Promise<"timeout">((resolve) => {
       stop = this.startTimer(TEST_LIMIT_MS, () => resolve("timeout"));
     });
+    // In the OS sandbox while it's on, like the agents' own commands: the branch's scripts and tests are agent-written (ADR 026).
+    const sandboxed = this.options.sandbox?.().enabled ?? false;
     const started = this.workspace
-      .runInDesk(report.agentName, command, TEST_LIMIT_MS)
+      .runInDesk(report.agentName, command, TEST_LIMIT_MS, { sandbox: sandboxed })
+      .then((r) => ({ ...r, sandboxed }))
       .catch((error: unknown) => ({ exitCode: null, output: `Couldn't run the tests: ${(error as Error).message}` }));
     const outcome = await Promise.race([started, limit]);
     stop();
@@ -899,7 +911,10 @@ export class ToolHost {
     this.testRuns.delete(report.taskId); // the desk can go from here
     const run = outcome === "timeout" ? { exitCode: null, output: "", timedOut: true } : outcome;
     try {
-      await this.finishReport(report, run);
+      // No sandbox on this machine (Linux without bubblewrap, say): nothing ran. Sending the task back would loop,
+      // since no builder can fix the machine, so QA's word stands, unverified, and the human hears why.
+      if ("noSandbox" in run && run.noSandbox) await this.finishReport(report, null, run.noSandbox);
+      else await this.finishReport(report, run);
     } catch (error) {
       // The branch moved during the run, or pushing QA's tests failed: nothing is recorded, and QA fixes it and reports again, as when it failed in the call itself.
       const task = this.store.task(report.taskId);
@@ -913,7 +928,7 @@ export class ToolHost {
    * moved-on check, pushing QA's tests, the verdict, and the next step for
    * the task. Returns what QA is told.
    */
-  private async finishReport(report: QaReport, run: { exitCode: number | null; output: string; timedOut?: boolean } | null): Promise<string> {
+  private async finishReport(report: QaReport, run: { exitCode: number | null; output: string; timedOut?: boolean; sandboxed?: boolean } | null, noSandbox?: string): Promise<string> {
     const { taskId, agentId, branch, head, qaChanges, input, command, builtFirst } = report;
     // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
     const still = this.store.task(taskId);
@@ -951,6 +966,9 @@ export class ToolHost {
     const owned = ownedAfter(task.qaOwned, qaChanges, ids); // deleted or renamed-away tests aren't QA's any more
     const timedOut = run?.timedOut === true;
     const ran = run && !timedOut ? run : null;
+    // QA found nothing wrong, and the run failed where the sandbox stops tests opening a port: no code change can fix
+    // that, so sending it back would loop. The human decides instead (ADR 026).
+    const portsBlocked = !passed && input.result === "pass" && ran?.sandboxed === true && BLOCKED_PORT.test(ran.output);
     const result: QaResult = {
       passed,
       command,
@@ -964,22 +982,30 @@ export class ToolHost {
         : (input.failures ?? (run && run.exitCode !== 0 ? [{ test: command!, reason: `exited with ${run.exitCode}` }] : [])),
       at: Date.now(),
     };
-    const summary = passed
+    const summary = noSandbox
+      ? `${passed ? "Passed on QA's word" : "Failed on QA's word"}: Cubicle couldn't run \`${command}\` without a sandbox (${noSandbox})`
+      : passed
       ? `${run ? `\`${command}\` passed${builtFirst ? ` (Cubicle built first with \`${builtFirst.build}\`, then ran \`${builtFirst.test}\`)` : ""}` : "Passed (no test command to verify with)"}${written.length > 0 ? `, ${written.length} test file${written.length === 1 ? "" : "s"} added` : ""}`
       : timedOut
         ? `Failed: \`${command}\` didn't finish in 10 minutes`
-        : `Failed: ${result.failures.map((f) => f.test).join(", ") || `\`${command}\` exited with ${run?.exitCode}${builtFirst ? ` (the build \`${builtFirst.build}\` runs first: read the output for which part failed)` : ""}`}`;
+        : portsBlocked
+          ? `Not passed: \`${command}\` failed in the sandbox, where tests can't open a local port (listen EPERM). Waiting for you`
+          : `Failed: ${result.failures.map((f) => f.test).join(", ") || `\`${command}\` exited with ${run?.exitCode}${builtFirst ? ` (the build \`${builtFirst.build}\` runs first: read the output for which part failed)` : ""}`}`;
     const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: passed ? ("passed" as const) : ("failed" as const), note: summary } : c));
     this.store.updateTask(task.id, { qa: result, qaOwned: owned, qaHead: head, qaRun: undefined, checks, note: `QA: ${summary}` });
     await this.releaseChecker(task);
 
     if (passed) await this.advanceChecks(task.id);
+    else if (portsBlocked) this.askAboutBlockedPorts(this.store.task(task.id)!, command!);
     else await this.returnToBuilder(this.store.task(task.id)!);
     await this.dispatchWaitingChecks();
     const reply = passed
       ? `Recorded. ${summary}. The task moves on.`
-      : `Recorded. ${summary}. It goes back to the builder; your tests are kept and they can't change them.`;
-    if (run) this.notify(agentId, "Cubicle", `${reply} You're free.`, undefined, { wake: false }); // QA's call returned before the run ended, so the verdict comes here
+      : portsBlocked
+        ? `Recorded. \`${command}\` failed in the sandbox, where tests can't open a local port, so the human decides: pass it and run the tests themselves, or send it back.`
+        : `Recorded. ${summary}. It goes back to the builder; your tests are kept and they can't change them.`;
+    if (noSandbox) this.store.addMessage("Cubicle", "human", `Cubicle couldn't check QA's tests on "${task.title}": ${noSandbox}. Run \`cubicle doctor\` for the fix, and run \`${command}\` on the branch yourself before you merge.`);
+    if (run || noSandbox) this.notify(agentId, "Cubicle", `${reply} You're free.`, undefined, { wake: false }); // QA's call returned before the run ended, so the verdict comes here
     return reply;
   }
 
@@ -997,6 +1023,55 @@ export class ToolHost {
       if (live) this.notify(holder.id, "Cubicle", `Cubicle was restarted while it ran the tests for ${task.id}, so that run was lost and nothing was recorded. Report your result again with report_tests.`);
       else if (holder) void this.releaseChecker(task).then(() => this.dispatchWaitingChecks()); // the task moved on during the run: QA is free
     }
+  }
+
+  /**
+   * Cubicle's run failed only where the sandbox blocks ports, as far as QA can
+   * tell. The task waits in its checks for the human, like an escalation.
+   */
+  private askAboutBlockedPorts(task: Task, command: string): void {
+    const lead = this.store.lead();
+    const qaName = this.store.qa()?.name ?? "QA";
+    this.store.addActionItem(
+      lead.id,
+      `${qaName} found nothing wrong with "${task.title}", but Cubicle's run of \`${command}\` failed: its output shows \`listen EPERM\`. ` +
+        "Agents' commands are sandboxed, and on macOS the sandbox stops tests from opening a local port, so no code change fixes that. " +
+        "Other failures may be hiding among those. Pass it and run the tests yourself before you merge?",
+      [
+        { label: PORTS_PASS, description: `QA's check passes and the other checks go on. Run \`${command}\` on the branch outside the sandbox before you merge.`, recommended: true },
+        { label: PORTS_SEND_BACK, description: "The builder gets it back with the test output. Pick this if the failures aren't all about ports." },
+      ],
+      { blockedPorts: { taskId: task.id } },
+    );
+    this.notify(lead.id, "Cubicle", `The sandbox stopped the tests for "${task.title}" from opening a port, so the human is deciding whether to pass QA's check. Nothing to do about it for now.`, undefined, { wake: false });
+  }
+
+  /** The human passes QA's check (and runs the tests themselves), or sends the task back to its builder. */
+  private async answerBlockedPorts(itemId: string, taskId: string, answer: string): Promise<void> {
+    const item = this.store.answerActionItem(itemId, answer);
+    this.settleWaiting(item.agentId);
+    const task = this.store.task(taskId);
+    const check = task?.checks?.find((c) => c.gate === "qa");
+    if (!task || task.status !== "checks" || check?.status !== "failed") return; // it moved on meanwhile
+    if (answer.trim().toLowerCase() !== PORTS_PASS.toLowerCase()) {
+      const said = answer.trim().toLowerCase() === PORTS_SEND_BACK.toLowerCase() ? "" : ` They said: ${answer.trim()}`;
+      if (said && task.qa) this.store.updateTask(task.id, { qa: { ...task.qa, notes: [task.qa.notes, `The human: ${answer.trim()}`].filter(Boolean).join("\n") } });
+      await this.returnToBuilder(this.store.task(task.id)!);
+      await this.dispatchWaitingChecks();
+      return;
+    }
+    const note = "You passed it: run the tests yourself before you merge (the sandbox blocked ports)";
+    const checks = (task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "passed" as const, note } : c));
+    // The result itself passes too, or the board, the merge case and the next checkers' briefs still say "found problems".
+    const qa = task.qa && {
+      ...task.qa,
+      passed: true,
+      notes: [`The human passed this: Cubicle's run failed only where the sandbox blocks local ports, so they run the tests themselves before merging.`, task.qa.notes].filter(Boolean).join("\n"),
+    };
+    this.store.updateTask(task.id, { checks, note: `QA: ${note}`, ...(qa ? { qa } : {}) });
+    this.notify(this.store.lead().id, "Cubicle", `The human passed QA's check on "${task.title}" and will run the tests themselves.`, undefined, { wake: false });
+    await this.advanceChecks(task.id);
+    await this.dispatchWaitingChecks();
   }
 
   /** QA found problems: the task goes back to its builder, with what failed. */
@@ -1762,6 +1837,7 @@ export class ToolHost {
     if (open?.plan && open.answer === null) return this.answerPlan(itemId, open.plan.taskIds, answer);
     if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, answer);
     if (open?.escalation && open.answer === null && !open.dismissed) return this.answerEscalation(itemId, open.escalation, answer);
+    if (open?.blockedPorts && open.answer === null && !open.dismissed) return this.answerBlockedPorts(itemId, open.blockedPorts.taskId, answer);
     const item = this.store.answerActionItem(itemId, answer);
     this.notify(item.agentId, "human", `You asked: "${item.question}"\nAnswer: ${answer}`);
   }
@@ -1887,7 +1963,7 @@ export class ToolHost {
   dismiss(itemId: string): void {
     const open = this.store.snapshot().actionItems.find((i) => i.id === itemId);
     if (open?.plan) throw new ToolError("A plan can't be dismissed: pick Start, or say what to change.");
-    if (open?.escalation && open.answer === null) throw new ToolError("The task waits on this one: pick an answer, or say what to do.");
+    if ((open?.escalation || open?.blockedPorts) && open.answer === null) throw new ToolError("The task waits on this one: pick an answer, or say what to do.");
     if (open?.website && open.answer === null) return this.answerWebsite(itemId, open.website.domain, WEBSITE_KEEP); // dismissing keeps it blocked
     const item = this.store.dismissActionItem(itemId);
     this.notify(

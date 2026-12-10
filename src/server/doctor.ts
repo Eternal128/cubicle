@@ -79,6 +79,8 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
 
   if (options.runtime === "codex") {
     for (const check of await codexChecks(run, repoDir, options)) add(check);
+    // Codex sandboxes its own agents; this sandbox is only for Cubicle's run of QA's tests, which goes on QA's word without it.
+    add({ ...(await sandboxCheck(run, repoDir, options)), name: "QA test runs", required: false });
   } else if (options.runtime === "agent-sdk") {
     // The Agent SDK brings its own Claude Code, so only the key matters. It's paid from the API key's account.
     const key = Boolean((options.env ?? process.env).ANTHROPIC_API_KEY);
@@ -184,15 +186,16 @@ async function codexChecks(run: Run, cwd: string, options: CheckOptions): Promis
 
 /**
  * Claude Code's sandbox needs nothing on macOS, and bubblewrap and socat on
- * Linux (and WSL2). Agents are set to fail rather than run unsandboxed, so a
- * missing piece is a ✗ with the command to fix it.
+ * Linux (and WSL2). Cubicle's run of QA's tests uses the same (Seatbelt, or
+ * bubblewrap). Agents are set to fail rather than run unsandboxed, and QA's
+ * tests don't run either, so a missing piece is a ✗ with the command to fix it.
  */
 async function sandboxCheck(run: Run, cwd: string, options: CheckOptions): Promise<Check> {
   if (options.sandbox === false) {
     return {
       name: "Sandbox",
       ok: false,
-      detail: "off: agents' commands run with your full access",
+      detail: "off: agents' commands, and Cubicle's run of QA's tests, run with your full access",
       fix: "Turn it on in Settings, so commands can only write in their own folder and reach allowed websites.",
       required: false,
     };
@@ -207,7 +210,7 @@ async function sandboxCheck(run: Run, cwd: string, options: CheckOptions): Promi
       name: "Sandbox",
       ok: !missing,
       detail: missing ? `${missing} not installed` : "bubblewrap and socat",
-      fix: "Install bubblewrap and socat, which Claude Code's sandbox runs on. Or turn the sandbox off in Settings.",
+      fix: "Install bubblewrap and socat, which Claude Code's sandbox runs on (Cubicle's run of QA's tests uses bubblewrap too). Or turn the sandbox off in Settings.",
       command: "sudo apt-get install -y bubblewrap socat",
       required: true,
     };

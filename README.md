@@ -18,7 +18,10 @@ Testers, auditors and a code reviewer check every change and send it back until 
 
 <br/>
 
-![The Cubicle office: the lead hands out tasks, builders type at their desks, and a builder stops to ask a question](docs/screenshots/office-demo.gif)
+[![Cubicle in 25 seconds: you ask once, the lead plans, builders build, QA and a code reviewer check the work, and it's ready for your merge. Click to play the video.](docs/media/cubicle-promo.gif)](docs/media/cubicle-promo.mp4)
+
+<sub>A real run, not the demo: the team built a tip splitter in a new repo, with 2 tasks and 50 passing tests, in about 6 minutes, for $1.87.<br/>
+[Watch it in HD](docs/media/cubicle-promo.mp4) · [Watch the whole run, unedited, at 8× speed](docs/media/cubicle-real-run-8x.mp4)</sub>
 
 </div>
 
@@ -92,6 +95,23 @@ For the full picture (request flow, every tool, design decisions and code layout
 A new team has the lead, two builders and every checker: QA, the code reviewer, and the security, accessibility and performance auditors. Each task goes only to the checkers it needs, so an auditor with nothing to read costs nothing. Turn checkers off, rename people, add builders and pick models in **Settings** (press <kbd>,</kbd>).
 
 ## See it
+
+![The Cubicle office: the lead hands out tasks, builders type at their desks, and a builder stops to ask a question](docs/screenshots/office-demo.gif)
+
+### A real run
+
+The video at the top is a real run of Cubicle on Claude Code (1.1.0 plus the fixes in [#121](https://github.com/Eternal128/cubicle/pull/121) and [#122](https://github.com/Eternal128/cubicle/pull/122)), with the default `economy` profile (Sonnet). It ran in a new repo with a lead, two builders, QA and a code reviewer. The only request was:
+
+> Build the tip splitter: a splitBill(bill, tipPercent, people) function in tip.js with tests, and make index.html a small form that uses it and shows each person's share.
+
+| What happened | |
+| --- | --- |
+| The plan | 2 tasks: `splitBill` with tests (Linus), then the form (Ada), which waited for the first to be merged |
+| The checks | QA and the code reviewer passed both. The reviewer suggested capping the number of people, and the form task did it |
+| The result | 50 tests, all passing. Splitting $84.50 with an 18% tip three ways gives $33.24, $33.24 and $33.23, which adds up to the exact total |
+| Time and cost | About 6 minutes, $1.87 for the whole team |
+
+There was no GitHub remote, so each finished task waited on its own local branch. The human merged each branch by hand and pressed **Mark done**. [Watch the whole run at 8× speed](docs/media/cubicle-real-run-8x.mp4).
 
 | The office by day | And by night (press <kbd>t</kbd>) |
 | --- | --- |
