@@ -70,6 +70,8 @@ describe("claudeArgs and skills", () => {
     expect(args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"))).toContain("Read(//tmp/packs/abc/**)");
     expect(args.slice(args.indexOf("--disallowedTools") + 1)).toContain("Edit(//tmp/packs/abc/**)");
     expect(claudeArgs(base, "/tmp/mcp.json").join(" ")).not.toContain("packs/abc");
+    // Claude Code refuses a read outside its working folders before it looks at the rules, so the pack is one.
+    expect(args[args.indexOf("--add-dir") + 1]).toBe("/tmp/packs/abc");
   });
 
   it("allows the pack by the path it was given and by its real path, which differ under a symlinked temp folder", () => {

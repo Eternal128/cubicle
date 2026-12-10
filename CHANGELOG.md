@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Agents can now read the files their skills ship, such as the icon pack. Claude Code refused every read outside an agent's working folders before it checked the rule that allowed it, so the skill pack is now one of those folders too. It still can't be changed.
 ### The lead picks each task's skills
 - `create_task` and `edit_task` take `skills`: the two to four skills the builder should load first for that task, picked from the same moments builders have in their brief.
 - The builder's assignment and `get_my_task` name the ones it has, as a step: "load cubicle:interface-craft, then cubicle:plain-writing with the Skill tool before you change anything". It also names the passes before `open_pull_request` (`code-simplification` and `verification-before-done`, plus `visual-polish` and `craft-floor` when a pick is a UI skill), which builders skipped when the lead's list was the only one named. QA gets the ones it has, before it writes tests. Nothing is named when skills are off.
