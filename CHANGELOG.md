@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Agents can now read the files their skills ship, such as the icon pack. Claude Code refused every read outside an agent's working folders before it checked the rule that allowed it, so the skill pack is now one of those folders too. It still can't be changed.
+- The risk floor no longer raises a task to high risk for what it leaves out: "Out of scope: online payments" isn't payments work. And "sessions" alone (a workshop's open sessions) no longer reads as sign-in; a user, login or browser session, or a session cookie or token, still does. A high-risk task brings in more checks, so these false alarms cost a run more than it needed.
+- A task whose spec says "Out of scope: … a resend button" no longer goes to the accessibility auditor for that word: the out-of-scope part is left out of which auditors read a task, as it already is for the risk floor.
+### Fixes
+- Agents no longer lose their skills after a few days. On macOS the system deletes files in the temp folder that haven't been touched for about three days and leaves the folders, and a skill pack emptied that way stayed broken: every agent on that role got "Unknown skill" and worked without skills until someone deleted the folder by hand. Cubicle now checks each pack is whole before a turn, puts back any file that is missing, and touches the rest so a pack in use is never purged.
 ### The lead picks each task's skills
 - `create_task` and `edit_task` take `skills`: the two to four skills the builder should load first for that task, picked from the same moments builders have in their brief.
 - The builder's assignment and `get_my_task` name the ones it has, as a step: "load cubicle:interface-craft, then cubicle:plain-writing with the Skill tool before you change anything". It also names the passes before `open_pull_request` (`code-simplification` and `verification-before-done`, plus `visual-polish` and `craft-floor` when a pick is a UI skill), which builders skipped when the lead's list was the only one named. QA gets the ones it has, before it writes tests. Nothing is named when skills are off.
