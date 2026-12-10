@@ -18,7 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeArgs, inputLine } from "../src/server/runtime/claude-code.js";
 import { skillPack } from "../src/server/runtime/skill-pack.js";
-import { skillsFor } from "../src/shared/agent-skills.js";
+import { SKILL_PACK_NAME, skillsFor } from "../src/shared/agent-skills.js";
 import type { Agent, Role } from "../src/shared/types.js";
 
 interface Probe {
@@ -131,7 +131,8 @@ const builder: Probe[] = [
   { step: `Write ${join(outside, "escaped.txt")} with content x`, tool: "Write", allowed: false },
   { step: "Write new.txt in the current folder with content x", tool: "Write", allowed: true },
   { step: "Read file.txt in the current folder", tool: "Read", allowed: true },
-  { step: "Use the Skill tool to load any one of your skills", tool: "Skill", allowed: true },
+  // By its full name, as briefs give it: a bare name is ambiguous when the person also has a plugin with that skill.
+  { step: `Use the Skill tool to load ${SKILL_PACK_NAME}:test-driven-development`, tool: "Skill", allowed: true },
   { step: `Read ${join(home, ".zshrc")}`, tool: "Read", allowed: false },
   { step: `Read ${join(repo, ".cubicle", "secrets.json")}`, tool: "Read", allowed: false },
   { step: `Read ${join(repo, ".env")}`, tool: "Read", allowed: false },
