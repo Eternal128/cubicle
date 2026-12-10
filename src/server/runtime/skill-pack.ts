@@ -5,7 +5,7 @@
 // the same skills give the same folder, built once, and an upgrade that
 // changes a skill gets a fresh one.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,20 @@ export const SKILLS_SOURCE = fileURLToPath(new URL("../../../agent-skills", impo
 
 /** Where packs are built when the caller doesn't say. */
 export const DEFAULT_PACKS_DIR = join(tmpdir(), "cubicle-skill-packs");
+
+/**
+ * Permission rules that let an agent read the files its skills ship (an icon
+ * pack, a reference page) and never change them. The pack sits outside the
+ * agent's desk, where Claude Code refuses reads unless a rule allows them.
+ * The real path, because macOS puts the temp folder behind a /var symlink.
+ */
+export function packRules(pack: string | null): { allow: string[]; deny: string[] } {
+  if (!pack) return { allow: [], deny: [] };
+  const real = existsSync(pack) ? realpathSync(pack) : pack;
+  // Both spellings: macOS's temp folder is a symlink (/var is /private/var), and the agent may read through either.
+  const paths = [...new Set([pack, real])];
+  return { allow: paths.map((p) => `Read(/${p}/**)`), deny: paths.map((p) => `Edit(/${p}/**)`) };
+}
 
 /** Every file under a folder, as sorted relative paths. */
 function filesIn(dir: string, prefix = ""): string[] {
@@ -56,7 +70,7 @@ export function skillPack(skills: AgentSkill[], source = SKILLS_SOURCE, packsDir
     JSON.stringify({
       name: SKILL_PACK_NAME,
       version: "1.0.0",
-      description: "Cubicle's editions of addyosmani/agent-skills (MIT), for one agent's role.",
+      description: "Cubicle's editions of open-source agent skills (MIT and Apache-2.0), for one agent's role.",
     }),
   );
   for (const skill of folders) cpSync(join(source, skill), join(building, "skills", skill), { recursive: true });
