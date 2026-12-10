@@ -37,7 +37,7 @@ import {
 import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "./pr-health.js";
 import { type EscalationReason, escalationOptions, escalationQuestion, escalationReason, outsideFindings, readEscalationAnswer, toFix } from "./escalation.js";
 import { restingActivity } from "./rate-limit.js";
-import { CUBICLE_MARKER, commentItem, commentRoute, feedbackNotice, newFeedback } from "./review.js";
+import { CUBICLE_MARKER, commentItem, commentRoute, feedbackNotice, newFeedback, REVIEW_FEEDBACK, YOUR_COMMENTS } from "./review.js";
 import { newId, type Store } from "./store.js";
 import { isActive, label, transition } from "./tasks.js";
 
@@ -107,8 +107,6 @@ function canWaitForBuilder(task: Task): task is SentBackTask {
 
 /** A task in progress on a send-back: its `sentBack` says which. */
 type SentBackTask = Task & { sentBack: string };
-/** The send-back kind for review comments. */
-const REVIEW_FEEDBACK = "Review feedback";
 /** The send-back kind for failing CI: the only one that can wait for its builder. */
 const FAILING_CI = "Failing CI";
 
@@ -2128,7 +2126,7 @@ export class ToolHost {
       return;
     }
     await this.sendBack(task, {
-      waiting: "Your comments",
+      waiting: YOUR_COMMENTS,
       note: "Addressing your comments",
       patch: take,
       notice: () => feedbackNotice(task, fresh),
