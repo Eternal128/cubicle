@@ -562,6 +562,43 @@ describe("GitWorkspace", () => {
   });
 });
 
+describe("GitWorkspace: a branch updated from origin's main", () => {
+  it("counts only the builder's own work after main is merged in, though your local main is older", async () => {
+    const remote = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-remote-")));
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-other-")));
+    try {
+      writeFileSync(join(repo, "old.test.js"), "test('old', () => {});\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "Add old test");
+      git(remote, "init", "-q", "--bare");
+      git(repo, "remote", "add", "origin", remote);
+      git(repo, "push", "-q", "origin", "main");
+      const ws = await open(repo);
+      const desk = await ws.createDesk("Ada", "feat/reminders");
+      writeFileSync(join(desk.path, "due.js"), "export const due = 1;\n");
+      git(desk.path, "add", ".");
+      git(desk.path, "commit", "-q", "-m", "Add due date");
+
+      // Someone else merges a PR on GitHub: it deletes a test and has an AI co-author line.
+      // By name: a bare remote's HEAD follows git's default branch, which is master on CI.
+      git(other, "clone", "-q", "-b", "main", remote, ".");
+      git(other, "config", "user.email", "o@example.com");
+      git(other, "config", "user.name", "Other");
+      git(other, "rm", "-q", "old.test.js");
+      git(other, "commit", "-q", "-m", "Remove old test\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
+      git(other, "push", "-q", "origin", "main");
+
+      expect(await ws.mergeBase("Ada")).toEqual({ conflicts: [] });
+      expect(await ws.changedFiles("feat/reminders")).toEqual([expect.objectContaining({ path: "due.js" })]);
+      expect((await ws.branchCommits("feat/reminders")).join("\n")).not.toMatch(/Co-Authored-By/);
+      expect((await ws.branchHistoryPatch("feat/reminders", 10_000)).patch).not.toContain("old.test.js");
+    } finally {
+      rmSync(remote, { recursive: true, force: true });
+      rmSync(other, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("GitWorkspace: what a branch changes", () => {
   it("lists changes against the base branch, with renames, and reads repo files safely", async () => {
     mkdirSync(join(repo, "tests"), { recursive: true });

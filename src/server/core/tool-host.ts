@@ -3,6 +3,7 @@
 // and the scripted demo calls it directly, so both go through the same checks.
 //
 // Every refusal is a ToolError with a sentence the model can act on.
+import { type AgentSkill, skillsFor } from "../../shared/agent-skills.js";
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
@@ -14,7 +15,7 @@ import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js"
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
 import { findSecrets, secretsNotice } from "./secret-scan.js";
 import { qaCommand, type QaCommand } from "./stack.js";
-import { assignmentNotice, foldConflictNotice, qaBrief, qaFailureNotice, reviewBrief, reviewChangesNotice, ticketNotice } from "./prompts.js";
+import { assignmentNotice, foldConflictNotice, qaBrief, taskSkillsLine, qaFailureNotice, reviewBrief, reviewChangesNotice, ticketNotice } from "./prompts.js";
 import { partsOf, ticketBuild, ticketOwner, ticketProgress, ticketReady, ticketSpec, ticketTitle } from "./ticket.js";
 import {
   applyRiskFloor,
@@ -36,7 +37,7 @@ import {
 import { checksNotice, conflictsNotice, newProblems, samePr, withReadiness } from "./pr-health.js";
 import { type EscalationReason, escalationOptions, escalationQuestion, escalationReason, outsideFindings, readEscalationAnswer, toFix } from "./escalation.js";
 import { restingActivity } from "./rate-limit.js";
-import { CUBICLE_MARKER, commentItem, commentRoute, feedbackNotice, newFeedback } from "./review.js";
+import { CUBICLE_MARKER, commentItem, commentRoute, feedbackNotice, newFeedback, REVIEW_FEEDBACK, YOUR_COMMENTS } from "./review.js";
 import { newId, type Store } from "./store.js";
 import { isActive, label, transition } from "./tasks.js";
 
@@ -56,6 +57,7 @@ export interface SpecInput {
   riskReasons?: RiskReason[];
   files?: string[];
   rules?: string[];
+  skills?: AgentSkill[];
 }
 
 function prSummary(pr: NonNullable<Task["pr"]>): string {
@@ -105,8 +107,6 @@ function canWaitForBuilder(task: Task): task is SentBackTask {
 
 /** A task in progress on a send-back: its `sentBack` says which. */
 type SentBackTask = Task & { sentBack: string };
-/** The send-back kind for review comments. */
-const REVIEW_FEEDBACK = "Review feedback";
 /** The send-back kind for failing CI: the only one that can wait for its builder. */
 const FAILING_CI = "Failing CI";
 
@@ -124,6 +124,8 @@ const SECRET_SCAN_CHARS = 8_000_000;
 export interface ToolHostOptions {
   testCommand?: () => string | null;
   approvePlans?: () => boolean;
+  /** Whether agents get their skills (the config's agentSkills). Left out: they do. */
+  agentSkills?: () => boolean;
   /** The sandbox as configured now. Without it, there's no sandbox to ask past, and QA's tests run outside one. */
   sandbox?: () => SandboxSettings;
   /** Adds a website to the sandbox's list (and saves it), after the human allows it. */
@@ -256,9 +258,14 @@ export class ToolHost {
     return qaCommand(this.options.testCommand?.(), this.store.stack());
   }
 
-  private qaBriefFor(task: Task): string {
+  private qaBriefFor(task: Task, qa: Agent): string {
     const { command, builtFirst } = this.qaCommand();
-    return qaBrief(task, command, builtFirst);
+    return qaBrief(task, command, builtFirst, this.skillsLine(task, qa));
+  }
+
+  /** The lead's skills for this task that this agent has, as a line to load them ("" for none). */
+  private skillsLine(task: Pick<Task, "spec">, agent: Agent): string {
+    return taskSkillsLine(task.spec, agent, this.options.agentSkills?.() ?? true);
   }
 
   /** Does the human approve each plan before it starts? (Settings: "Ask me before starting a plan".) */
@@ -530,6 +537,7 @@ export class ToolHost {
       riskReasons: reasons,
       files,
       rules,
+      ...(input.skills && input.skills.length > 0 ? { skills: [...new Set(input.skills)] } : {}),
     };
     return applyRiskFloor(spec, riskSignals([title, description, spec.goal, ...spec.acceptance, ...spec.edgeCases], files));
   }
@@ -569,7 +577,7 @@ export class ToolHost {
     const checks = (claimed.task.checks ?? []).map((c) => (c.gate === "qa" ? { ...c, status: "running" as const, note: `${qa.name} is testing it` } : c));
     this.store.updateTask(task.id, { qaStart: start, checks, note: `${qa.name} is testing it against the spec` });
     this.store.updateAgent(qa.id, { taskId: task.id, branch: task.branch });
-    this.notify(qa.id, "Cubicle", this.qaBriefFor(this.store.task(task.id)!));
+    this.notify(qa.id, "Cubicle", this.qaBriefFor(this.store.task(task.id)!, qa));
   }
 
   /**
@@ -1104,7 +1112,7 @@ export class ToolHost {
     const title = input.title ?? task.title;
     const description = input.description ?? task.description;
     const base = task.spec;
-    const touchesSpec = ["goal", "acceptance", "edgeCases", "risk", "riskReasons", "files", "rules"].some((k) => k in input && input[k as keyof typeof input] !== undefined);
+    const touchesSpec = ["goal", "acceptance", "edgeCases", "risk", "riskReasons", "files", "rules", "skills"].some((k) => k in input && input[k as keyof typeof input] !== undefined);
     let spec = base;
     let raised: string | null = null;
     if (touchesSpec || input.title || input.description) {
@@ -1120,6 +1128,7 @@ export class ToolHost {
           riskReasons: input.riskReasons ?? base?.riskReasons,
           files: input.files ?? base?.files,
           rules: input.rules ?? base?.rules,
+          skills: input.skills ?? base?.skills,
         },
         title,
         description,
@@ -1219,6 +1228,7 @@ export class ToolHost {
     if (task.status !== "spec_ready" && !isActive(task.status)) {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks with a checked spec (spec ready) can be assigned.`);
     }
+    if (task.assigneeId !== worker.id) this.checkSkillFit(task, worker);
 
     const taken = this.store.tasks().flatMap((t) => (t.branch && t.id !== task.id ? [t.branch] : []));
     const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
@@ -1244,8 +1254,33 @@ export class ToolHost {
     }
     this.moveTask(task, "assigned", { assigneeId: worker.id, branch, note: null });
     this.store.updateAgent(worker.id, { taskId: task.id, branch });
-    this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined));
+    this.notify(worker.id, "Cubicle", assignmentNotice(task, branch, ticket?.branch ?? undefined, this.skillsLine(task, worker)));
     return `Assigned ${task.id} to ${worker.name} on ${branch}. They've been told.`;
+  }
+
+  /**
+   * Refuses a builder who lacks skills the lead picked for the task while a free one has them all
+   * (run 34 gave the CI task to the frontend builder, who has no ci-cd-and-automation). With nobody
+   * better free, any builder may take it, as before.
+   */
+  private checkSkillFit(task: Task, worker: Agent): void {
+    if (this.options.agentSkills?.() === false) return;
+    const lacks = (agent: Agent) => (task.spec?.skills ?? []).filter((s) => !skillsFor(agent).includes(s));
+    const missing = lacks(worker);
+    if (missing.length === 0) return;
+    // Free as everywhere else in this file: not paused, not mid-turn, holding nothing active. A paused builder
+    // would keep the task unread until resumed while the one the lead picked sits idle.
+    const free = (w: Agent) => {
+      if (w.paused || this.busy(w.id)) return false;
+      const held = w.taskId ? this.store.task(w.taskId) : undefined;
+      return !held || !isActive(held.status);
+    };
+    const better = this.store.workers().find((w) => w.id !== worker.id && free(w) && lacks(w).length === 0);
+    if (!better) return;
+    const names = missing.join(", ");
+    throw new ToolError(
+      `${worker.name} doesn't have ${names}, which you picked for ${task.id}; ${better.name} has ${missing.length === 1 ? "it" : "them"} and is free. Assign it to ${better.name}, or take ${missing.length === 1 ? "that skill" : "those skills"} out with edit_task if ${worker.name} should build it anyway.`,
+    );
   }
 
   // ---- worker ----
@@ -1257,7 +1292,7 @@ export class ToolHost {
     if (agent.role === "worker") {
       const task = this.currentTask(agent);
       const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
-      text = assignmentNotice(task, task.branch!, ticket?.branch ?? undefined);
+      text = assignmentNotice(task, task.branch!, ticket?.branch ?? undefined, this.skillsLine(task, agent));
     } else {
       text = await this.getMyTask(agentId); // a checker's notice and get_my_task are the same text
     }
@@ -1267,7 +1302,7 @@ export class ToolHost {
   async getMyTask(agentId: string): Promise<string> {
     const agent = this.agent(agentId);
     this.requireRole(agent, "worker", ...CHECKER_ROLES);
-    if (agent.role === "qa") return this.qaBriefFor(this.currentTask(agent));
+    if (agent.role === "qa") return this.qaBriefFor(this.currentTask(agent), agent);
     if (isAuditor(agent.role)) {
       const task = this.currentTask(agent);
       const gate = checker(agent.role).gate as AuditGate;
@@ -1280,6 +1315,7 @@ export class ToolHost {
       "",
       task.description,
       ...(task.spec ? ["", specText(task.spec)] : []),
+      ...(this.skillsLine(task, agent) ? ["", this.skillsLine(task, agent)] : []),
     ].join("\n");
   }
 
@@ -1309,6 +1345,46 @@ export class ToolHost {
     });
     // The names and descriptions are written by whoever set the checks up: data to read, not instructions.
     return [`Checks on PR #${number}, as GitHub reports them:`, ...lines].join("\n");
+  }
+
+  /**
+   * Merges the base branch into the worker's desk. Builders can't run git
+   * merge themselves; this is for a fix that landed on the base after they
+   * branched (another task's merge), which their tests or QA's run need.
+   */
+  async updateFromMain(agentId: string): Promise<string> {
+    const agent = this.agent(agentId);
+    this.requireRole(agent, "worker");
+    const task = this.currentTask(agent);
+    if (task.status !== "in_progress" && task.status !== "assigned") {
+      throw new ToolError(`${task.id} is ${label(task.status)}, so its branch is being checked. Wait until it comes back to you.`);
+    }
+    // A ticket's part builds on the ticket's branch, and Cubicle folds it in there: main would bring in what the ticket hasn't taken.
+    if (task.partOf) throw new ToolError(`${task.id} is part of a ticket and builds on its branch, not ${this.workspace.baseBranch}. Cubicle brings the ticket's other parts in when it folds yours in.`);
+    const base = this.workspace.baseBranch;
+    const owned = Object.keys(task.qaOwned ?? {});
+    const before = owned.length > 0 && task.branch ? await this.workspace.fileIds(await this.workspace.branchHead(task.branch), owned) : null;
+    let conflicts: string[];
+    try {
+      ({ conflicts } = await this.workspace.mergeBase(agent.name));
+    } catch (error) {
+      const message = (error as Error).message;
+      const why = (message.split("\n")[0] ?? "").trim();
+      // Only git's "would be overwritten" is about your changes; a failed fetch or a refused desk isn't fixed by committing.
+      const hint = /would be overwritten by merge|local changes/i.test(message)
+        ? " Commit or restore your uncommitted changes first (git status shows them), then try again."
+        : " Try again later; if it keeps failing, tell the lead.";
+      throw new ToolError(`Cubicle couldn't merge ${base} into your branch${why ? ` (${why})` : ""}.${hint}`);
+    }
+    if (conflicts.length > 0) {
+      return [
+        `Merging ${base} into your branch left conflicts in:`,
+        ...conflicts.map((f) => `- ${f}`),
+        "Resolve the conflict markers in those files (keep both sides' changes where you can), git add them and git commit to finish the merge. Then run the tests.",
+      ].join("\n");
+    }
+    if (before) await this.followBaseMerge(task.id, before);
+    return `Your branch now has everything on ${base}. Run the tests again: results from before the merge no longer count.`;
   }
 
   updateTask(agentId: string, input: { status: "in_progress"; note: string }): string {
@@ -2057,7 +2133,7 @@ export class ToolHost {
       return;
     }
     await this.sendBack(task, {
-      waiting: "Your comments",
+      waiting: YOUR_COMMENTS,
       note: "Addressing your comments",
       patch: take,
       notice: () => feedbackNotice(task, fresh),
