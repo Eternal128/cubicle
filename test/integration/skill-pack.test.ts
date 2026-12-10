@@ -1,12 +1,12 @@
 // The plugin folder each agent's skills reach Claude Code in, built on disk,
 // and the argument that hands it over.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/app.js";
 import { claudeArgs } from "../../src/server/runtime/claude-code.js";
-import { SKILLS_SOURCE, skillPack } from "../../src/server/runtime/skill-pack.js";
+import { packRules, SKILLS_SOURCE, skillPack } from "../../src/server/runtime/skill-pack.js";
 import { skillsFor } from "../../src/shared/agent-skills.js";
 
 function fakeSource(): string {
@@ -70,6 +70,16 @@ describe("claudeArgs and skills", () => {
     expect(args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"))).toContain("Read(//tmp/packs/abc/**)");
     expect(args.slice(args.indexOf("--disallowedTools") + 1)).toContain("Edit(//tmp/packs/abc/**)");
     expect(claudeArgs(base, "/tmp/mcp.json").join(" ")).not.toContain("packs/abc");
+  });
+
+  it("allows the pack by the path it was given and by its real path, which differ under a symlinked temp folder", () => {
+    const root = mkdtempSync(join(tmpdir(), "cubicle-pack-link-"));
+    mkdirSync(join(root, "real"));
+    symlinkSync(join(root, "real"), join(root, "link"));
+    const { allow, deny } = packRules(join(root, "link"));
+    const real = realpathSync(join(root, "real"));
+    expect(allow).toEqual(expect.arrayContaining([`Read(/${join(root, "link")}/**)`, `Read(/${real}/**)`]));
+    expect(deny).toEqual(expect.arrayContaining([`Edit(/${join(root, "link")}/**)`, `Edit(/${real}/**)`]));
   });
 
   it("passes no plugin when there's no pack", () => {
