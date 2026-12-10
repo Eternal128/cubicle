@@ -286,7 +286,7 @@ export class MemoryWorkspace implements Workspace {
     return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
   }
 
-  async runInDesk(workerName: string): Promise<{ exitCode: number | null; output: string }> {
+  async runInDesk(workerName: string): Promise<{ exitCode: number | null; output: string; noSandbox?: string }> {
     const scripted = this.nextRuns.get(workerName);
     this.nextRuns.delete(workerName);
     return scripted ?? { exitCode: 0, output: " ✓ all tests passed (demo)" };
