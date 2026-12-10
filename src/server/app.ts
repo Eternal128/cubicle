@@ -166,6 +166,11 @@ export async function createApp(options: AppOptions): Promise<App> {
   let tools: ToolHost | null = null;
   let baseUrl = "";
 
+  // Builders and QA may run the project's own commands, read each turn so a new test command or a re-detected stack applies.
+  const projectCommands = () => {
+    const stack = store.stack();
+    return [liveConfig.testCommand, stack?.test, stack?.lint, stack?.typecheck, stack?.build];
+  };
   const runtime: AgentRuntime = demo
     ? new ScriptedRuntime({ store, tools: () => tools!, workspace: workspace as MemoryWorkspace, stepMs: options.demoStepMs })
     : config.runtime === "codex"
@@ -180,6 +185,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         ? new AgentSdkRuntime({
             model: config.model,
             workerAllowedTools: config.workerAllowedTools,
+            projectCommands,
             mcpServers: config.mcpServers,
             env: config.env,
             sandbox: config.sandbox,
@@ -190,6 +196,7 @@ export async function createApp(options: AppOptions): Promise<App> {
           command: options.claudeCommand,
           model: config.model,
           workerAllowedTools: config.workerAllowedTools,
+          projectCommands,
           mcpServers: config.mcpServers,
           env: config.env,
           sandbox: config.sandbox,

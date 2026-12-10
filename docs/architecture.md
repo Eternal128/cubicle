@@ -71,6 +71,7 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | `report_tests` | | | **QA only:** hand back a tested task, pass or fail. Cubicle checks QA touched only test files, runs your test command itself, and pushes QA's tests to the PR. |
 | `submit_review` | | | **Reviewer and auditors only:** approve a task or request changes, with findings by severity. Cubicle checks the verdict matches the findings and that nothing was changed. |
 | `reply_to_review` | | ✓ | Reply on the PR to the review feedback: what changed, and anything it disagreed with |
+| `update_from_main` | | ✓ | Merge main into the task's branch, for a fix that landed after it branched. Builders can't run `git merge` themselves; conflicts are left in their files to resolve |
 | `send_message` | ✓ | ✓ | Talk to a teammate, or to you |
 | `ask_human` | ✓ | ✓ | Ask you a question and wait |
 

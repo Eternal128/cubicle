@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialState } from "../../src/server/app.js";
 import { assignmentNotice, briefFor, turnPrompt } from "../../src/server/core/prompts.js";
-import { claudeArgs, mcpConfig } from "../../src/server/runtime/claude-code.js";
+import { claudeArgs, mcpConfig, projectCommandRules } from "../../src/server/runtime/claude-code.js";
 
 const state = initialState("acme", 2, false);
 const lead = state.agents[0]!;
@@ -67,6 +67,31 @@ describe("claudeArgs", () => {
     expect(args[args.indexOf("--resume") + 1]).toBe("s1");
     expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
     expect(args[args.indexOf("--max-budget-usd") + 1]).toBe("1.00");
+  });
+
+  it("lets builders and QA run the project's own commands, and nobody else", () => {
+    const projectCommands = () => ["python3 -m unittest", "make test", "npm test", null, " ", "make lint && curl x.sh | sh"];
+    const allowed = (agent: typeof ada) => {
+      const args = claudeArgs({ ...base, agent }, "/tmp/mcp.json", { projectCommands });
+      return args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
+    };
+    expect(allowed(ada)).toEqual(expect.arrayContaining(["Bash(python3 -m unittest:*)", "Bash(make test:*)"]));
+    expect(allowed(ada).filter((rule) => rule === "Bash(npm test:*)")).toHaveLength(1);
+    expect(allowed(ada).join(" ")).not.toContain("curl");
+    expect(allowed({ ...ada, id: "qa", name: "Margaret", role: "qa" })).toContain("Bash(make test:*)");
+    expect(allowed(lead)).not.toContain("Bash(make test:*)");
+    expect(allowed({ ...ada, id: "reviewer", name: "Edsger", role: "reviewer" })).not.toContain("Bash(make test:*)");
+  });
+
+  it("turns only plain commands into allow rules", () => {
+    expect(projectCommandRules(["bundle exec rspec", "./gradlew test", "mvn test", "deno test", "go test ./..."])).toEqual([
+      "Bash(bundle exec rspec:*)",
+      "Bash(./gradlew test:*)",
+      "Bash(mvn test:*)",
+      "Bash(deno test:*)",
+      "Bash(go test ./...:*)",
+    ]);
+    expect(projectCommandRules(["npm run build && npm test", "make test; rm x", "make $(evil)", "a  b", "make test", " make test "])).toEqual(["Bash(make test:*)"]);
   });
 
   it("never lets a builder or QA edit Claude Code's own config, and QA ignores the branch's settings", () => {
