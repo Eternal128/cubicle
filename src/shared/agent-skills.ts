@@ -1,5 +1,7 @@
-// Which engineering skills each agent gets. The skills are Cubicle's editions
-// of addyosmani/agent-skills (in agent-skills/ at the repo root, MIT): each is
+// Which skills each agent gets. The skills are Cubicle's editions of
+// addyosmani/agent-skills, frontend-design of Leonxlnx/taste-skill and
+// design-directions of VoltAgent/awesome-design-md (in agent-skills/ at the
+// repo root, all MIT): each is
 // a SKILL.md that Claude Code loads on demand, so an agent pays for a skill's
 // full text only in the turn it uses it. This file is the one list of who gets
 // what; the briefs, the Claude Code adapter and the agent drawer all read it.
@@ -15,6 +17,8 @@ export const AGENT_SKILLS = {
   "debugging-and-error-recovery": { title: "Debugging and error recovery", use: "when a test, build or run fails and the cause isn't obvious" },
   "code-simplification": { title: "Code simplification", use: "for refactors, and to keep your own change as simple as it can be" },
   "frontend-ui-engineering": { title: "Frontend UI engineering", use: "when you build or change anything people see and click" },
+  "frontend-design": { title: "Frontend design", use: "when you build or restyle a page people look at, or the project has no design system yet: a design read, one visual direction, no AI tells" },
+  "design-directions": { title: "Design directions", use: "right after the design read: 16 visual directions to pick from on purpose, or to match a site the task names" },
   "accessibility-engineering": { title: "Accessibility engineering", use: "when a change touches what people see, type in or navigate" },
   "security-and-hardening": { title: "Security and hardening", use: "when a change handles untrusted input, sign-in, secrets, data or dependencies" },
   "observability-and-instrumentation": { title: "Observability", use: "when a change adds I/O, retries, background jobs or error paths" },
@@ -33,7 +37,7 @@ const BUILDER_CORE: AgentSkill[] = ["incremental-implementation", "test-driven-d
 
 /** What each specialty adds to the core. */
 const BY_SPECIALTY: Record<Skill, AgentSkill[]> = {
-  frontend: ["frontend-ui-engineering", "accessibility-engineering"],
+  frontend: ["frontend-ui-engineering", "frontend-design", "design-directions", "accessibility-engineering"],
   backend: ["api-and-interface-design", "security-and-hardening", "observability-and-instrumentation"],
   testing: ["test-engineering"],
   devops: ["ci-cd-and-automation", "security-and-hardening"],
