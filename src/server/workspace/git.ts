@@ -706,7 +706,7 @@ export class GitWorkspace implements Workspace {
     return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
   }
 
-  async runInDesk(workerName: string, command: string, timeoutMs: number, options: { sandbox?: boolean } = {}): Promise<{ exitCode: number | null; output: string }> {
+  async runInDesk(workerName: string, command: string, timeoutMs: number, options: { sandbox?: boolean } = {}): Promise<{ exitCode: number | null; output: string; noSandbox?: string }> {
     const cwd = this.deskPath(workerName);
     let shell = process.platform === "win32" ? { cmd: "cmd.exe", args: ["/d", "/s", "/c", command] } : { cmd: "/bin/sh", args: ["-c", command] };
     const group = process.platform !== "win32";
@@ -716,7 +716,7 @@ export class GitWorkspace implements Workspace {
     let tmp: string | null = null;
     if (options.sandbox) {
       const sandbox = testSandbox();
-      if (!sandbox.ok) throw new Error(`Cubicle won't run QA's tests without a sandbox: ${sandbox.reason}`);
+      if (!sandbox.ok) return { exitCode: null, output: "", noSandbox: sandbox.reason };
       const desk = realpathSync(cwd);
       tmp = mkdtempSync(join(realpathSync(tmpdir()), "cubicle-qa-"));
       shell = sandbox.wrap(command, { desk, tmp, secrets: secretPaths() });

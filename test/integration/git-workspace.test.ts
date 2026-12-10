@@ -500,10 +500,11 @@ describe("GitWorkspace", () => {
         '(echo t > "$TMPDIR/t") && echo "temp ok"',
         `node -e "fetch('http://127.0.0.1:${port}').then((r) => r.text()).then(console.log, () => console.log('no network'))"`,
       ].join("; ");
-      const run = await ws.runInDesk("Margaret", command, 30_000, { sandbox: true }).catch((error: Error) => error);
-      if (run instanceof Error) {
-        // Only where no sandbox starts (Linux without a working bubblewrap, or already inside a sandbox): it refuses, and says why.
-        expect(run.message).toMatch(/^Cubicle won't run QA's tests without a sandbox: .*(bubblewrap|sandbox didn't start)/s);
+      const run = await ws.runInDesk("Margaret", command, 30_000, { sandbox: true });
+      if (run.noSandbox) {
+        // Only where no sandbox starts (Linux without a working bubblewrap, or already inside a sandbox): it runs nothing, and says why.
+        expect(run.noSandbox).toMatch(/bubblewrap|sandbox didn't start/s);
+        expect(existsSync(join(desk.path, "inside.txt"))).toBe(false);
       } else {
         expect(run.output).toContain("temp ok");
         expect(run.output).toContain("no network");
@@ -525,9 +526,8 @@ describe("GitWorkspace", () => {
     try {
       const ws = await open(repo);
       await ws.createDesk("Margaret", "feat/qa-keys");
-      const run = await ws.runInDesk("Margaret", `cat '${join(home, ".ssh", "id_test")}' 2>/dev/null; echo done`, 30_000, { sandbox: true }).catch((error: Error) => error);
-      if (run instanceof Error) expect(run.message).toMatch(/^Cubicle won't run QA's tests without a sandbox/); // none starts here: it refused
-      else expect(run).toEqual({ exitCode: 0, output: "done" });
+      const run = await ws.runInDesk("Margaret", `cat '${join(home, ".ssh", "id_test")}' 2>/dev/null; echo done`, 30_000, { sandbox: true });
+      if (!run.noSandbox) expect(run).toEqual({ exitCode: 0, output: "done" }); // where none starts, nothing ran
     } finally {
       process.env.HOME = realHome;
       rmSync(home, { recursive: true, force: true });

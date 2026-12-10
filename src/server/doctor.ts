@@ -79,6 +79,8 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
 
   if (options.runtime === "codex") {
     for (const check of await codexChecks(run, repoDir, options)) add(check);
+    // Codex sandboxes its own agents; this sandbox is only for Cubicle's run of QA's tests, which goes on QA's word without it.
+    add({ ...(await sandboxCheck(run, repoDir, options)), name: "QA test runs", required: false });
   } else if (options.runtime === "agent-sdk") {
     // The Agent SDK brings its own Claude Code, so only the key matters. It's paid from the API key's account.
     const key = Boolean((options.env ?? process.env).ANTHROPIC_API_KEY);
