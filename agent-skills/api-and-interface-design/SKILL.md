@@ -45,7 +45,7 @@ Read how the project already does it: two or three existing endpoints or exports
 - **Discriminated unions for variants** (TypeScript example): `{ type: 'done'; doneAt: Date } | { type: 'cancelled'; reason: string }`, so callers get narrowing instead of optional-field guessing.
 - **Branded or distinct id types** where mixing up ids is a real risk.
 
-**Retries and idempotency (core rule).** A state-changing call that can be retried must either honor an idempotency key or be documented as unsafe to retry. The key comes from the caller's intent (sent by the client, or derived from an immutable id like `charge:v1:<orderId>`), never a fresh UUID or timestamp per attempt. Claim it in one atomic write guarded by a unique constraint (a read-then-insert is a race). The same key with a different body fails loudly (for example 422). Pick on purpose what an in-flight duplicate gets (409, a bounded wait, or 202). Keep keys longer than the longest retry or replay path. Treat a timeout as "unknown", not "failed".
+**Retries and idempotency (core rule).** A state-changing call that can be retried must either honor an idempotency key or be documented as unsafe to retry. The key comes from the caller's intent (sent by the client, or derived from an immutable id like `charge:v1:<orderId>`), never a fresh UUID or timestamp per attempt. Claim it in one atomic write guarded by a unique constraint (a read-then-insert is a race). Scope it to the caller (unique on caller plus key), so one team or user can't replay another's key and get back their stored response. The same key with a different body fails loudly (for example 422). Pick on purpose what an in-flight duplicate gets (409, a bounded wait, or 202). Keep keys longer than the longest retry or replay path. Treat a timeout as "unknown", not "failed".
 
 ## If you're the lead writing the task
 
@@ -64,6 +64,7 @@ You can't edit; your lever is the task. For any task that adds or changes a cont
 2. Write or change the types and schema first, then the handler or function.
 3. Test the contract, not the internals: success shape, each error code, validation failures, pagination edges, and that old callers still work. Use the project's own test command.
 4. Update the project's API docs or schema files if it keeps them next to the code.
+5. **Keep the contract testable without a port.** On macOS, Cubicle's sandbox stops commands from opening a local port (`listen EPERM`), so a test that starts the server can't run in your desk. Put routing and handlers behind one function that takes a request (method, path, headers, body) and returns a response (status, headers, body), with `node:http` or the framework as a thin adapter. Test that function directly. Many frameworks already have this: Fastify's `inject`, Hono's `app.request`. Keep one or two tests that start the real server, for CI. A port test that didn't run here is "not run: the sandbox blocks ports", never a pass.
 
 ## Red flags
 

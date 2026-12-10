@@ -19,7 +19,11 @@ export const RISK_LABEL: Record<RiskReason, string> = {
 // What makes a change high risk, by its words and by the files it touches.
 // Deliberately specific: "checkout" or "design tokens" alone aren't risky.
 const WORDS: [RiskReason, RegExp][] = [
-  ["auth", /\b(auth\w*|log ?ins?|sign ?ins?|sign ?ups?|passwords?|sessions?|oauth|jwt|permissions?|access control|2fa|mfa)\b/i],
+  // "Sessions" alone is a workshop's opening times as often as a login: only a sign-in session counts.
+  [
+    "auth",
+    /\b(auth\w*|log ?ins?|sign ?ins?|sign ?ups?|passwords?|(user|login|browser) sessions?|session (cookies?|tokens?|ids?|keys?|stores?|storage|expir\w*|timeouts?|hijack\w*|fixation|management)|(revoke|invalidate|expire|end)\w* (all |their |the user's |every )?sessions?|oauth|jwt|permissions?|access control|2fa|mfa)\b/i,
+  ],
   ["payments", /\b(payments?|stripe|billing|invoices?|refunds?|subscriptions?|paypal|card details)\b/i],
   ["data", /\b(migrations?|database schema|schema change|drop table|alter table|sql|backfill|delete (all )?user data)\b/i],
   ["infra", /\b(deploy\w*|dockerfile|docker|kubernetes|k8s|terraform|github actions|ci pipeline|nginx|load balancer)\b/i],
@@ -40,10 +44,48 @@ export interface RiskSignal {
   because: string;
 }
 
+const OUT_OF_SCOPE = /^(\s*)([-*•]\s+)?[*_#>\s]*out of scope\b[*_]*:?[*_]*\s*(.*)$/i;
+const LABEL = /^\s*(?:[-*•]\s+)?[*_#>\s]*[A-Za-z][\w' ]{0,30}:/;
+
+/**
+ * A task's text without its "Out of scope" part: "Out of scope: online
+ * payments" says the work stays away from payments, so it mustn't make the
+ * task look like payments work. The part is the label's line and the lines
+ * nested under it. A bare "Out of scope:" heading also owns the list right
+ * below it (blank lines straight after it too), up to a new label. A sibling
+ * bullet is in scope again: "- Out of scope: x" then "- Hash passwords" is
+ * a password task.
+ */
+export function inScopeText(text: string): string {
+  const kept: string[] = [];
+  let part: { indent: number; heading: boolean; started: boolean } | null = null;
+  for (const line of text.split("\n")) {
+    const label = OUT_OF_SCOPE.exec(line);
+    if (label) {
+      part = { indent: label[1]!.length, heading: !label[2] && !label[3]!.trim(), started: false };
+      continue;
+    }
+    if (part) {
+      const indent = /^\s*/.exec(line)![0].length;
+      const blank = line.trim() === "";
+      const inside = blank
+        ? part.heading && !part.started
+        : indent > part.indent || (part.heading && /^\s*[-*•]\s/.test(line) && !LABEL.test(line));
+      if (inside) {
+        if (!blank) part.started = true;
+        continue;
+      }
+      part = null;
+    }
+    kept.push(line);
+  }
+  return kept.join("\n");
+}
+
 /** Why a change looks high risk, from its text and the files it lists or touches. */
 export function riskSignals(texts: string[], files: string[]): RiskSignal[] {
   const found = new Map<RiskReason, string>();
-  for (const text of texts) {
+  for (const text of texts.map(inScopeText)) {
     for (const [reason, re] of WORDS) {
       const m = re.exec(text);
       if (m && !found.has(reason)) found.set(reason, `"${m[0]}"`);
@@ -129,19 +171,26 @@ export interface CheckNeeds {
 // Deliberately specific, like the risk words: "page" alone isn't UI work, and "fast" alone isn't performance work.
 // An endpoint that returns a list (a search API, an export) is performance work even when nobody says "slow":
 // the gate benchmark's unbounded search never reached the performance auditor.
+// A new website is both: people use it (accessibility), and its fonts, pictures and page weight decide how fast it opens.
 const UI_WORDS =
-  /\b(ui|user interface|buttons?|forms? (fields?|validation|errors?|labels?)|(sign ?up|sign ?in|log ?in|checkout|contact|search|settings) forms?|modals?|dialogs?|menus?|toggles?|page layouts?|navigation|nav bar|screens?|dark mode|light mode|themes?|colou?r contrast|colou?rs?|keyboard|focus|screen readers?|accessib\w*|a11y|aria)\b/i;
+  /\b(ui|user interface|buttons?|forms? (fields?|validation|errors?|labels?)|(sign ?up|sign ?in|log ?in|checkout|contact|search|settings) forms?|modals?|dialogs?|menus?|toggles?|page layouts?|navigation|nav bar|screens?|dark mode|light mode|themes?|colou?r contrast|colou?rs?|keyboard|focus|screen readers?|accessib\w*|a11y|aria|websites?|web ?sites?|(home|landing|new) ?pages?)\b/i;
 // Web UI, server-rendered templates, and markup in other UI stacks.
 const UI_FILES = /\.(tsx|jsx|vue|svelte|astro|html?|css|scss|sass|less|mdx|erb|hbs|handlebars|ejs|jinja2?|j2|twig|liquid|cshtml|razor|xaml)$|\.blade\.php$/i;
 const PERF_WORDS =
-  /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|(database|db|sql|slow) quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp|search (apis?|endpoints?|results?)|(csv|bulk|data) exports?|bulk|unbounded|(returns?|lists?|fetch(es)?|loads?) (all|every)( the)? \w+)\b/i;
+  /\b(performance|perf|slow\w*|faster|speed( up)?|latency|load(ing)? time|bundle( size)?|re-?renders?|render(ing)? time|n\+1|(database|db|sql|slow) quer(y|ies)|pagination|paginate|cach(e|es|ing)|large lists?|virtuali[sz]\w*|core web vitals|lcp|inp|search (apis?|endpoints?|results?)|(csv|bulk|data) exports?|bulk|unbounded|(returns?|lists?|fetch(es)?|loads?) (all|every)( the)? \w+|websites?|web ?sites?|(home|landing) ?pages?|web fonts?)\b/i;
 const PERF_FILES = /(^|\/)(vite|webpack|rollup|next|astro)\.config\.[cm]?[jt]s$|(^|\/)(db|queries|sql)\/|\.sql$/i;
 /** "No UI changes", "not a performance fix": said to rule a check out, not in. */
 const RULED_OUT = /\b(no|not( an?)?|without( any)?|nothing (in|on) the)\s+(user[- ]facing |visual )?(ui|user interface|performance|perf|visual)( changes?| work| impact)?\b/gi;
 
+// Plain docs: a page people read on GitHub, not one a site serves (.mdx renders as UI, so it isn't here).
+const DOC_FILES = /\.(md|markdown|txt|rst|adoc)$/i;
+
 /** Which auditors a change needs, from its words and the files it lists or touches. */
 export function checkNeeds(texts: string[], files: string[]): CheckNeeds {
-  const said = texts.map((t) => t.replace(RULED_OUT, " "));
+  // A change to docs and tests alone renders nothing and runs nothing users wait on, even when it is about
+  // a website: run 53's README task went to both auditors for saying "website", and both found nothing to read.
+  if (files.length > 0 && files.every((f) => DOC_FILES.test(f) || isTestPath(f))) return { ui: false, performance: false };
+  const said = texts.map((t) => inScopeText(t).replace(RULED_OUT, " "));
   return {
     ui: said.some((t) => UI_WORDS.test(t)) || files.some((f) => UI_FILES.test(f) && !isTestPath(f)),
     performance: said.some((t) => PERF_WORDS.test(t)) || files.some((f) => PERF_FILES.test(f)),
