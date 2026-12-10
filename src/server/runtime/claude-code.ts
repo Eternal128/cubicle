@@ -4,7 +4,7 @@
 // can use only the tools on its role's allow-list.
 import { skillsFor } from "../../shared/agent-skills.js";
 import { isAuditor } from "../../shared/checkers.js";
-import type { McpServer, SandboxSettings } from "../../shared/schemas.js";
+import { type McpServer, type SandboxSettings, SECRET_FOLDERS } from "../../shared/schemas.js";
 import { spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -27,7 +27,7 @@ import { z } from "zod";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
 import { agentEnv } from "./agent-env.js";
-import { DEFAULT_PACKS_DIR, SKILLS_SOURCE, skillPack } from "./skill-pack.js";
+import { DEFAULT_PACKS_DIR, packRules, SKILLS_SOURCE, skillPack } from "./skill-pack.js";
 
 /** Our MCP server's name inside Claude Code. Tools appear as mcp__cubicle__<tool>. */
 export const MCP_SERVER_NAME = "cubicle";
@@ -84,8 +84,7 @@ const ALWAYS_DENIED = ["Bash(git push:*)", "Bash(git merge:*)", "Bash(gh pr merg
  */
 export const AGENT_CONFIG_FILES = ["Edit(**/.claude/**)", "Edit(**/.mcp.json)", "Edit(**/CLAUDE.local.md)"];
 
-/** Folders with credentials that agents' commands may not read, even inside the sandbox. */
-export const SECRET_FOLDERS = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.azure", "~/.kube", "~/.docker", "~/.netrc"];
+export { SECRET_FOLDERS };
 
 /**
  * Claude Code's settings for one agent. Commits and PRs carry no AI
@@ -152,6 +151,8 @@ export interface ClaudeCodeOptions {
   model?: string;
   /** Extra allow rules for workers, from .cubicle/config.json. */
   workerAllowedTools?: string[];
+  /** The project's own commands (the configured test command, the detected test, lint, type-check and build), read each turn. */
+  projectCommands?: () => readonly (string | null | undefined)[];
   /** Extra MCP servers from the config, each for the lead, the workers or both. */
   mcpServers?: Record<string, McpServer>;
   /** Extra environment variables for the claude process. */
@@ -200,14 +201,31 @@ export interface TurnRules {
   model: string | undefined;
 }
 
+// A plain command: words of letters, digits and @%+=:,./- with single spaces. "a && b" or "a; b" stays out, since an
+// allow rule for it would cover more than the project names.
+const PLAIN_COMMAND = /^[\w@%+=:,./-]+(?: [\w@%+=:,./-]+)*$/;
+
+/**
+ * Allow rules for the project's own commands, so a builder can run the tests Cubicle detected or was told to use
+ * (`make test`, `bundle exec rspec`, `python3 -m unittest`), not only the npm and pytest ones in WORKER_TOOLS.
+ */
+export function projectCommandRules(commands: readonly (string | null | undefined)[]): string[] {
+  const plain = commands.map((c) => c?.trim() ?? "").filter((c) => c !== "" && PLAIN_COMMAND.test(c));
+  return [...new Set(plain)].map((c) => `Bash(${c}:*)`);
+}
+
 /** The rules for one turn, shared by the CLI (claudeArgs) and the Agent SDK runtime. */
-export function turnRules(request: Pick<TurnRequest, "agent" | "spend">, options: Pick<ClaudeCodeOptions, "mcpServers" | "workerAllowedTools" | "model"> = {}): TurnRules {
+export function turnRules(
+  request: Pick<TurnRequest, "agent" | "spend">,
+  options: Pick<ClaudeCodeOptions, "mcpServers" | "workerAllowedTools" | "projectCommands" | "model"> = {},
+): TurnRules {
   const role: Role = request.agent.role;
   const extraServers = serversFor(role, options.mcpServers).map(([name]) => `mcp__${name}`);
   // QA gets the builders' tools: it writes and runs tests. Cubicle refuses its handoff if it touched anything but test files.
   // The lead, the reviewer and the auditors read: no edits, no shell (and no extra worker tool rules).
   const readOnly = role === "lead" || isAuditor(role);
-  const allowed = readOnly ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...(options.workerAllowedTools ?? []), ...extraServers];
+  const project = readOnly ? [] : projectCommandRules(options.projectCommands?.() ?? []).filter((rule) => !WORKER_TOOLS.includes(rule));
+  const allowed = readOnly ? [...LEAD_TOOLS, ...extraServers] : [...WORKER_TOOLS, ...project, ...(options.workerAllowedTools ?? []), ...extraServers];
   const denied = readOnly ? [...ALWAYS_DENIED, "Edit", "MultiEdit", "Write", "NotebookEdit", "Bash"] : [...ALWAYS_DENIED, ...AGENT_CONFIG_FILES];
   // QA, the reviewer and the auditors work in a builder's branch: its .claude/settings.json (hooks, permissions, sandbox
   // exceptions) mustn't apply to them. Builders work on the human's own branch point, so the repo's settings still apply.
@@ -225,6 +243,7 @@ export function claudeArgs(
   pluginDir: string | null = null,
 ): string[] {
   const { readOnly, allowed, denied, userSettingsOnly, model } = turnRules(request, options);
+  const pack = packRules(pluginDir);
 
   return [
     "-p",
@@ -241,14 +260,18 @@ export function claudeArgs(
     "--mcp-config",
     mcpConfigPath,
     "--strict-mcp-config",
-    ...(pluginDir ? ["--plugin-dir", pluginDir] : []),
+    // A Read rule alone isn't enough: outside the working folders Claude Code refuses a read before it checks the rules.
+    // So the pack is a working folder too, and packRules still denies every edit to it.
+    ...(pluginDir ? ["--plugin-dir", pluginDir, "--add-dir", pluginDir] : []),
     ...(userSettingsOnly ? ["--setting-sources", "user"] : []),
     "--permission-mode",
     readOnly ? "default" : "acceptEdits",
     "--allowedTools",
     ...allowed,
+    ...pack.allow,
     "--disallowedTools",
     ...denied,
+    ...pack.deny,
     "--max-budget-usd",
     request.budgetUsd.toFixed(2),
     "--settings",

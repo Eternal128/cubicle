@@ -4,6 +4,13 @@
 import type { Task, TaskComment } from "../../shared/types.js";
 import type { ReviewItem } from "../workspace/types.js";
 
+/** The send-back kind for the human's comments on the diff in Cubicle. */
+export const YOUR_COMMENTS = "Your comments";
+/** The send-back kind for review comments on the pull request. */
+export const REVIEW_FEEDBACK = "Review feedback";
+/** Send-backs a person asked for: the builder steps up its effort for them as for a checker's. */
+export const PEOPLE_SEND_BACKS: readonly string[] = [YOUR_COMMENTS, REVIEW_FEEDBACK];
+
 /** Hidden in every comment an agent posts, so Cubicle never sends its own replies back. */
 export const CUBICLE_MARKER = "<!-- cubicle:agent-reply -->";
 

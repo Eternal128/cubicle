@@ -4,6 +4,7 @@
 // gets a sensible general plan built from the request's own words. Pure and
 // deterministic, so the demo always behaves the same for the same request.
 
+import type { AgentSkill } from "../../shared/agent-skills.js";
 import type { AuditGate } from "../../shared/checkers.js";
 import type { Choice } from "../../shared/types.js";
 
@@ -85,6 +86,8 @@ export interface DemoTask {
   goal?: string;
   acceptance?: string[];
   edgeCases?: string[];
+  /** The skills the demo lead picks for the builder. */
+  skills?: AgentSkill[];
 }
 
 export interface DemoPlan {
@@ -137,6 +140,7 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
       "The theme applies before the first paint, with no flash",
     ],
     edgeCases: ["No saved choice yet: follow the system setting"],
+    skills: ["interface-craft", "aria-patterns", "test-driven-development"],
     auditFinds: {
       accessibility: {
         file: "src/layout/Header.tsx",
@@ -166,6 +170,7 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
       "Business days or calendar days: ask before building",
       "A postcode typed into the address form is sanitized before it's shown",
     ],
+    skills: ["test-driven-development", "plain-writing", "security-and-hardening"],
     qaFinds: {
       test: "estimate.edge.test.ts › an order placed on a Saturday",
       reason: "It arrives a day early: Saturday is counted as a business day.",
@@ -185,6 +190,7 @@ export const POLISH_STORE_TASKS: DemoTask[] = [
       "Coverage for src/cart/total.ts is above 90%",
     ],
     edgeCases: ["An empty cart", "Totals that round to the cent"],
+    skills: ["test-quality", "test-driven-development"],
     auditFinds: {
       review: {
         file: "src/cart/total.test.ts",
@@ -472,7 +478,7 @@ export function isSmallTalk(text: string): boolean {
  */
 export function specFor(task: DemoTask) {
   if (task.goal && task.acceptance) {
-    return { goal: task.goal, acceptance: task.acceptance, edgeCases: task.edgeCases ?? [], risk: "low" as const, files: task.files.slice(0, -1) };
+    return { goal: task.goal, acceptance: task.acceptance, edgeCases: task.edgeCases ?? [], risk: "low" as const, files: task.files.slice(0, -1), ...(task.skills ? { skills: task.skills } : {}) };
   }
   const [what = task.title, done = ""] = task.description.split(/\n\n/);
   const goal = (what.split(/(?<=\.)\s/)[0] ?? what).slice(0, 300);

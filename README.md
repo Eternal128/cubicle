@@ -92,7 +92,7 @@ For the full picture (request flow, every tool, design decisions and code layout
 | **Vint** | Accessibility auditor | Checks UI changes against WCAG |
 | **Donald** | Performance auditor | Reads changes that could make things slower |
 
-The lead and two builders start by default. Hire checkers, rename people, add builders and pick models in **Settings** (press <kbd>,</kbd>). The demo comes with everyone.
+A new team has the lead, two builders and every checker: QA, the code reviewer, and the security, accessibility and performance auditors. Each task goes only to the checkers it needs, so an auditor with nothing to read costs nothing. Turn checkers off, rename people, add builders and pick models in **Settings** (press <kbd>,</kbd>).
 
 ## See it
 
@@ -196,7 +196,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
   "costProfile": "economy",
   "turnBudgetUsd": 1,
   "agentBudgetUsd": 5,
-  "workerAllowedTools": ["Bash(make test:*)"],
+  "workerAllowedTools": ["Bash(make e2e:*)"],
   "team": [{ "name": "Ada", "skill": "frontend" }, { "name": "Sam", "skill": "testing", "model": "opus" }],
   "qa": { "enabled": true },
   "reviewer": { "enabled": true }
@@ -213,8 +213,8 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `rateLimitMaxWaitHours` | 6 | An agent stopped by a Claude plan rate limit waits for the reset and carries on. If the reset is further off than this, or unknown, Cubicle asks you |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. Click the spend in the top bar to see each agent against it, and what each task cost |
 | `qa`, `reviewer`, `security`, `accessibility`, `performance` | not hired | The checkers. `{ "enabled": true }` hires one; `name` and `model` are optional |
-| `testCommand` | the detected test command | The command Cubicle runs to check QA's work |
-| `workerAllowedTools` | none | Extra commands builders may run, like your project's test command |
+| `testCommand` | the detected test command | The command Cubicle runs to check QA's work. Builders and QA may run it, and the detected test, lint, type-check and build commands, when each is a plain command |
+| `workerAllowedTools` | none | Extra commands builders may run, beyond the project's own (for example `Bash(make e2e:*)`) |
 | `baseBranch` | your current branch | Where new branches start from |
 | `officeName` | none | A name for the office, shown in the top bar and the tab |
 | `mcpServers` | none | Extra MCP servers for agents: `{ "command": "npx", "args": [...] }` or `{ "url": "https://..." }`, each with `"for": ["worker"]` (or `"lead"`) |

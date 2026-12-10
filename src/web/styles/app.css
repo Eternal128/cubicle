@@ -1414,6 +1414,9 @@ code,
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
   padding: 18px;
+  /* On a short screen everything can't fit: the drawer scrolls rather than hide the console. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   animation: slide 0.25s var(--ease);
 }
 .drawer-head {
@@ -1458,6 +1461,15 @@ code,
 }
 .drawer-skills {
   margin-bottom: 16px;
+}
+.drawer-skills summary {
+  margin-bottom: 0;
+  cursor: pointer;
+  width: fit-content;
+  border-radius: var(--radius-sm);
+}
+.drawer-skills[open] summary {
+  margin-bottom: 8px;
 }
 .skill-list {
   display: flex;
@@ -1506,7 +1518,8 @@ code,
 }
 .log {
   flex: 1;
-  min-height: 0;
+  /* Room for a few entries even when the drawer has to scroll. */
+  min-height: 8rem;
   overflow-y: auto;
   list-style: none;
   margin: 0;

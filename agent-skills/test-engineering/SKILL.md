@@ -33,6 +33,13 @@ description: Designs and writes tests that catch real bugs: a scenario table per
    | Concurrency and order | The same call twice quickly, responses arriving out of order |
 
    Every edge case in the spec gets a row. Each acceptance line gets at least one test.
+
+   **Many inputs, one rule: add a property.** For a parser, serializer, money or date math, a sort, a slot or range check, a few examples miss the input that breaks it. Also state a rule that holds for every input and check it on many generated ones:
+   - round trip: `parse(format(x))` equals `x`;
+   - invariant: a sort's output has the same items, in order; two accepted bookings never overlap;
+   - idempotence: doing it twice equals doing it once;
+   - oracle: matches a slow, obviously right version.
+   Use the project's property library if it has one (fast-check, Hypothesis, proptest). If not, don't add one for this: loop over a few hundred cases from a seeded generator, and put the seed and the failing input in the assertion message so the failure can be replayed. Keep the hand-picked examples too; they document intent.
 2. **Pick the lowest level that catches it.** Pure logic: unit test. Crosses a boundary (database, HTTP, file system): integration test. A critical user flow: end-to-end, and only a few of those.
 3. **Write tests that read like a spec.**
    - Name says the behaviour: `rejects an empty title`, not `test 3`.
@@ -58,6 +65,7 @@ description: Designs and writes tests that catch real bugs: a scenario table per
 ## If you're QA
 
 - Change test files only. If the code is wrong, that's a failure to report, not a fix to make.
+- A test that starts a server fails in Cubicle's sandbox on macOS with `listen EPERM`. Test through the project's request-in, response-out function if it has one (`api-and-interface-design`), and report port tests as not run here, with that reason.
 - Test what the spec asks, especially edge cases. Don't trust the builder's own tests to be enough.
 - A new test that passes on its first run when it should have caught the reported bug is a red flag. Re-read the bug and the test.
 - Commit your tests with an imperative subject under 72 characters, like "Add tests for empty search query".

@@ -1,6 +1,8 @@
 // The real git adapter against a throwaway repo on disk.
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -482,6 +484,56 @@ describe("GitWorkspace", () => {
     }
   });
 
+  // QA's tests are agent-written code. With the sandbox on, they write only in the desk and a temp folder of
+  // their own, and reach no network, not even this machine's loopback (where Cubicle's API listens).
+  it.skipIf(process.platform === "win32")("runs QA's test command sandboxed: no writes outside the desk, no network", async () => {
+    const server = createServer((_req, res) => res.end("reached"));
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const ws = await open(repo);
+      const desk = await ws.createDesk("Margaret", "feat/qa-sandbox");
+      const outside = join(repo, "escaped.txt"); // your checkout, next to the desk
+      const command = [
+        "echo in > inside.txt",
+        `(echo out > '${outside}') 2>/dev/null`,
+        '(echo t > "$TMPDIR/t") && echo "temp ok"',
+        `node -e "fetch('http://127.0.0.1:${port}').then((r) => r.text()).then(console.log, () => console.log('no network'))"`,
+      ].join("; ");
+      const run = await ws.runInDesk("Margaret", command, 30_000, { sandbox: true });
+      if (run.noSandbox) {
+        // Only where no sandbox starts (Linux without a working bubblewrap, or already inside a sandbox): it runs nothing, and says why.
+        expect(run.noSandbox).toMatch(/bubblewrap|sandbox didn't start/s);
+        expect(existsSync(join(desk.path, "inside.txt"))).toBe(false);
+      } else {
+        expect(run.output).toContain("temp ok");
+        expect(run.output).toContain("no network");
+        expect(run.output).not.toContain("reached");
+        expect(existsSync(join(desk.path, "inside.txt"))).toBe(true);
+      }
+      expect(existsSync(outside)).toBe(false);
+    } finally {
+      server.close();
+    }
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("doesn't let QA's sandboxed test command read your key folders", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-home-")));
+    mkdirSync(join(home, ".ssh"));
+    writeFileSync(join(home, ".ssh", "id_test"), "PRIVATE-KEY-TEXT\n");
+    const realHome = process.env.HOME;
+    process.env.HOME = home; // os.homedir() reads it, so the sandbox hides this home's key folders
+    try {
+      const ws = await open(repo);
+      await ws.createDesk("Margaret", "feat/qa-keys");
+      const run = await ws.runInDesk("Margaret", `cat '${join(home, ".ssh", "id_test")}' 2>/dev/null; echo done`, 30_000, { sandbox: true });
+      if (!run.noSandbox) expect(run).toEqual({ exitCode: 0, output: "done" }); // where none starts, nothing ran
+    } finally {
+      process.env.HOME = realHome;
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("leaves the branch for local review when there's no remote", async () => {
     const ws = await open(repo);
     expect(await ws.openPullRequest("feat/x", "t", "b")).toBeNull();
@@ -506,6 +558,43 @@ describe("GitWorkspace", () => {
       expect(git(remote, "rev-parse", "refs/heads/feat/qa-tip")).toBe(checked);
     } finally {
       rmSync(remote, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("GitWorkspace: a branch updated from origin's main", () => {
+  it("counts only the builder's own work after main is merged in, though your local main is older", async () => {
+    const remote = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-remote-")));
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "cubicle-other-")));
+    try {
+      writeFileSync(join(repo, "old.test.js"), "test('old', () => {});\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "Add old test");
+      git(remote, "init", "-q", "--bare");
+      git(repo, "remote", "add", "origin", remote);
+      git(repo, "push", "-q", "origin", "main");
+      const ws = await open(repo);
+      const desk = await ws.createDesk("Ada", "feat/reminders");
+      writeFileSync(join(desk.path, "due.js"), "export const due = 1;\n");
+      git(desk.path, "add", ".");
+      git(desk.path, "commit", "-q", "-m", "Add due date");
+
+      // Someone else merges a PR on GitHub: it deletes a test and has an AI co-author line.
+      // By name: a bare remote's HEAD follows git's default branch, which is master on CI.
+      git(other, "clone", "-q", "-b", "main", remote, ".");
+      git(other, "config", "user.email", "o@example.com");
+      git(other, "config", "user.name", "Other");
+      git(other, "rm", "-q", "old.test.js");
+      git(other, "commit", "-q", "-m", "Remove old test\n\nCo-Authored-By: Claude <noreply@anthropic.com>");
+      git(other, "push", "-q", "origin", "main");
+
+      expect(await ws.mergeBase("Ada")).toEqual({ conflicts: [] });
+      expect(await ws.changedFiles("feat/reminders")).toEqual([expect.objectContaining({ path: "due.js" })]);
+      expect((await ws.branchCommits("feat/reminders")).join("\n")).not.toMatch(/Co-Authored-By/);
+      expect((await ws.branchHistoryPatch("feat/reminders", 10_000)).patch).not.toContain("old.test.js");
+    } finally {
+      rmSync(remote, { recursive: true, force: true });
+      rmSync(other, { recursive: true, force: true });
     }
   });
 });

@@ -73,6 +73,7 @@ Cubicle runs an MCP server at `/mcp/<agentId>`. Each agent only sees the tools f
 | `update_task` | | ✓ | Move the task to `in_progress` and leave a short note |
 | `open_pull_request` | | ✓ | Cubicle checks the branch and commits, pushes, and opens the PR with `gh` (or updates the open one) |
 | `reply_to_review` | | ✓ | Post a reply on the task's PR to the review feedback (signed, never with AI attribution) |
+| `update_from_main` | | ✓ | Cubicle merges the base branch into the worker's desk (builders can't run `git merge`), leaving any conflicts for them |
 | `send_message` | ✓ | ✓ | Message another agent, or the human |
 | `ask_human` | ✓ | ✓ | Create an action item and wait for the answer |
 
@@ -247,6 +248,7 @@ Each gets a short ADR in `docs/decisions/`.
 | 019 | **Auditors, and a room for every checker** | Security, accessibility and performance auditors share the reviewer's checked hand-back; tasks reach the ones they need, in a fixed order. Each checker gets a room; speech shows as one caption line. (Bet) |
 | 023 | **Tickets** | One branch you name, built in parts by every worker at once. Cubicle folds each finished part in, then checks the whole branch and opens one PR. (Proposed) |
 | 024 | **Skills for every agent** | Each role gets Cubicle's editions of agent-skills: a method for how it works, loaded only when needed. The brief wins where a skill disagrees. (Proposed) |
+| 026 | **Cubicle's run of QA's tests, sandboxed** | The test run that checks QA's word goes in the OS sandbox too, with no network: writes only in the desk and its own temp folder, no key folders. No sandbox, no run. (Proposed) |
 
 ---
 
