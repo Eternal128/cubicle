@@ -94,3 +94,71 @@ describe("handing over a build", () => {
     expect(pr.body).toContain("## How it was tested\n- `npm test`");
   });
 });
+
+describe("the skills a lead picks for a task", () => {
+  it("keeps them on the spec, and tells each agent to load the ones it has", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Add a dark mode toggle", skills: ["interface-craft", "bug-hunt", "interface-craft"] });
+    const task = app.store.tasks()[0]!;
+    expect(task.spec?.skills).toEqual(["interface-craft", "bug-hunt"]);
+    await app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
+    const brief = await app.tools.getMyTask("ada");
+    // Ada builds the frontend: interface-craft is hers, bug-hunt is a checker's.
+    expect(brief).toContain("Skills your lead picked for this task: load cubicle:interface-craft with the Skill tool before you change anything. Before open_pull_request, load cubicle:code-simplification");
+    expect(brief).not.toContain("cubicle:bug-hunt");
+    expect(await app.tools.reground("ada")).toContain("load cubicle:interface-craft with the Skill tool");
+  });
+
+  it("can change them with edit_task before anyone starts", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Add a dark mode toggle", skills: ["interface-craft"] });
+    const task = app.store.tasks()[0]!;
+    await app.tools.editTask("lead", { taskId: task.id, skills: ["plain-writing", "ui-stress-test"] });
+    expect(app.store.task(task.id)!.spec?.skills).toEqual(["plain-writing", "ui-stress-test"]);
+    await app.tools.editTask("lead", { taskId: task.id, title: "Add a theme toggle" });
+    expect(app.store.task(task.id)!.spec?.skills).toEqual(["plain-writing", "ui-stress-test"]);
+  });
+
+  it("sends a task to a free builder who has the picks, unless the lead drops them", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Run the tests in CI", skills: ["ci-cd-and-automation"] });
+    const task = app.store.tasks()[0]!;
+    await expect(app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" })).rejects.toThrow(
+      `Ada doesn't have ci-cd-and-automation, which you picked for ${task.id}; Linus has it and is free. Assign it to Linus, or take that skill out with edit_task if Ada should build it anyway.`,
+    );
+    expect(app.store.task(task.id)!.status).toBe("spec_ready");
+    await app.tools.editTask("lead", { taskId: task.id, skills: ["installed-source"] });
+    await expect(app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" })).resolves.toContain("Assigned");
+  });
+
+  it("lets any builder take it when the one with the picks is paused", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Run the tests in CI", skills: ["ci-cd-and-automation"] });
+    const task = app.store.tasks()[0]!;
+    app.store.updateAgent("linus", { paused: true });
+    await expect(app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" })).resolves.toContain("Assigned");
+  });
+
+  it("lets any builder take it when the one with the picks is busy", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Add a booking endpoint" });
+    await app.tools.createTask("lead", { ...base, title: "Run the tests in CI", skills: ["ci-cd-and-automation"] });
+    const [first, ci] = app.store.tasks();
+    await app.tools.assignTask("lead", { taskId: first!.id, workerName: "Linus" });
+    await expect(app.tools.assignTask("lead", { taskId: ci!.id, workerName: "Ada" })).resolves.toContain("Assigned");
+  });
+
+  it("names none when a task has none", async () => {
+    await app.tools.createTask("lead", { ...base, title: "Add a dark mode toggle" });
+    const task = app.store.tasks()[0]!;
+    expect(task.spec).not.toHaveProperty("skills");
+    await app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
+    expect(await app.tools.getMyTask("ada")).not.toContain("Skills your lead picked");
+  });
+});
+
+describe("the skills a lead picks, with skills off", () => {
+  it("names none, since agents have no skills to load", async () => {
+    app.close();
+    app = await demoApp({ agentSkills: false });
+    await app.tools.createTask("lead", { ...base, title: "Add a dark mode toggle", skills: ["interface-craft"] });
+    const task = app.store.tasks()[0]!;
+    await app.tools.assignTask("lead", { taskId: task.id, workerName: "Ada" });
+    expect(await app.tools.getMyTask("ada")).not.toContain("cubicle:");
+  });
+});

@@ -3,7 +3,6 @@
 // Claude Code + git worktrees. Everything else is the same code.
 import { makePrivate } from "./private.js";
 import { lockOffice } from "./office-lock.js";
-import { CHECKERS } from "../shared/checkers.js";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Consoles } from "./console.js";
 import { type ConsoleHost, DemoConsoles } from "./core/console-text.js";
@@ -23,7 +22,7 @@ import type { CubicleConfig } from "../shared/schemas.js";
 import { Orchestrator } from "./core/orchestrator.js";
 import { StallWatch } from "./core/stalls.js";
 import { type Persistence, Store } from "./core/store.js";
-import { initialState } from "./core/team.js";
+import { hiredCheckers, initialState } from "./core/team.js";
 import { ToolHost } from "./core/tool-host.js";
 import { createHttpServer } from "./http/server.js";
 import { FilePersistence } from "./persistence.js";
@@ -146,8 +145,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   // .cubicle/ holds state, logs and secrets: private to you before anything is written to it.
   const tightened = demo ? [] : makePrivate(join(workspace.root, ".cubicle"));
   const persistence = options.persistence ?? (demo ? null : new FilePersistence(join(workspace.root, ".cubicle")));
-  // The demo shows the whole path, so it comes with every checker; real teams hire them in Settings.
-  const checkers = Object.fromEntries(CHECKERS.map((c) => [c.role, config[c.role] ?? (demo ? { enabled: true, name: c.name } : undefined)]));
+  // Every checker is hired unless the config turns them off (ADR 029).
+  const checkers = hiredCheckers(config);
   const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
   storeRef = store;
   // Replay reads .cubicle/events.jsonl; runs that don't write it (the demo, or a test's own persistence) keep their history in memory.
@@ -248,6 +247,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     {
       testCommand: () => liveConfig.testCommand ?? null,
       approvePlans: () => liveConfig.approvePlans,
+      agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
       leadBusy: () => orchestrator.isBusy(store.lead().id),
       agentBusy: (agentId) => orchestrator.isBusy(agentId),
       pendingMail: (agentId) => orchestrator.pendingMail(agentId),
