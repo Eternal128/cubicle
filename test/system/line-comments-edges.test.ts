@@ -6,7 +6,7 @@ import { initialState } from "../../src/server/core/team.js";
 import { ToolHost } from "../../src/server/core/tool-host.js";
 import { ScriptedRuntime } from "../../src/server/runtime/scripted.js";
 import { MemoryWorkspace } from "../../src/server/workspace/memory.js";
-import type { Task } from "../../src/shared/types.js";
+import type { Task, TeamState } from "../../src/shared/types.js";
 
 function team() {
   const ws = new MemoryWorkspace();
@@ -105,7 +105,7 @@ describe("comments on a task", () => {
     expect(feedback()).toHaveLength(2);
   });
 
-  it("keeps waiting comments in the saved state", async () => {
+  it("waiting comments survive a restart and are then delivered", async () => {
     const task = await inReview();
     await app.tools.createTask("lead", { title: "Busy work", description: "C.", goal: "G", acceptance: ["a"], risk: "low" });
     const other = app.store.tasks().find((t) => t.title === "Busy work")!;
@@ -113,7 +113,24 @@ describe("comments on a task", () => {
     await app.tools.commentOnTask(task.id, comment);
     expect(app.store.task(task.id)!.pendingComments).toHaveLength(1);
 
-    const saved = JSON.parse(JSON.stringify(app.store.snapshot().tasks)) as Task[];
-    expect(saved.find((t) => t.id === task.id)!.pendingComments).toHaveLength(1);
+    const saved = JSON.parse(JSON.stringify(app.store.snapshot())) as TeamState;
+    expect(saved.tasks.find((t) => t.id === task.id)!.pendingComments).toHaveLength(1);
+
+    // Restart: a new store and tool host from what was saved, on the same repo.
+    app.orchestrator.stop();
+    const store = Store.load(initialState(app.ws.repoName, 2, true), { load: () => saved, save: () => {}, append: () => {} });
+    expect(store.task(task.id)!.pendingComments).toHaveLength(1);
+    const notices: { to: string; text: string }[] = [];
+    const tools = new ToolHost(store, app.ws, (to, _from, text) => notices.push({ to, text }));
+
+    // Ada finishes the busy work, so she is free to take the comment.
+    app.ws.commit(other.branch!, "Busy work", ["src/busy.ts"]);
+    await tools.openPullRequest("ada", { title: "Busy work", body: "Done.", tested: { commands: ["npm test"] }, criteria: [{ criterion: 1, met: true, evidence: "busy.test.ts" }] });
+    await tools.deliverComments();
+
+    const sent = notices.filter((n) => n.to === "ada" && n.text.startsWith("Review feedback on"));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain("Save the choice too.");
+    expect(store.task(task.id)!.pendingComments).toBeUndefined();
   });
 });

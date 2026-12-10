@@ -8,6 +8,10 @@
 - Every agent's file tools are also refused the key folders (`~/.ssh`, `~/.aws` and the rest), `.env` and `.env.*` files, and Cubicle's own `.cubicle/` folder. One side effect: agents can't read an `.env.example` either. They can still write a new one.
 - `npm run check:desk-walls` checks all of this against the real Claude Code CLI, with the arguments Cubicle really passes. It costs about $0.03 of your Claude account. Run it after upgrading Claude Code.
 
+### Fixed: tasks that got stuck for good
+- Restarting Cubicle while a ticket was open broke the ticket: it could take no new parts and never assembled into its pull request. A ticket now stays open across restarts.
+- Marking a task done by hand (the only way to finish one without GitHub) left the tasks waiting for it stuck in backlog. They now move to ready, and the lead is told it can assign them.
+- The lead could edit a ticket itself, which broke it the same way as a restart. It's now told to edit the ticket's parts instead.
 - When Cubicle's sandboxed run of QA's tests fails on `listen EPERM` (tests that open a local port, on macOS) and QA found nothing wrong, the task no longer goes back to its builder, who can't fix it. You get one card instead: pass QA's check and run the tests yourself before merging, or send it back.
 - In the `economy` and `balanced` profiles, a builder now steps up its effort when you send work back with your comments, or when review comments on the pull request send it back, as it already did for a checker's send-back. Before, your comments came back to a builder still on its lowest effort.
 - Builders can bring main into their branch with a new `update_from_main` tool. Before, a builder whose QA run failed only on a test another task had already fixed on main had no way to get that fix: `git merge` is blocked for agents, so the task went round in circles. Cubicle does the merge in their desk and leaves any conflicts for them to resolve.
