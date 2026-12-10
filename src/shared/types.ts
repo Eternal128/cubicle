@@ -207,6 +207,14 @@ export interface Task {
   note: string | null;
   /** Review feedback already handled (ids), so each comment goes back to the worker once. */
   reviewSeen?: string[];
+  /**
+   * What sent this task back to its builder ("Failing CI", "Merge conflicts",
+   * "Review feedback"). Set while it is in progress on a send-back and cleared
+   * when it leaves: the note can't say it, because the builder rewrites the note.
+   */
+  sentBack?: string;
+  /** When a send-back began waiting for a busy builder (set once), so the longest-waiting is handed over first. */
+  waitingSince?: number;
   /** Your comments on the diff that haven't reached the builder yet. */
   pendingComments?: TaskComment[];
   /** Tasks that must be done (merged) before this one can be assigned. */
@@ -242,6 +250,8 @@ export interface Task {
   qaHead?: string;
   /** The branch's last commit when QA picked it up: QA's changes are everything after it. */
   qaStart?: string;
+  /** Set while Cubicle runs the tests for QA's report in the background. A restart loses the run, so it's how Cubicle knows to ask QA again. */
+  qaRun?: { command: string; startedAt: number };
   /** Each auditor's and the reviewer's last verdict on this task. */
   reviews?: Partial<Record<AuditGate, CodeReview>>;
   /** The branch's last commit when the current reviewer or auditor picked it up: their verdict covers exactly this. */

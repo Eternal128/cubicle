@@ -1,7 +1,9 @@
 // The sandbox Cubicle asks Claude Code for: what each agent's settings say,
 // which websites count as allowed, and what a website entry may look like.
 import { describe, expect, it } from "vitest";
-import { agentSettings, claudeArgs, SECRET_FOLDERS } from "../../src/server/runtime/claude-code.js";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { agentSettings, claudeArgs, mcpConfig, SECRET_FOLDERS } from "../../src/server/runtime/claude-code.js";
 import { allows } from "../../src/server/core/tool-host.js";
 import { configSchema, DEFAULT_ALLOWED_DOMAINS, websiteDomain } from "../../src/shared/schemas.js";
 import type { Agent } from "../../src/shared/types.js";
@@ -34,6 +36,16 @@ describe("the sandbox", () => {
   it("leaves Claude Code's sandbox out when it's turned off", () => {
     expect(JSON.parse(agentSettings({ enabled: false, allowedDomains: [] }))).not.toHaveProperty("sandbox");
     expect(JSON.parse(agentSettings())).not.toHaveProperty("sandbox");
+  });
+
+  it("never lets commands open local ports", () => {
+    const settings = agentSettings({ enabled: true, allowedDomains: [] });
+    expect(settings).not.toMatch(/allowLocalBinding|0\.0\.0\.0|excludedCommands/);
+  });
+
+  it("adds no npm cache for MCP servers: they keep their own environment", () => {
+    const servers = { docs: { command: "npx", args: ["docs"], env: { A: "1" }, for: ["worker" as const] } };
+    expect(JSON.parse(mcpConfig({ ...turn, mcpToken: "t", agent: worker }, servers)).mcpServers.docs.env).toEqual({ A: "1" });
   });
 
   it("matches sites exactly, or by a *. entry for subdomains", () => {

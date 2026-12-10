@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 1.1.0
+
+A cheaper team that works with engineering skills, new ways to review and settle its work, and many fixes found by running real teams. If you ran 1.0.x, two changes matter most: the default `costProfile` is now `economy`, which runs most roles on Sonnet, and a security fix stops agents from running code outside their sandbox through a desk's git config.
+
+### Security: no code run through a desk's git
+- An agent could point its desk's `.git` at a git folder it wrote itself, with a setting that runs a program (`core.fsmonitor`). Cubicle's next `git status` in that desk then ran the agent's program outside the sandbox, with Cubicle's full environment. Fixed.
+- Before it runs git in a desk, Cubicle now checks the desk is really one of its own worktrees of your repo. A desk that fails the check is refused with a plain error and left as it is. Every git call in a desk also turns off fsmonitor and hooks, and doesn't look inside submodules.
+- The same trick through a nested repo (a submodule committed in the desk, with its own config) is closed too: Cubicle runs no git in a desk that records a submodule with its own `.git`. If your agents set up real submodules in their desks, those desks are now refused, and the error says what to remove.
+- A desk whose branch was switched to your base branch is refused, so Cubicle's own merges can't land on it.
+
 ### Every agent has skills
 
 - Each agent now works with engineering skills from [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills), rewritten for Cubicle: 15 skills in `agent-skills/`. Every builder plans in small tested slices, writes the failing test first, debugs from the root cause and keeps the change simple. Then each specialty adds its own: frontend UI and accessibility; API design, security and logging for backend; test engineering; CI; docs. The lead plans with a planning skill, QA with test engineering, and each checker with the skill for what it checks.
@@ -9,6 +19,7 @@
 - The skills follow Cubicle's rules: they never tell an agent to push, branch, write plan files, wait for you mid-turn, use a browser or run a command it isn't allowed. A test checks every skill for this.
 - The agent's drawer lists their skills, and the office shows when someone reads one ("Reading the test driven development skill").
 - The reviewer now reads the tests first, checks each finding against the code around it before reporting it, and treats a quietly lowered bar (a skipped test, a silenced check, a moved threshold) as something to fix. QA covers boundaries, errors and repeats, and reports a lowered bar as a failure.
+- Skills were measured on the gate benchmark's harder tasks (Sonnet, three runs each), and they stay on. With skills the team was clean on 17 of 18 tasks, against 15 of 18 without, and its own tests caught more planted bugs (87% against 79%), for about 19% more cost. The gap is small and could be chance. To turn skills off, set `"agentSkills": false` in `.cubicle/config.json`.
 
 ### The same team for less
 
@@ -31,11 +42,23 @@
 - A check that asks for changes a third time asks you instead of sending the task back again. The gate benchmark found reviewers and builders going round until the run timed out. You get one card: **Ship as is**, **Send it back**, or **Make it a follow-up** (the check passes and the lead writes a new task for what's left). Typing your own answer sends it back with what you said.
 - Checkers can mark a problem as outside the task (it was already there, or the task never asked about it). It no longer goes back to the builder: you get the same card, with **Make it a follow-up** recommended. The task's own problems still go back as usual.
 
+### Ask without starting a plan
+- The chat has an **Ask** or **Build** choice above Send. Ask gets you the lead's answer and nothing else: in a turn started only by Ask messages, the lead can't create, change, drop or assign tasks. Build is the default and works as before, and your choice stays until you change it.
+- The API takes it too: `POST /api/messages` with `"mode": "ask"`. A ticket (a message with a `branch`) is always built. `team_request` from your own Claude Code and the `cubicle` command always build.
+
 ### The checks' evidence on every PR
 
 - When a task passes its checks, Cubicle posts one comment on its pull request, and edits that same comment if the task comes round again. It says why the PR is safe to merge: the task's goal and risk; the test command Cubicle ran itself, its exit code and the tests QA added; each auditor's and the reviewer's verdict, findings by severity and the blocking ones in full; checks that were skipped or not needed, and why; and what the task cost.
 - The comment is never sent back to an agent as review feedback. Without a GitHub remote nothing is posted: the task card has a button to copy the same text.
 - Each turn by a builder or a checker now counts toward the task it held, so every task shows its cost, split between the builder and each check. The lead's planning isn't counted toward any task.
+
+### Why merge, in the office
+- A task card waiting for your review with a PR has a **Why merge?** button. It opens one read-only screen with the case for merging: the plan's goal, each acceptance line with the builder's evidence, the test command QA ran and its exit code, each check's verdict and findings, and what the task cost by role. Anything missing (no spec, QA not run, a cost not known) says so in words.
+
+### Read the diff, comment on a line
+- A task card in checks or review has a **Diff** button that shows the branch's changes. Pick a changed line and write a comment. It goes to the builder, not to GitHub.
+- A task in review goes back to its builder with your comments. A task still in checks keeps them until it reaches review. A builder busy on another task gets them all at once when free. If the task finishes first, the chat tells you your comments weren't delivered.
+- The API has both: `GET /api/tasks/:id/diff` and `POST /api/tasks/:id/comments`.
 
 ### A quality and cost report
 
@@ -58,6 +81,30 @@
 - `cubicle doctor` checks for `codex` on PATH and signed in when the runtime is Codex.
 - Built from Codex 0.173.0's source and docs, and tested against a fake `codex` only. It hasn't been run against the real CLI yet; the ADR lists what still needs checking.
 
+### Run the team on an API key
+- `"runtime": "agent-sdk"` in `.cubicle/config.json` runs each agent through Anthropic's Agent SDK, so you can pay with an Anthropic API key (API credits, or billing by the token) instead of a Claude plan. Set `ANTHROPIC_API_KEY` in the shell you start Cubicle from.
+- It's the same Claude Code, with the same tools, sandbox, skills and checks. Two differences: turns stop when Cubicle closes, and a message sent mid-turn waits for the next turn. `cubicle doctor` checks for the key instead of the `claude` command. See the README and [ADR 025](docs/decisions/025-agent-sdk-runtime.md).
+
+### Agents keep their bearings
+- When Claude Code compacts an agent's memory to make room, its next turn starts with its task, spec and quoted rules again, once. A checker gets its check's brief again (a reviewer's includes the diff).
+- An agent's drawer shows how much **Context left** its session has. It says "Unknown" until Claude Code reports it (after the first turn), and on Codex.
+- An agent stopped by a Claude plan rate limit waits for the reset and carries on, instead of stopping in error. Its desk says "Rate limited: resumes …", and messages to it wait. If the reset time is unknown, or further off than `rateLimitMaxWaitHours` (6 by default), you get one card instead. In the demo, tell the lead "simulate a rate limit" to watch it.
+- An agent on a task that makes no tool call for `nudgeAfterMinutes` (10 by default) gets one nudge from Cubicle. After as long again with still nothing, it lands in Needs you. Text and thinking don't count; a tool call starts the count again.
+
+### Real teams run more reliably
+- Cubicle starts in a git worktree (a linked checkout), not only in a normal clone. Before, `--repo` pointed at one failed with `ENOTDIR`. `.cubicle/` is kept out of `git status` in both.
+- A PR check that failed for a reason no commit can fix, like Vercel's daily deploy limit, no longer sends the PR back to its builder. The task card names the check and the reason. Only clear cases count (a deploy, rate, quota or plan limit, or a check the service says it skipped or cancelled); anything unclear, a cancelled GitHub Actions run or a build that ran too long is still the code's to fix.
+- Builders can read their PR's CI with a new `get_pr_checks` tool: each check's name, state, description and link. Cubicle reads them with `gh`, which the sandbox keeps from agents. A CI send-back tells the builder to call it first. Before, every CI failure turned into a question for you.
+- A builder whose task passed every check and then failed only CI can take new work. The task waits in review ("Failing CI waiting for Ada") and goes back to them once they're free. Review comments and merge conflicts still keep the builder on the task.
+- QA's `report_tests` starts Cubicle's test run in the background and QA hears the verdict when it ends. Before, a long run timed out the tool call, and a retry could free QA's desk mid-run. A second report during a run is refused, a run still stops at 10 minutes, and after a restart mid-run QA is asked to report again.
+- When no test command is set and the repo has a build, Cubicle's QA run builds first (`npm run build && npm test`, say), so tests that need built files pass. A test command you set is used as it is: set one in Settings if your build needs something only your machine has.
+- Builders and QA are told to install the project's packages (`npm ci`) in a desk that has no `node_modules` of its own before they test, and to build if the tests need it. Tests that open a local port still fail inside an agent's sandbox, on purpose; Cubicle's own QA run and your CI run them. [ADR 020](docs/decisions/020-sandboxed-commands.md) and the threat model say why.
+- A checker's desk is removed only after their turn ends. It used to be removed while Claude Code was still writing in it, and the removal failed partway without a word. A failed removal now tells you.
+- A desk left half removed (its folder there, its git worktree gone) no longer stops every later check. Cubicle moves it to `.cubicle/desks/.stale-<name>-<time>`, deletes nothing, and tells you where it went. Delete those folders when you no longer need them.
+- A turn always starts in a folder that exists. A checker freed while their next turn waited could crash at the start (`spawn ENOENT`). A checker whose turn ends in error now hands its check back for someone else, instead of holding it with nobody working on it.
+- The lead starts a fresh session, with the task board first, once a turn costs more than half the per-turn cap. Its one session grew every turn until a turn hit the cap and the lead stopped in error. A turn that does hit the cap now gets one fresh turn with its messages, not an error.
+- A turn no longer fails as it ends with "Unexpected end of JSON input". The runner writes its exit file in one go, and Cubicle reads it again if it catches it half written.
+
 ### Fixes
 
 - A fresh clone no longer gets a broken `node_modules` link. Release 1.0.1 committed one by mistake: `.gitignore` said `node_modules/`, which only matches a folder, so a worktree whose `node_modules` was a link to another checkout's got added. It now says `node_modules`, which matches both.
@@ -66,6 +113,8 @@
 - A Codex team's briefs no longer tell agents to load skills with a Skill tool Codex doesn't have. Skills are for Claude Code teams.
 - On the blog page, the top bar's buttons stay at the right edge instead of sliding into the middle.
 - On a phone, the page no longer scrolls past the end of the app. The message box's hidden label sat outside the side panel's scroll area, so the page grew as the chat did.
+- Free builders on the sofa no longer pile their name tags on top of each other. Two or more share one row of names over the sofa, and each name opens that person's desk; past four, it shows three and "+N more". Each builder keeps their own seat when it's free, so nobody shares a seat while another is empty, and nobody gets up when someone else leaves.
+- Saving settings without an `env` list (from a script, say) no longer wipes your saved environment variables. A variable is cleared only when the save names it in `clearEnv`, which Settings does when you delete its line. Renaming a saved variable asks you to type its value again, instead of losing it without a word.
 
 ### The website: a way to the repo, and the blog
 
@@ -132,20 +181,20 @@
 - Panning and zooming no longer redraw the rooms and furniture: the building is drawn once per layout and only its position changes.
 - Sprites and colour palettes are built once per look and reused, so the existing sprite cache finally hits.
 
-### The debrief (bet)
+### The debrief
 - Come back to the office after 10 minutes or more and, if anything happened, one card says what: what merged, what's ready for you, questions waiting, what each agent did and what it cost, and the lead's latest note. Press <kbd>w</kbd> or the clock in the top bar to catch up any time.
 - Worked out in the browser from the team's state and your last visit (remembered per repo). No new server state. The card and its summary load only when they're needed, so the office loads as fast as before.
 
-### What the work cost (bet)
+### What the work cost
 - Click the spend in the top bar (or press <kbd>$</kbd>) for the costs: the total, the **average per merged PR**, planning and coordination, each task's cost, turns and time taken (hover a cost to see the builder's and each check's share), and each agent's spend against their budget. A cost with an unpriced (Codex) share says so.
 - Tasks now record when work started and when they were done, so the costs show how long each one took.
 
-### Start from a GitHub issue (bet)
+### Start from a GitHub issue
 - **From an issue** in the chat lists your repo's open issues. Hand one to the lead, and the task it becomes opens a PR with `Closes #N`, so merging it closes the issue.
 - Cubicle fetches the issue itself and quotes it to the lead as someone else's words. A task can only link an issue you handed over.
 - While a ticket is open, issues wait: a ticket's parts ship in its one PR, so none of them could close an issue. The picker loads only when you open it.
 
-### Session replay (bet)
+### Session replay
 - Press <kbd>r</kbd> or the replay button in the top bar to watch the session again in the office: people walk, type and talk as they did, the board fills and the chat grows. Play, pause (<kbd>Space</kbd>), 1× to 64×, and a scrubber. Quiet stretches play as 5 seconds, so a night's work plays in minutes.
 - Built from `.cubicle/events.jsonl` (served at `/api/history`, reading back across a rotated log) or, in the demos, from memory. Read-only: questions, the composer and agents' desks stay with the live team, and back to live is one click.
 - The player is a strip under the top bar, never over the office, and loads only when you start a replay.

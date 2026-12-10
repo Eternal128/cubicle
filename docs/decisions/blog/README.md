@@ -14,6 +14,7 @@ Written by James William Hanzell ([@Eternal128](https://github.com/Eternal128)),
 | 2026-12-01 | [One import cost the office 38 KB](2026-12-01-one-import-cost-38-kb.md) | none (a performance fix) |
 | 2026-12-02 | [One ticket, one branch, the whole team on it](2026-12-02-one-ticket-whole-team.md) | [023](../023-tickets.md), [007](../007-never-merge.md) |
 | 2026-12-02 | [Giving every agent a craft, without giving it contradictions](2026-12-02-skills-for-every-agent.md) | [024](../024-agent-skills.md) |
+| 2026-12-03 | [Why my agents still can't open a port](2026-12-03-why-agents-cant-open-ports.md) | [020](../020-sandboxed-commands.md) |
 
 ## When to write one
 

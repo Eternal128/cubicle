@@ -226,11 +226,14 @@ export async function createApp(options: AppOptions): Promise<App> {
     mcpUrl: (agentId) => `${baseUrl}/mcp/${agentId}`,
     mcpToken: tokenFor,
     afterTurn: (agentId) => tools?.afterTurn(agentId),
+    deskSettled: (agentId) => tools?.deskSettled(agentId) ?? Promise.resolve(),
     resumePlan: () => tools?.resumePlan(),
+    resumeTestRuns: () => tools?.resumeTestRuns(),
     reground: (agentId) => tools!.reground(agentId),
     costPolicy: () => ({ profile: liveConfig.costProfile, teamModel: liveConfig.model ?? null }),
     // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
     agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
+    boardText: () => tools?.listTasks() ?? "",
     onToolCall: (agentId) => stalls.toolCall(agentId),
   });
   const stalls = new StallWatch(store, {
@@ -243,9 +246,11 @@ export async function createApp(options: AppOptions): Promise<App> {
     workspace,
     (agentId, from, text, messageId, options) => orchestrator.notify(agentId, from, text, messageId, options),
     {
-      testCommand: () => liveConfig.testCommand ?? store.stack()?.test ?? null,
+      testCommand: () => liveConfig.testCommand ?? null,
       approvePlans: () => liveConfig.approvePlans,
       leadBusy: () => orchestrator.isBusy(store.lead().id),
+      agentBusy: (agentId) => orchestrator.isBusy(agentId),
+      pendingMail: (agentId) => orchestrator.pendingMail(agentId),
       sandbox: () => liveConfig.sandbox,
       allowWebsite: (domain) => {
         const sandbox = { ...liveConfig.sandbox, allowedDomains: [...new Set([...liveConfig.sandbox.allowedDomains, domain])] };

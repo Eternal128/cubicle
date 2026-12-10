@@ -47,10 +47,13 @@ const orchestrator = new Orchestrator(store, runtime, workspace, {
   mcpUrl: () => "",
   mcpToken: () => "",
   afterTurn: (agentId) => tools?.afterTurn(agentId),
+  deskSettled: (agentId) => tools?.deskSettled(agentId) ?? Promise.resolve(),
   resumePlan: () => tools?.resumePlan(),
+  resumeTestRuns: () => tools?.resumeTestRuns(),
   reground: (agentId) => tools!.reground(agentId),
   // Read at each turn, after `config` below exists: the log shows each turn's model and effort, as a real team's does.
   costPolicy: () => ({ profile: config.costProfile, teamModel: config.model ?? null }),
+  boardText: () => tools?.listTasks() ?? "",
   onToolCall: (agentId) => stalls.toolCall(agentId),
 });
 const stalls = new StallWatch(store, {
@@ -66,6 +69,7 @@ const host = new ToolHost(
   {
     approvePlans: () => config.approvePlans,
     leadBusy: () => orchestrator.isBusy(store.lead().id),
+    agentBusy: (agentId) => orchestrator.isBusy(agentId),
     sandbox: () => config.sandbox,
     allowWebsite: (domain) => {
       config = { ...config, sandbox: { ...config.sandbox, allowedDomains: [...new Set([...config.sandbox.allowedDomains, domain])] } };

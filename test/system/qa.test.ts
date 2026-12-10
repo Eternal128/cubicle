@@ -52,9 +52,12 @@ describe("QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.commit(task.branch!, "Add edge-case tests", ["src/theme.edge.test.ts"]);
     const reply = await app.tools.reportTests("margaret", { result: "pass", testsAdded: ["src/theme.edge.test.ts"], notes: "Edge cases." });
-    expect(reply).toMatch(/`npm test` passed, 1 test file added/);
+    // The demo stack has a build, so Cubicle builds first (see qa-build-first.test.ts).
+    expect(reply).toBe("Cubicle is running `npm run build && npm test` now. You'll hear the result when it ends.");
+    await app.tools.whenTestsDone();
     const after = app.store.task(task.id)!;
-    expect(after).toMatchObject({ status: "review", qa: { passed: true, verified: true, command: "npm test", exitCode: 0 } });
+    expect(after.checks!.find((c) => c.gate === "qa")!.note).toMatch(/`npm run build && npm test` passed \(Cubicle built first.*\), 1 test file added/);
+    expect(after).toMatchObject({ status: "review", qa: { passed: true, verified: true, command: "npm run build && npm test", exitCode: 0 } });
     expect(after.checks!.find((c) => c.gate === "qa")!.status).toBe("passed");
     expect(Object.keys(after.qaOwned!)).toEqual(["src/theme.edge.test.ts"]);
     expect(app.store.agent("margaret")!.taskId).toBeNull();
@@ -65,6 +68,7 @@ describe("QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.nextRuns.set("Margaret", { exitCode: 1, output: "✗ theme › remembers after reload" });
     await app.tools.reportTests("margaret", { result: "pass", notes: "Looks fine." });
+    await app.tools.whenTestsDone();
     const after = app.store.task(task.id)!;
     expect(after.qa).toMatchObject({ passed: false, exitCode: 1 });
     expect(after.status).toBe("in_progress"); // back to Ada
@@ -81,6 +85,7 @@ describe("QA", () => {
       notes: "One edge case fails.",
       failures: [{ test: "theme.edge.test.ts › an empty preference", reason: "Throws instead of following the system setting." }],
     });
+    await app.tools.whenTestsDone();
     expect(app.store.task(task.id)).toMatchObject({ status: "in_progress", note: "Fixing what Margaret found" });
     expect(app.store.snapshot().messages.filter((m) => m.from === "ada").map((m) => m.text)).toEqual(['Opened PR #1 for "Add theme switch".']);
 
@@ -95,6 +100,7 @@ describe("QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.nextRuns.set("Margaret", { exitCode: 1, output: "✗" });
     await app.tools.reportTests("margaret", { result: "fail", notes: "x", failures: [{ test: "t", reason: "r" }] });
+    await app.tools.whenTestsDone();
     ws.commit(task.branch!, "Fix it", ["src/theme.ts"]);
     expect(await app.tools.openPullRequest("ada", handoff)).toMatch(/^Updated PR #1: .*going through its checks/);
     expect(app.store.snapshot().messages.at(-1)!.text).toBe('Updated PR #1 for "Add theme switch".');
@@ -146,6 +152,7 @@ describe("QA", () => {
     const second = await builtBy("Linus", "Add a footer");
     expect(app.store.task(second.id)).toMatchObject({ status: "checks", note: "Waiting for Margaret (QA)" });
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     expect(app.store.task(first.id)!.status).toBe("review");
     expect(app.store.agent("margaret")!.taskId).toBe(second.id);
   });
@@ -179,6 +186,62 @@ describe("the demo team with QA", () => {
     expect(store.qa()!.taskId).toBeNull();
   }, 30_000);
 
+  it("removes QA's desk only after their turn ends, then hands the next check a new one", async () => {
+    const { store, tools, orchestrator } = app;
+    const log: string[] = [];
+    const remove = ws.removeDesk.bind(ws);
+    const create = ws.createDesk.bind(ws);
+    ws.removeDesk = async (name) => {
+      if (name === "Margaret") log.push("removeDesk");
+      return remove(name);
+    };
+    ws.createDesk = async (name, branch, from) => {
+      if (name === "Margaret") log.push("createDesk");
+      return create(name, branch, from);
+    };
+    const report = tools.reportTests.bind(tools);
+    tools.reportTests = async (agentId, input) => {
+      const reply = await report(agentId, input);
+      if (agentId === "margaret") log.push("report_tests");
+      return reply;
+    };
+    const after = tools.afterTurn.bind(tools);
+    tools.afterTurn = async (agentId) => {
+      if (agentId === "margaret") log.push("turnEnded");
+      return after(agentId);
+    };
+
+    orchestrator.start();
+    tools.humanMessage("Polish the store before launch: dark mode, a shipping estimate, and cart tests.");
+    await orchestrator.whenIdle();
+    tools.answer(store.snapshot().actionItems.find((i) => i.answer === null)!.id, "Business days");
+    await orchestrator.whenIdle();
+
+    // Every report is followed by the end of the turn, then the desk going, and only then the next check's desk.
+    const reports = log.flatMap((e, i) => (e === "report_tests" ? [i] : []));
+    expect(reports.length).toBeGreaterThan(1);
+    for (const at of reports) {
+      const tail = log.slice(at, reports.find((r) => r > at) ?? log.length);
+      expect(tail.slice(0, 3)).toEqual(["report_tests", "turnEnded", "removeDesk"]);
+      // A later createDesk (the next check) never comes before the turn's end.
+      expect(tail.indexOf("createDesk") === -1 || tail.indexOf("createDesk") > tail.indexOf("turnEnded")).toBe(true);
+    }
+    expect(ws.desks.has("Margaret")).toBe(false);
+  });
+
+  it("tells you, and doesn't swallow it, when a checker's desk can't be removed", async () => {
+    await builtBy("Ada", "Add theme switch");
+    ws.removeDesk = async (name) => {
+      if (name === "Margaret") throw new Error("git worktree remove failed.");
+      return null;
+    };
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
+    expect(app.store.agent("margaret")!.taskId).toBeNull();
+    const told = app.store.snapshot().messages.filter((m) => m.to === "human").map((m) => m.text);
+    expect(told).toContain("Couldn't clear Margaret's desk: git worktree remove failed. It's in .cubicle/desks/margaret.");
+  });
+
   // ---- found in review ----
 
   it("won't record a result while QA has uncommitted changes (they'd be tested, then thrown away)", async () => {
@@ -210,11 +273,13 @@ describe("the demo team with QA", () => {
       await app.tools.syncPullRequests();
       return { exitCode: 0, output: "ok" };
     };
-    const reply = await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
-    expect(reply).toMatch(/moved on while the tests ran/);
+    await app.tools.reportTests("margaret", { result: "pass", notes: "Fine." });
+    await app.tools.whenTestsDone();
     expect(app.store.task(task.id)).toMatchObject({ status: "done" });
     expect(app.store.task(task.id)!.qa).toBeUndefined();
     expect(ws.pullRequests.size).toBe(prs);
+    expect(app.store.agent("margaret")!.taskId).toBeNull(); // QA is freed once the run ends
+    expect(ws.desks.has("Margaret")).toBe(false);
   });
 
   it("skips a waiting QA check once nobody is hired for QA", async () => {
@@ -231,6 +296,7 @@ describe("the demo team with QA", () => {
     const task = await builtBy("Ada", "Add theme switch");
     ws.commit(task.branch!, "QA: edge cases", ["src/theme.edge.test.ts"]);
     await app.tools.reportTests("margaret", { result: "pass", notes: "Fine.", testsAdded: ["src/theme.edge.test.ts"] });
+    await app.tools.whenTestsDone();
     expect(app.store.task(task.id)).toMatchObject({ status: "review" });
     // main changed QA's file too; Cubicle merges main in cleanly when GitHub reports a conflict.
     ws.setHealth(task.prUrl!, { conflicts: true });
