@@ -936,19 +936,8 @@ export class ToolHost {
   private async finishReport(report: QaReport, run: { exitCode: number | null; output: string; timedOut?: boolean; sandboxed?: boolean } | null, noSandbox?: string): Promise<string> {
     const { taskId, agentId, branch, head, qaChanges, input, command, builtFirst } = report;
     // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
-    const still = this.store.task(taskId);
-    const qaCheck = still?.checks?.find((c) => c.gate === "qa");
-    if (!still || still.status !== "checks" || qaCheck?.status !== "running" || this.store.agent(agentId)?.taskId !== taskId) {
-      if (still?.qaRun) this.store.updateTask(taskId, { qaRun: undefined });
-      if (still && this.store.agent(agentId)?.taskId === taskId) {
-        await this.releaseChecker(still); // its desk was kept for the run
-        await this.dispatchWaitingChecks();
-      }
-      const moved = `${taskId} moved on while the tests ran (it's ${label(still?.status ?? "done")}), so there's nothing to record. You're free.`;
-      if (run) this.notify(agentId, "Cubicle", moved, undefined, { wake: false }); // QA was told they'd hear when the run ended
-      return moved;
-    }
-    const task = still;
+    if (!this.stillTesting(taskId, agentId)) return this.nothingToRecord(taskId, agentId, run !== null);
+    const task = this.task(taskId);
 
     // QA's turn goes on during the run. Every gate judged `head`, so a commit or an edit made since
     // would skip them: record nothing, push nothing, and have QA report again so the gates run on the new head.
@@ -968,6 +957,8 @@ export class ToolHost {
     const passed = input.result === "pass" && (run ? run.exitCode === 0 : true);
     const written = qaChanges.filter((c) => !c.status.startsWith("D")).map((c) => c.path);
     const ids = await this.workspace.fileIds(head, written);
+    // Pushing takes a while too. From here to the verdict nothing waits.
+    if (!this.stillTesting(taskId, agentId)) return this.nothingToRecord(taskId, agentId, run !== null);
     const owned = ownedAfter(task.qaOwned, qaChanges, ids); // deleted or renamed-away tests aren't QA's any more
     const timedOut = run?.timedOut === true;
     const ran = run && !timedOut ? run : null;
@@ -1012,6 +1003,25 @@ export class ToolHost {
     if (noSandbox) this.store.addMessage("Cubicle", "human", `Cubicle couldn't check QA's tests on "${task.title}": ${noSandbox}. Run \`cubicle doctor\` for the fix, and run \`${command}\` on the branch yourself before you merge.`);
     if (run || noSandbox) this.notify(agentId, "Cubicle", `${reply} You're free.`, undefined, { wake: false }); // QA's call returned before the run ended, so the verdict comes here
     return reply;
+  }
+
+  /** Does the task still wait for this QA's verdict? */
+  private stillTesting(taskId: string, agentId: string): boolean {
+    const task = this.store.task(taskId);
+    return task?.status === "checks" && task.checks?.find((c) => c.gate === "qa")?.status === "running" && this.store.agent(agentId)?.taskId === taskId;
+  }
+
+  /** The task moved on before QA's result could be recorded: QA is freed, and told if they were waiting to hear (`tell`). */
+  private async nothingToRecord(taskId: string, agentId: string, tell: boolean): Promise<string> {
+    const task = this.store.task(taskId);
+    if (task?.qaRun) this.store.updateTask(taskId, { qaRun: undefined });
+    if (task && this.store.agent(agentId)?.taskId === taskId) {
+      await this.releaseChecker(task); // its desk was kept for the run
+      await this.dispatchWaitingChecks();
+    }
+    const moved = `${taskId} moved on while the tests ran (it's ${label(task?.status ?? "done")}), so there's nothing to record. You're free.`;
+    if (tell) this.notify(agentId, "Cubicle", moved, undefined, { wake: false }); // QA was told they'd hear when the run ended
+    return moved;
   }
 
   /**
