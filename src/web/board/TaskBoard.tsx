@@ -6,6 +6,7 @@ import { TASK_COLUMNS } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
 import { timeAgo } from "../ui/time.js";
+import { ErrorBoundary } from "../ui/ErrorBoundary.js";
 import { Icon } from "../ui/Icon.js";
 
 const DiffViewer = lazy(() => import("./DiffViewer.js").then((m) => ({ default: m.DiffViewer })));
@@ -83,7 +84,9 @@ export function TaskBoard({
       </div>
       {diffTask && (
         <Suspense fallback={null}>
-          <DiffViewer task={diffTask} onClose={() => setDiffId(null)} />
+          <ErrorBoundary as="window" onClose={() => setDiffId(null)}>
+            <DiffViewer task={diffTask} onClose={() => setDiffId(null)} />
+          </ErrorBoundary>
         </Suspense>
       )}
     </section>

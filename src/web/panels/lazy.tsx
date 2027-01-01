@@ -2,7 +2,8 @@
 // sooner. Once the office is on screen, preloadPanels() fetches them while the
 // browser is idle, so opening one is still instant. The skeletons match each
 // panel's frame, so nothing jumps when the real panel arrives.
-import { lazy } from "react";
+import { type ComponentType, lazy } from "react";
+import { ErrorBoundary } from "../ui/ErrorBoundary.js";
 
 const load = {
   // Questions and plans: on the way to the first plan, so preloading has them ready well before it's asked.
@@ -20,20 +21,33 @@ const load = {
   mergeCase: () => import("./MergeCase.js"),
 };
 
-export const ActionItems = lazy(() => load.needs().then((m) => ({ default: m.ActionItems })));
-export const TeamList = lazy(() => load.team().then((m) => ({ default: m.TeamList })));
-export const TaskBoard = lazy(() => load.board().then((m) => ({ default: m.TaskBoard })));
-export const ActivityFeed = lazy(() => load.activity().then((m) => ({ default: m.ActivityFeed })));
-export const DebriefCard = lazy(() => load.debrief().then((m) => ({ default: m.DebriefCard })));
-export const ReplayPlayer = lazy(() => load.replay().then((m) => ({ default: m.ReplayPlayer })));
-export const CostsPanel = lazy(() => load.costs().then((m) => ({ default: m.CostsPanel })));
-export const IssuePicker = lazy(() => load.issues().then((m) => ({ default: m.IssuePicker })));
-export const DebugPanel = lazy(() => load.extras().then((m) => ({ default: m.DebugPanel })));
-export const ShortcutHelp = lazy(() => load.extras().then((m) => ({ default: m.ShortcutHelp })));
-export const SettingsModal = lazy(() => load.settings().then((m) => ({ default: m.SettingsModal })));
-export const Welcome = lazy(() => load.settings().then((m) => ({ default: m.Welcome })));
-export const MergeCase = lazy(() => load.mergeCase().then((m) => ({ default: m.MergeCase })));
-export const AgentDrawer = lazy(() => load.drawer().then((m) => ({ default: m.AgentDrawer })));
+/** A panel that loads when it's first shown. If it can't, it says so in its own place and the office stays up. */
+function panel<P extends object>(as: "window" | "panel", fetchPanel: () => Promise<ComponentType<P>>): ComponentType<P> {
+  const Panel = lazy<ComponentType<P>>(() => fetchPanel().then((component) => ({ default: component })));
+  return function LazyPanel(props: P) {
+    const onClose = "onClose" in props && typeof props.onClose === "function" ? () => (props.onClose as () => void)() : undefined;
+    return (
+      <ErrorBoundary as={as} onClose={onClose}>
+        <Panel {...props} />
+      </ErrorBoundary>
+    );
+  };
+}
+
+export const ActionItems = panel("panel", () => load.needs().then((m) => m.ActionItems));
+export const TeamList = panel("panel", () => load.team().then((m) => m.TeamList));
+export const TaskBoard = panel("panel", () => load.board().then((m) => m.TaskBoard));
+export const ActivityFeed = panel("panel", () => load.activity().then((m) => m.ActivityFeed));
+export const DebriefCard = panel("window", () => load.debrief().then((m) => m.DebriefCard));
+export const ReplayPlayer = panel("panel", () => load.replay().then((m) => m.ReplayPlayer));
+export const CostsPanel = panel("panel", () => load.costs().then((m) => m.CostsPanel));
+export const IssuePicker = panel("panel", () => load.issues().then((m) => m.IssuePicker));
+export const DebugPanel = panel("panel", () => load.extras().then((m) => m.DebugPanel));
+export const ShortcutHelp = panel("window", () => load.extras().then((m) => m.ShortcutHelp));
+export const SettingsModal = panel("window", () => load.settings().then((m) => m.SettingsModal));
+export const Welcome = panel("window", () => load.settings().then((m) => m.Welcome));
+export const MergeCase = panel("window", () => load.mergeCase().then((m) => m.MergeCase));
+export const AgentDrawer = panel("window", () => load.drawer().then((m) => m.AgentDrawer));
 
 let preloaded = false;
 

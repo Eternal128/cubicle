@@ -178,3 +178,22 @@ test("a command still running can be found and stopped after closing the drawer,
   await expect(drawer.getByText("Cubicle restarted, so it no longer has this command's output.")).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Run", exact: true })).toBeVisible();
 });
+
+test("a part that doesn't load says so, and the office stays up", async ({ page }) => {
+  await feed(page, { tasks: [task("t1", "Add a footer")] });
+  await page.route(/\/assets\/DiffViewer-.*\.js/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto(SERVER);
+  await page.getByRole("tab", { name: /Board/ }).click();
+  await page.getByRole("button", { name: "Diff of Add a footer" }).click();
+  const alert = page.getByRole("alert").filter({ hasText: "This part of the office didn't load." });
+  await expect(alert.getByRole("button", { name: "Reload" })).toBeVisible();
+  await alert.getByRole("button", { name: "Close" }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(page.locator("svg.office")).toBeVisible();
+});
+
+test("the hosted demo says when its team doesn't load", async ({ page }) => {
+  await page.route(/\/assets\/engine-.*\.js/, (route) => route.abort());
+  await page.goto(HOSTED_URL);
+  await expect(page.getByText("The demo didn't load. Check your connection, then reload the page.")).toBeVisible();
+});

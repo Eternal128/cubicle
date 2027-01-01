@@ -27,6 +27,7 @@ import {
   Welcome,
 } from "./panels/lazy.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
+import { ErrorBoundary } from "./ui/ErrorBoundary.js";
 import { Rail, type RailTab } from "./ui/Rail.js";
 import { REPO_URL, useRoute } from "./ui/site.js";
 import { useTheme } from "./ui/theme.js";
@@ -189,7 +190,7 @@ export function App() {
     return (
       <div className="loading">
         <Logo />
-        <p>{connection === "offline" ? "Can't reach Cubicle. Is it running?" : "Opening the office…"}</p>
+        <p>{connection !== "offline" ? "Opening the office…" : HOSTED_DEMO ? "The demo didn't load. Check your connection, then reload the page." : "Can't reach Cubicle. Is it running?"}</p>
       </div>
     );
   }
@@ -230,7 +231,9 @@ export function App() {
       />
       {blogOpen && (
         <Suspense fallback={<BlogSkeleton />}>
-          <Blog route={route} />
+          <ErrorBoundary as="panel">
+            <Blog route={route} />
+          </ErrorBoundary>
         </Suspense>
       )}
       {HOSTED_DEMO && bannerOpen && !blogOpen && !replaying && <DemoStrip onClose={() => setBannerOpen(false)} />}
