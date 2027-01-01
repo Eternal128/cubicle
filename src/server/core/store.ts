@@ -28,7 +28,7 @@ export const newId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUU
  * tests and demos pass null and keep everything in memory.
  */
 export interface Persistence {
-  /** The last saved state, or null if there is none. */
+  /** The last saved state, or null if there is none. Throws if starting without it would lose it. */
   load(): Partial<TeamState> | null;
   /** Overwrites the saved state. */
   save(state: TeamState): void;
@@ -56,12 +56,7 @@ export class Store {
 
   /** Restores saved tasks, messages and agent sessions, if there are any. */
   static load(initial: TeamState, persistence: Persistence | null): Store {
-    let saved: Partial<TeamState> | null = null;
-    try {
-      saved = persistence?.load() ?? null;
-    } catch {
-      saved = null; // unreadable: start fresh
-    }
+    const saved = persistence?.load() ?? null;
     if (!saved) return new Store(initial, persistence);
     const agents = initial.agents.map((a) => {
       const old = saved.agents?.find((s) => s.id === a.id);

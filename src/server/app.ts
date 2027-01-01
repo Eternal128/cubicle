@@ -86,6 +86,8 @@ export interface App {
   resumed: string[];
   /** Files in .cubicle/ that others could read, and Cubicle made private at start. */
   tightened: string[];
+  /** Set when the saved state couldn't be read and was set aside: what happened, and where the old file is. */
+  stateNotice: string | null;
   /** The current setting: should agents mid-turn keep working when Cubicle closes? */
   keepAgentsRunning(): boolean;
   /** Starts the team if it's stopped and gives the lead a request: the same as typing it in the chat. */
@@ -150,8 +152,16 @@ export async function createApp(options: AppOptions): Promise<App> {
   const persistence = options.persistence ?? (demo ? null : new FilePersistence(join(workspace.root, ".cubicle")));
   // Every checker is hired unless the config turns them off (ADR 029).
   const checkers = hiredCheckers(config);
-  const store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
+  let store: Store;
+  try {
+    store = Store.load(initialState(workspace.repoName, config.workers, demo, config.team, checkers), persistence);
+  } catch (error) {
+    lock?.release(); // this office never opened
+    throw new Error(`Cubicle can't read its saved state in .cubicle/state.json: ${(error as Error).message}`);
+  }
   storeRef = store;
+  const stateNotice = persistence instanceof FilePersistence ? persistence.notice : null;
+  if (stateNotice) store.addMessage("Cubicle", "human", stateNotice);
   // Replay reads .cubicle/events.jsonl; runs that don't write it (the demo, or a test's own persistence) keep their history in memory.
   const eventLog = persistence instanceof FilePersistence ? persistence : null;
   const memoryHistory = eventLog ? null : recordHistory(store);
@@ -353,6 +363,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     workspace,
     resumed,
     tightened,
+    stateNotice,
     withheldEnv: demo ? [] : agentEnv(process.env, config.passEnv, config.env).withheld,
     // Codex and Agent SDK turns run inside this process and can't be picked up again, so they stop with Cubicle.
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime === "claude",
