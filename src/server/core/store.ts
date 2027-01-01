@@ -252,7 +252,7 @@ export class Store {
     return task;
   }
 
-  /** Takes a task off the board. Only for one nobody has started: the lead dropped it (ToolHost.dropTask checks). */
+  /** Takes a task off the board. Only for one nobody is on: the lead dropped it (ToolHost.dropTask checks). */
   removeTask(id: string): Task {
     const task = this.task(id);
     if (!task) throw new Error(`Unknown task ${id}`);

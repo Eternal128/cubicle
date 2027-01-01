@@ -6,6 +6,7 @@
 import { type AgentSkill, skillsFor } from "../../shared/agent-skills.js";
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
+import { isAbandoned } from "../../shared/held.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
 import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
 import type { CommentInput, MessageMode, SandboxSettings } from "../../shared/schemas.js";
@@ -346,6 +347,11 @@ export class ToolHost {
     return task;
   }
 
+  /** Marked as being built, with nobody on it or about to be: free to assign, drop or finish. */
+  private abandoned(task: Task): boolean {
+    return isAbandoned(task, this.store.agents()) && ![...this.handing.values()].includes(task.id);
+  }
+
   private moveTask(task: Task, to: Task["status"], patch: Partial<Task> = {}) {
     try {
       transition(task, to);
@@ -387,7 +393,7 @@ export class ToolHost {
     return [
       ...tasks.map(
         (t) =>
-          `- ${t.id} [${label(t.status)}] "${t.title}" (assignee: ${name(t.assigneeId)}${t.prUrl ? `, PR: ${t.prUrl}` : ""}${t.pr ? `, ${prSummary(t.pr)}` : ""}${t.note ? `, note: ${t.note}` : ""}${this.blockers(t).length > 0 ? `, waits for: ${this.blockers(t).map((b) => b.id).join(", ")}` : ""})`,
+          `- ${t.id} [${label(t.status)}] "${t.title}" (assignee: ${name(t.assigneeId)}${t.prUrl ? `, PR: ${t.prUrl}` : ""}${t.pr ? `, ${prSummary(t.pr)}` : ""}${t.note ? `, note: ${t.note}` : ""}${this.abandoned(t) ? ", nobody is on it" : ""}${this.blockers(t).length > 0 ? `, waits for: ${this.blockers(t).map((b) => b.id).join(", ")}` : ""})`,
       ),
       "",
       `Workers: ${workers}`,
@@ -1230,15 +1236,15 @@ export class ToolHost {
   }
 
   /**
-   * The lead takes a task nobody has started off the board: the human asked
-   * for less, or the plan changed. Not for work in progress: that has a
-   * builder, a branch and maybe a pull request to deal with first.
+   * The lead takes a task nobody is on off the board: the human asked for
+   * less, the plan changed, or they closed its pull request. Not for work in
+   * progress: that has a builder to deal with first.
    */
   dropTask(agentId: string, input: { taskId: string }): string {
     this.requirePlanner(this.agent(agentId));
     const task = this.task(input.taskId);
-    if (task.status !== "backlog" && task.status !== "spec_ready") {
-      throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be dropped. Send the builder a message instead.`);
+    if (task.status !== "backlog" && task.status !== "spec_ready" && !this.abandoned(task)) {
+      throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody is on can be dropped. Send the builder a message instead.`);
     }
     // A ticket is the human's own request: the lead splits it into parts and may drop a part, never the ticket.
     if (task.ticket) throw new ToolError(`${task.id} is the human's ticket, so it isn't yours to drop. Drop one of its parts, or ask the human with ask_human.`);
@@ -1247,7 +1253,7 @@ export class ToolHost {
       throw new ToolError(`${listed(waiting.map((t) => `${t.id} "${t.title}"`))} ${waiting.length === 1 ? "waits" : "wait"} for ${task.id}. Change what ${waiting.length === 1 ? "it waits" : "they wait"} for with edit_task, or drop ${waiting.length === 1 ? "it" : "them"} first.`);
     }
     this.store.removeTask(task.id);
-    return `Dropped ${task.id} "${task.title}".`;
+    return `Dropped ${task.id} "${task.title}".${task.branch ? ` Its branch ${task.branch} is kept in git.` : ""}`;
   }
 
   private checkDeps(ids: string[], self?: string): string[] {
@@ -1286,7 +1292,8 @@ export class ToolHost {
     const lead = this.agent(agentId);
     this.requirePlanner(lead);
     const task = this.task(input.taskId);
-    if (task.ticket) {
+    // Once assembled it has a pull request of its own, and a builder: if they left, someone else can take it.
+    if (task.ticket && !this.abandoned(task)) {
       throw new ToolError(`${task.id} is a ticket: Cubicle builds it from its parts. Assign its parts instead (list_tasks shows them).`);
     }
     const worker = this.findAgentByName(input.workerName);
@@ -1313,7 +1320,7 @@ export class ToolHost {
         parked = current;
       }
     }
-    if (task.assigneeId && task.assigneeId !== worker.id && isActive(task.status)) {
+    if (task.assigneeId && task.assigneeId !== worker.id && isActive(task.status) && !this.abandoned(task)) {
       throw new ToolError(`Task ${task.id} is assigned to ${this.store.agent(task.assigneeId)?.name}.`);
     }
     if (task.awaitingApproval) {
@@ -1342,7 +1349,16 @@ export class ToolHost {
     const taken = this.store.tasks().flatMap((t) => (t.branch && t.id !== task.id ? [t.branch] : []));
     const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
     const branch = task.branch ?? (ticket ? partBranch(ticket.id, task.title, taken) : branchForTask(task.title, taken));
+    // The last builder's desk may still have the branch, and git checks a branch out in one desk at a time.
+    const last = task.assigneeId && task.assigneeId !== worker.id ? task.assigneeId : null;
+    const before = last ? this.store.agent(last) : undefined;
+    const onBranch = !!last && !!task.branch && (!before || before.branch === task.branch);
+    if (onBranch && before && this.busy(before.id)) throw new ToolError(`${before.name} is finishing a turn on ${task.branch}. Try again after it ends.`);
     try {
+      if (onBranch) {
+        if (before) this.store.updateAgent(before.id, { branch: null });
+        this.tellSaved(await this.removeDesk(before?.name ?? last!)); // someone who left: their id is their desk's folder
+      }
       // A part starts from the ticket's branch, so it has every part folded in so far.
       this.tellSaved((await this.workspace.createDesk(worker.name, branch, ticket?.branch ?? undefined)).saved);
     } catch (error) {
@@ -2021,7 +2037,12 @@ export class ToolHost {
   /** The human marks a task done (after merging, or for local review). */
   async markDone(taskId: string): Promise<void> {
     const task = this.task(taskId);
+    if (isActive(task.status)) {
+      if (!this.abandoned(task)) throw new ToolError(`Someone is still building "${task.title}". Wait for them to hand it in, or ask the lead to change it.`);
+      if (task.partOf) throw new ToolError(`"${task.title}" is part of a ticket, and its work isn't in the ticket's branch yet. Ask the lead to assign it again or drop it.`);
+    }
     await this.abandonChecks(task, "Marked done before this check finished");
+    if (task.status === "assigned") this.moveTask(task, "in_progress"); // a task never jumps from assigned to done
     this.moveTask(task, "done", { note: "Done", ...(task.checks ? { checks: this.store.task(task.id)!.checks } : {}) });
     await this.releaseDesk(task);
     await this.dispatchWaitingChecks();
@@ -2237,8 +2258,7 @@ export class ToolHost {
       return;
     }
     const builder = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
-    if (!builder) return;
-    const route = commentRoute(task, builder);
+    const route = commentRoute(task, builder ?? { taskId: null }); // with no builder, a send-back reaches the lead
     if (route === "wait") return;
 
     // Read at the moment of handover, so a comment sent while the desk was being set up goes in the same notice.
@@ -2250,7 +2270,7 @@ export class ToolHost {
     };
     if (route === "tell") {
       this.store.updateTask(task.id, take());
-      if (fresh.length > 0) this.notify(builder.id, "Cubicle", feedbackNotice(task, fresh));
+      if (fresh.length > 0 && builder) this.notify(builder.id, "Cubicle", feedbackNotice(task, fresh));
       return;
     }
     await this.sendBack(task, {
@@ -2296,7 +2316,7 @@ export class ToolHost {
         await this.abandonChecks(task, "The PR was closed before this check finished");
         this.moveTask(task, "assigned", { note: "PR closed without merging" });
         await this.dispatchWaitingChecks();
-        if (task.assigneeId) this.notify(this.store.lead().id, "Cubicle", `The PR for ${task.id} was closed without merging.`);
+        if (task.assigneeId) this.notify(this.store.lead().id, "Cubicle", `The PR for ${task.id} "${task.title}" was closed without merging. Nobody is on it now. If the human still wants it, assign it again; if they don't, drop it. Ask them if you don't know which.`);
       } else if (state === "open" && task.status === "checks") {
         // QA holds the branch (reconcileChecks moved it along): GitHub feedback waits until it reaches you.
       } else if (state === "open") {
@@ -2389,7 +2409,8 @@ export class ToolHost {
     },
   ): Promise<boolean> {
     const worker = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
-    if (!worker || !task.branch) return false;
+    if (!task.branch) return false;
+    if (!worker) return this.sendToLead(task, how);
     const handed = this.handing.get(worker.id);
     if (handed === task.id) {
       this.store.updateTask(task.id, { pr: undefined }); // already on its way back: seen again if that fails
@@ -2421,6 +2442,24 @@ export class ToolHost {
     this.notify(worker.id, "Cubicle", how.notice());
     this.notify(this.store.lead().id, "Cubicle", how.leadNote(worker.name));
     return true;
+  }
+
+  /**
+   * A task needs more work and its builder has left the team. Nobody could
+   * ever pick it up where it is, so it goes back to assigned with nobody on
+   * it, and the lead hears what it needs and gives it to someone else.
+   */
+  private sendToLead(task: Task, how: { waiting: string; patch?: Partial<Task> | (() => Partial<Task>); prepare?: unknown; notice: () => string }): false {
+    const patch = typeof how.patch === "function" ? how.patch() : how.patch;
+    this.moveTask(task, "assigned", { ...patch, assigneeId: null, pr: undefined, note: `${how.waiting}: its builder left the team` });
+    // With a `prepare` step the notice says what Cubicle already did in the builder's desk, and there's no desk.
+    const what = how.prepare ? "" : ` Once they have it, pass this on with send_message:\n\n${how.notice()}`;
+    this.notify(
+      this.store.lead().id,
+      "Cubicle",
+      `${task.id} "${task.title}" needs more work (${how.waiting}), and whoever built it has left the team. Nobody is on it now: assign it to a free worker, who continues on ${task.branch}.${what}`,
+    );
+    return false;
   }
 
   private async releaseDesk(task: Task) {

@@ -196,7 +196,7 @@ describe("MCP tools", () => {
     await call(lead, "assign_task", { taskId: toggle, workerName: "Ada" });
     const started = await call(lead, "drop_task", { taskId: toggle });
     expect(started.isError).toBe(true);
-    expect(text(started)).toMatch(/is assigned; only tasks nobody has started can be dropped/);
+    expect(text(started)).toMatch(/is assigned; only tasks nobody is on can be dropped/);
 
     expect(text(await call(lead, "drop_task", { taskId: after }))).toBe(`Dropped ${after} "Polish the cart page".`);
     expect(text(await call(lead, "drop_task", { taskId: cart }))).toBe(`Dropped ${cart} "Add cart tests".`);

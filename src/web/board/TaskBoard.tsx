@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { AGENT_SKILLS } from "../../shared/agent-skills.js";
 import { GATE_ORDER } from "../../shared/checkers.js";
+import { isAbandoned } from "../../shared/held.js";
 import type { Agent, CheckGate, CodeReview, Task } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
 import { api } from "../data/client.js";
@@ -64,6 +65,7 @@ export function TaskBoard({
                     task={task}
                     tasks={tasks}
                     agent={agents.find((a) => a.id === task.assigneeId)}
+                    abandoned={isAbandoned(task, agents)}
                     onSelectAgent={onSelectAgent}
                     onWhyMerge={onWhyMerge}
                     onDiff={setDiffId}
@@ -108,6 +110,7 @@ function TaskCard({
   task,
   tasks,
   agent,
+  abandoned,
   onSelectAgent,
   onWhyMerge,
   onDiff,
@@ -116,6 +119,8 @@ function TaskCard({
   task: Task;
   tasks: Task[];
   agent: Agent | undefined;
+  /** Nobody is on it (its pull request was closed, or its builder left): you can finish it yourself. */
+  abandoned: boolean;
   onSelectAgent: (id: string) => void;
   onWhyMerge: (taskId: string) => void;
   onDiff: (taskId: string) => void;
@@ -179,11 +184,11 @@ function TaskCard({
             Diff
           </button>
         )}
-        {!readOnly && task.status === "review" && !prNumber && (
+        {!readOnly && ((task.status === "review" && !prNumber) || (abandoned && !task.partOf)) && (
           <button
             className="btn small"
             onClick={async () => setError(await api.markDone(task.id))}
-            title="You've reviewed and merged the branch yourself"
+            title={abandoned ? "Nobody is on this task. Close it, or ask the lead to assign or drop it" : "You've reviewed and merged the branch yourself"}
           >
             Mark done
           </button>
