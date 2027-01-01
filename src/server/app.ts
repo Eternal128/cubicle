@@ -211,7 +211,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   // processes can call an agent's tools.
   // Workers added later in Settings get theirs when they first need it.
   // Saved privately (not in demo mode), so an agent still working from before a
-  // restart can still reach its tools once Cubicle is back.
+  // restart can still reach its tools once Cubicle is back (ADR 011). Only those
+  // agents keep theirs: every other saved secret is dropped at start.
   const secretsFile = demo ? null : join(workspace.root, ".cubicle", "secrets.json");
   const mcpTokens = new Map<string, string>(secretsFile ? loadSecrets(secretsFile) : []);
   const tokenFor = (agentId: string): string => {
@@ -221,6 +222,10 @@ export async function createApp(options: AppOptions): Promise<App> {
       if (secretsFile) saveSecrets(secretsFile, mcpTokens);
     }
     return token ?? "";
+  };
+  const keepTokensOf = (agentIds: string[]) => {
+    for (const id of [...mcpTokens.keys()]) if (!agentIds.includes(id)) mcpTokens.delete(id);
+    if (secretsFile && existsSync(secretsFile)) saveSecrets(secretsFile, mcpTokens);
   };
   const authorizeMcp = (agentId: string, header: string | undefined) => {
     const expected = tokenFor(agentId);
@@ -244,6 +249,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
     agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
     boardText: () => tools?.listTasks() ?? "",
+    onReattached: keepTokensOf,
     onToolCall: (agentId) => stalls.toolCall(agentId),
   });
   const stalls = new StallWatch(store, {
