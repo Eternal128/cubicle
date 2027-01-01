@@ -851,7 +851,8 @@ const comments = JSON.parse(readFileSync(join(dir, "comments.json"), "utf8"));
 const method = args.includes("--method") ? args[args.indexOf("--method") + 1] : "GET";
 const path = args.find((a) => a.startsWith("repos/"));
 const body = (args.find((a) => a.startsWith("body=")) ?? "").slice(5);
-if (method === "GET") process.stdout.write(JSON.stringify(comments));
+const page = Number(/[?&]page=(\\d+)/.exec(path)?.[1] ?? 1); // like GitHub: 100 at a time, oldest first
+if (method === "GET") process.stdout.write(JSON.stringify(path.includes("/issues/") ? comments.slice((page - 1) * 100, page * 100) : []));
 else if (method === "POST") comments.push({ id: 100 + comments.length, body });
 else if (method === "PATCH") comments.find((c) => c.id === Number(path.split("/").pop())).body = body;
 writeFileSync(join(dir, "comments.json"), JSON.stringify(comments));
@@ -901,6 +902,18 @@ describe.skipIf(process.platform === "win32")("GitWorkspace: the checks' evidenc
     ]);
     // -f, not -F: a body starting with @ is text, never a file to read.
     expect(writes[1]).toContain("-f");
+  });
+
+  it("reads past the first 100 comments: new feedback, and the comment to edit", async () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, body: `Comment ${i + 1}`, user: { login: "sam", type: "User" } }));
+    writeFileSync(join(ghDir, "comments.json"), JSON.stringify([...many, { id: 201, body: "<!-- mark --> old", user: { login: "sam", type: "User" } }]));
+    const ws = await GitWorkspace.open(repo);
+    const url = "https://github.com/acme/shop/pull/7";
+    const feedback = await ws.pullRequestFeedback(url);
+    expect(feedback).toHaveLength(201);
+    await ws.upsertPullRequestComment(url, "<!-- mark -->", "new <!-- mark -->");
+    expect(comments()).toHaveLength(201);
+    expect(comments().at(-1)?.body).toBe("new <!-- mark -->");
   });
 
   it("does nothing for a link that isn't a pull request", async () => {

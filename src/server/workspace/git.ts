@@ -585,11 +585,20 @@ export class GitWorkspace implements Workspace {
     return state === "MERGED" ? "merged" : state === "CLOSED" ? "closed" : "open";
   }
 
+  /** Every item of a GitHub API list. GitHub gives 100 at most at a time, oldest first, so the newest are on the last page. */
+  private async ghPages(path: string): Promise<unknown[]> {
+    const all: unknown[] = [];
+    for (let page = 1; ; page++) {
+      const items = z.array(z.unknown()).parse(JSON.parse(await this.gh(["api", `${path}?per_page=100&page=${page}`])));
+      all.push(...items);
+      if (items.length < 100) return all;
+    }
+  }
+
   async pullRequestFeedback(url: string): Promise<ReviewItem[]> {
     const pr = parsePrUrl(url);
     if (!pr) return [];
-    const get = async (path: string) =>
-      JSON.parse(await this.gh(["api", `repos/${pr.owner}/${pr.repo}/${path}?per_page=100`])) as unknown;
+    const get = (path: string) => this.ghPages(`repos/${pr.owner}/${pr.repo}/${path}`);
     const [reviews, inline, comments] = await Promise.all([
       get(`pulls/${pr.number}/reviews`),
       get(`pulls/${pr.number}/comments`),
@@ -606,9 +615,7 @@ export class GitWorkspace implements Workspace {
     const pr = parsePrUrl(url);
     if (!pr) return;
     const repo = `repos/${pr.owner}/${pr.repo}`;
-    // The first 100 comments: Cubicle posts this one when the checks first pass, so it's near the top.
-    const comments = JSON.parse(await this.gh(["api", `${repo}/issues/${pr.number}/comments?per_page=100`])) as unknown;
-    const id = commentWith(comments, marker);
+    const id = commentWith(await this.ghPages(`${repo}/issues/${pr.number}/comments`), marker);
     // -f sends the body as a plain string (-F would read a value starting with @ as a file).
     if (id !== null) await this.gh(["api", "--method", "PATCH", `${repo}/issues/comments/${id}`, "-f", `body=${body}`]);
     else await this.gh(["api", "--method", "POST", `${repo}/issues/${pr.number}/comments`, "-f", `body=${body}`]);
