@@ -2,9 +2,10 @@
 // (the same rules the CLI gets), the events that come out of the SDK's
 // messages, and what happens when the SDK fails or the turn is stopped.
 // No real SDK, no network.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { AgentSdkRuntime, sdkOptions, type QueryFn } from "../../src/server/runtime/agent-sdk.js";
+import { AgentSdkRuntime, installedSdkVersion, loadQuery, SDK_VERSION, sdkOptions, type QueryFn } from "../../src/server/runtime/agent-sdk.js";
 import type { AgentEvent, TurnRequest } from "../../src/server/runtime/types.js";
 import type { Agent, Role } from "../../src/shared/types.js";
 
@@ -191,5 +192,25 @@ describe("AgentSdkRuntime", () => {
     runtime.configure({ model: "opus" });
     await collect(runtime.runTurn(turn("worker")));
     expect(calls[0]!.options.model).toBe("opus");
+  });
+});
+
+// The SDK brings a 400 MB Claude Code, so only people who use this runtime install it.
+describe("the SDK as an optional install", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as Record<string, Record<string, unknown>>;
+  const name = "@anthropic-ai/claude-agent-sdk";
+
+  it("isn't installed with Cubicle, and is pinned to one version everywhere", () => {
+    expect(pkg.dependencies).not.toHaveProperty([name]);
+    expect(pkg.peerDependencies![name]).toBe(SDK_VERSION);
+    expect(pkg.peerDependenciesMeta![name]).toEqual({ optional: true });
+    expect(pkg.devDependencies![name]).toBe(SDK_VERSION);
+    expect(installedSdkVersion()).toBe(SDK_VERSION);
+  });
+
+  it("says how to install it when it's missing, and doesn't hide any other failure", async () => {
+    const missing = () => Promise.reject(Object.assign(new Error("Cannot find package"), { code: "ERR_MODULE_NOT_FOUND" }));
+    await expect(loadQuery(missing)).rejects.toThrow(`Run \`npm install -g ${name}@${SDK_VERSION}\``);
+    await expect(loadQuery(() => Promise.reject(new Error("broken build")))).rejects.toThrow("broken build");
   });
 });
