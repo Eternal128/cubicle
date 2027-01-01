@@ -20,7 +20,7 @@ export interface SandboxPaths {
   desk: string;
   /** A fresh temp folder for this run only, set as TMPDIR: writable. */
   tmp: string;
-  /** Key folders and files that exist on this machine: unreadable. */
+  /** Key folders, and the repo's own private files, that exist on this machine: unreadable. */
   secrets: { path: string; dir: boolean }[];
   /** Linux: /var/run is a folder of its own, not a link to /run. */
   varRunDir?: boolean;
@@ -94,7 +94,12 @@ export function bwrapArgs(command: string, paths: SandboxPaths): string[] {
 
 /** Key folders that exist here, by real path. (A missing one has nothing to hide.) */
 export function secretPaths(home = homedir()): { path: string; dir: boolean }[] {
-  return SECRET_FOLDERS.map((p) => join(home, p.replace(/^~\/?/, ""))).flatMap((path) => {
+  return existingPaths(SECRET_FOLDERS.map((p) => join(home, p.replace(/^~\/?/, ""))));
+}
+
+/** The ones that exist, by real path, for the sandbox to hide. */
+export function existingPaths(paths: string[]): { path: string; dir: boolean }[] {
+  return paths.flatMap((path) => {
     try {
       return [{ path: realpathSync(path), dir: statSync(path).isDirectory() }];
     } catch {

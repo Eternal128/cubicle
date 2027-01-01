@@ -8,6 +8,7 @@ import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { removedTests } from "../../src/server/core/spec.js";
 import { agentEnv } from "../../src/server/runtime/agent-env.js";
+import { repoPrivatePaths } from "../../src/server/runtime/claude-code.js";
 import { gitWriteDirs } from "../../src/server/runtime/codex.js";
 import { GitWorkspace, NO_HOOKS, githubRepoPath } from "../../src/server/workspace/git.js";
 
@@ -302,6 +303,17 @@ describe("GitWorkspace", () => {
     await expect(ws.removeDesk("Ada")).rejects.toThrow(/^Cubicle couldn't tell whether Ada's desk has uncommitted work, so it was left as it is/);
     expect(readFileSync(join(desk.path, "work.js"), "utf8")).toBe("hours of work\n");
   });
+
+  it.skipIf(process.platform === "win32")("doesn't let QA's sandboxed test command read the repo's private files", async () => {
+    const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { privatePaths: (root) => repoPrivatePaths(root, [".env"]) });
+    await ws.createDesk("Margaret", "feat/qa-private");
+    writeFileSync(join(repo, ".env"), "ENV-SECRET\n"); // written after Cubicle opened
+    writeFileSync(join(repo, ".cubicle", "secrets.json"), "TOOL-SECRET\n");
+    mkdirSync(join(repo, ".cubicle", "runs"));
+    writeFileSync(join(repo, ".cubicle", "runs", "mcp.json"), "RUN-SECRET\n");
+    const run = await ws.runInDesk("Margaret", "cat ../../../.env ../../secrets.json ../../runs/mcp.json 2>/dev/null; cat ../../../README.md", 30_000, { sandbox: true });
+    if (!run.noSandbox) expect(run).toEqual({ exitCode: 0, output: "# test" }); // the rest of the repo stays readable
+  }, 30_000);
 
   it("lists only tracked changes when asked to leave untracked files out", async () => {
     const ws = await open(repo);

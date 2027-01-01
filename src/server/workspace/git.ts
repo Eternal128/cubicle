@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { Issue } from "../../shared/types.js";
 import { checkOutsideReason } from "../core/pr-health.js";
 import { PatchScan, type SecretFinding } from "../core/secret-scan.js";
-import { secretPaths, testSandbox } from "./test-sandbox.js";
+import { existingPaths, secretPaths, testSandbox } from "./test-sandbox.js";
 import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
@@ -162,6 +162,11 @@ function timedDeskGit(desk: TrustedDesk, timeoutMs: number, ...args: string[]): 
 }
 
 export interface GitWorkspaceOptions {
+  /**
+   * Files in the repo QA's sandboxed test run can't read: Cubicle's own secrets and your .env files, as for the
+   * agents' commands. Asked before each run, so a new .env counts. The caller knows them; this adapter can't import the runtime's.
+   */
+  privatePaths?: (root: string) => string[];
   /** Tests shorten these. */
   limits?: NetworkLimits;
 }
@@ -180,6 +185,7 @@ export class GitWorkspace implements Workspace {
     private readonly rootCommonDir: string,
     private readonly now: () => number = Date.now,
     private readonly limits: NetworkLimits = NETWORK_LIMITS,
+    private readonly privatePaths: (root: string) => string[] = () => [],
   ) {}
 
   private gh(args: string[]): Promise<string> {
@@ -212,7 +218,7 @@ export class GitWorkspace implements Workspace {
       () => false,
     );
     const rootCommonDir = await commonDirOf(root);
-    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv, rootCommonDir, now, limits);
+    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv, rootCommonDir, now, limits, options.privatePaths);
     await workspace.hideCubicleDir();
     return workspace;
   }
@@ -816,7 +822,7 @@ export class GitWorkspace implements Workspace {
       if (!sandbox.ok) return { exitCode: null, output: "", noSandbox: sandbox.reason };
       const desk = realpathSync(cwd);
       tmp = mkdtempSync(join(realpathSync(tmpdir()), "cubicle-qa-"));
-      shell = sandbox.wrap(command, { desk, tmp, secrets: secretPaths() });
+      shell = sandbox.wrap(command, { desk, tmp, secrets: [...secretPaths(), ...existingPaths(this.privatePaths(this.root))] });
       Object.assign(env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp });
     }
     const cleanUp = () => {

@@ -137,7 +137,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         // Like a person: merge only once the task is ready for review (past its checks).
         readyToMerge: (url) => storeRef?.tasks().some((t) => t.prUrl === url && t.status === "review") ?? false,
       })
-    : await GitWorkspace.open(options.repoDir, config.baseBranch, deskEnv);
+    : await GitWorkspace.open(options.repoDir, config.baseBranch, deskEnv, Date.now, { privatePaths: (root) => repoPrivatePaths(root, readdirSync(root)) });
 
   // One office per repo, checked before anything else: a second would run the same team again on the same desks and state.
   const lock = demo ? null : lockOffice(join(workspace.root, ".cubicle"));
