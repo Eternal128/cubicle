@@ -13,6 +13,7 @@ import { allowRulesFor } from "../../shared/stack.js";
 import { api, HOSTED_DEMO } from "../data/client.js";
 import { Icon } from "../ui/Icon.js";
 import { Modal } from "../ui/Modal.js";
+import { duplicateServer, newServerName, type ServerDraft, serverDrafts, serversFrom } from "./settings-edits.js";
 
 type Tab = "team" | "spending" | "project" | "tools" | "office" | "setup";
 const TABS: [Tab, string][] = [
@@ -48,6 +49,7 @@ export function SettingsModal({
   const [form, setForm] = useState<Settings | null>(null);
   /** The settings as this window loaded them (or last saved them): what the form's edits are measured from. */
   const [loaded, setLoaded] = useState<Settings | null>(null);
+  const [servers, setServers] = useState<ServerDraft[]>([]);
   /** Bumped when Save brings in websites allowed elsewhere, so the list shows them. */
   const [sitesVersion, setSitesVersion] = useState(0);
   const [envVersion, setEnvVersion] = useState(0);
@@ -60,6 +62,7 @@ export function SettingsModal({
   const startFrom = (s: Settings) => {
     setForm(s);
     setLoaded(s);
+    setServers(serverDrafts(s.mcpServers));
   };
   useEffect(() => {
     void api.getSettings().then((s) => (s ? startFrom(s) : setError("Couldn't load the settings.")));
@@ -72,7 +75,7 @@ export function SettingsModal({
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!form) return;
-    const problemHere = maskedUnderNewName(loaded?.env, form.env);
+    const problemHere = maskedUnderNewName(loaded?.env, form.env) ?? duplicateServer(servers);
     if (problemHere) {
       setError(problemHere);
       setSaved(false);
@@ -82,7 +85,7 @@ export function SettingsModal({
     // Websites can be allowed while this window is open; the form's list would otherwise drop them.
     const latest = await api.getSettings();
     const sites = latest && loaded ? mergeSites(loaded.sandbox.allowedDomains, form.sandbox.allowedDomains, latest.sandbox.allowedDomains) : form.sandbox.allowedDomains;
-    const toSave = { ...form, sandbox: { ...form.sandbox, allowedDomains: sites } };
+    const toSave = { ...form, mcpServers: serversFrom(servers), sandbox: { ...form.sandbox, allowedDomains: sites } };
     // A variable is cleared only by name: the ones this window loaded that are no longer in the box.
     const clearEnv = removedEnvNames(loaded?.env, toSave.env);
     const problem = await api.saveSettings({ ...toSave, clearEnv });
@@ -249,7 +252,13 @@ export function SettingsModal({
           )}
           {tab === "tools" && (
             <>
-              <McpEditor servers={form.mcpServers} onChange={(mcpServers) => update({ mcpServers })} />
+              <McpEditor
+                list={servers}
+                onChange={(next) => {
+                  setSaved(false);
+                  setServers(next);
+                }}
+              />
               <EnvEditor key={envVersion} env={form.env ?? {}} onChange={(env) => update({ env })} />
             </>
           )}
@@ -498,12 +507,8 @@ function ProjectTab({ stack, allowed, onAllow }: { stack: ProjectStack | null; a
   );
 }
 
-type ServerDraft = { name: string; server: McpServer };
-
-function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; onChange: (servers: Record<string, McpServer>) => void }) {
-  const list: ServerDraft[] = Object.entries(servers).map(([name, server]) => ({ name, server }));
-  const commit = (next: ServerDraft[]) => onChange(Object.fromEntries(next.map((d) => [d.name, d.server])));
-  const set = (i: number, patch: Partial<ServerDraft>) => commit(list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
+function McpEditor({ list, onChange }: { list: ServerDraft[]; onChange: (list: ServerDraft[]) => void }) {
+  const set = (i: number, patch: Partial<ServerDraft>) => onChange(list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const toggleRole = (i: number, role: "lead" | "worker") => {
     const s = list[i]!.server;
     const roles = s.for.includes(role) ? s.for.filter((r) => r !== role) : [...s.for, role];
@@ -554,7 +559,7 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
               type="button"
               className="icon-btn"
               aria-label={`Remove ${d.name}`}
-              onClick={() => commit(list.filter((_, j) => j !== i))}
+              onClick={() => onChange(list.filter((_, j) => j !== i))}
             >
               <Icon name="x" />
             </button>
@@ -566,7 +571,7 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
           type="button"
           className="btn small"
           onClick={() =>
-            commit([...list, { name: `server${list.length + 1}`, server: { command: "", args: [], env: {}, for: ["worker"] } }])
+            onChange([...list, { name: newServerName(list, "server"), server: { command: "", args: [], env: {}, for: ["worker"] } }])
           }
         >
           Add a command
@@ -574,7 +579,7 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
         <button
           type="button"
           className="btn small"
-          onClick={() => commit([...list, { name: `remote${list.length + 1}`, server: { url: "https://", headers: {}, for: ["worker"] } }])}
+          onClick={() => onChange([...list, { name: newServerName(list, "remote"), server: { url: "https://", headers: {}, for: ["worker"] } }])}
         >
           Add a URL
         </button>

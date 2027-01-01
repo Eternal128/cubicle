@@ -14,6 +14,25 @@ async function openSettings(page: Page) {
   return settings;
 }
 
+test("naming an MCP server never replaces another one", async ({ page }) => {
+  const settings = await openSettings(page);
+  await settings.getByRole("tab", { name: "Tools and keys" }).click();
+  await settings.getByRole("button", { name: "Add a command" }).click();
+  const names = settings.getByLabel("Server name");
+  await names.first().fill("git");
+  await settings.getByLabel("git command", { exact: true }).fill("git-mcp --stdio");
+
+  await settings.getByRole("button", { name: "Add a command" }).click();
+  await names.nth(1).fill("");
+  await names.nth(1).pressSequentially("git");
+  await settings.getByRole("button", { name: "Save" }).click();
+  await expect(settings.getByText('Two MCP servers are called "git". Give each one its own name.')).toBeVisible();
+  await names.nth(1).press("End");
+  await names.nth(1).pressSequentially("hub");
+  await expect(names).toHaveCount(2);
+  await expect(settings.getByLabel("git command", { exact: true })).toHaveValue("git-mcp --stdio");
+});
+
 test("a window keeps focus inside, holds the office's shortcuts, and gives focus back", async ({ page }) => {
   const settings = await openSettings(page);
   await expect(settings.getByRole("button", { name: "Close (Esc)" })).toBeFocused();

@@ -1,0 +1,31 @@
+// The Settings window's edits, kept as you type them: MCP servers as rows, not
+// as a record by name. Turned into settings only when saving, so a half-typed
+// name never costs another server. Pure.
+import type { McpServer, Settings } from "../../shared/schemas.js";
+
+/** One row in the list of extra MCP servers. Two rows may share a name while you type; saving refuses it. */
+export interface ServerDraft {
+  name: string;
+  server: McpServer;
+}
+
+export function serverDrafts(servers: Settings["mcpServers"]): ServerDraft[] {
+  return Object.entries(servers).map(([name, server]) => ({ name, server }));
+}
+
+export function serversFrom(drafts: ServerDraft[]): Settings["mcpServers"] {
+  return Object.fromEntries(drafts.map((d) => [d.name, d.server]));
+}
+
+/** Saved by name, two servers called the same would leave only one. Returns the sentence to show, or null. */
+export function duplicateServer(drafts: ServerDraft[]): string | null {
+  const name = drafts.map((d) => d.name).find((n, i, all) => all.indexOf(n) !== i);
+  return name === undefined ? null : `Two MCP servers are called "${name}". Give each one its own name.`;
+}
+
+/** "server2": the first free name of this kind, counting from the list's length as people expect. */
+export function newServerName(drafts: ServerDraft[], kind: "server" | "remote"): string {
+  let n = drafts.length + 1;
+  while (drafts.some((d) => d.name === `${kind}${n}`)) n++;
+  return `${kind}${n}`;
+}
