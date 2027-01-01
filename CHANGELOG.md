@@ -2,6 +2,65 @@
 
 ## Unreleased
 
+### Before you upgrade
+- **Claude Code 2.1.334 or newer is required.** `cubicle doctor` and the start refuse older versions, because the walls around agents' file tools weren't checked on them. Update with `claude update`.
+- **The Agent SDK is now an optional install.** Only `"runtime": "agent-sdk"` needs it, and `cubicle doctor` gives the command. Everyone else gets a much smaller install.
+- **Cubicle refuses to start if git tracks anything in `.cubicle/`**, or if that folder is a link. If you committed `.cubicle/config.json` on purpose, take it out of git. The message says how.
+- Starting in a subfolder now uses the settings at the top of the repo.
+
+### Security
+- A repo you clone can't bring its own Cubicle settings, which could start programs or turn the sandbox off.
+- The office takes requests from a web page only when the page is the office itself. Another app on a localhost port is refused too.
+- Agents get new tool secrets at every start. An agent still in a turn from before a restart keeps its own.
+- The check for secrets before a push covers every commit, including binary files and merges. If it can't finish, nothing is pushed.
+- QA's sandboxed test run can't read your `.env` files or Cubicle's own secrets, and leaves nothing running.
+- With Codex, secrets for your extra MCP servers are kept out of the commands agents run.
+- Three packages with security advisories are updated.
+- SECURITY.md now says plainly that the office has no login, so run Cubicle on a machine only you use.
+
+### Fixed: what survives a restart
+- Spend is no longer counted again each time you reopen Cubicle.
+- Messages waiting for a paused, rate-limited or stopped agent are kept.
+- A saved office that can't be read is set aside and you're told. Before, an empty board silently replaced it.
+- Changes you make to `.cubicle/config.json` by hand are kept when you save Settings or allow a website.
+
+### Fixed: more tasks that got stuck for good
+- A checker that stops before reporting is told to finish, also after a pause, a stop or a restart.
+- Two tasks handed out at the same moment can't go to the same builder.
+- A task nobody holds (you closed its pull request, or its builder left) can be assigned again, dropped or marked done.
+- Work sent back to a builder who has left goes to the lead.
+- A ticket's pull request that couldn't be opened is tried again every minute.
+- Tasks can't be made to wait for each other in a circle, however long.
+- You can't mark a task done while someone is still building it.
+
+### Fixed: stopping agents
+- Stopping an agent always stops it, even just after it started or when it ignores the request.
+- An agent no longer looks busy for ever because of a server it left running.
+- After a reboot, Cubicle can't mistake another program for one of its agents, or for a second Cubicle.
+- Agents on the Agent SDK runtime wait out rate limits instead of stopping on an error.
+- A damaged file from an old run no longer keeps Cubicle from opening.
+- A message or ticket that's refused no longer starts a stopped team.
+
+### Fixed: git and GitHub
+- Cubicle gives up with a clear message when GitHub or your remote doesn't answer. It used to wait for good.
+- A desk is never cleared when git can't say whether it holds unsaved work.
+- Removing a test with an accent or a quote in its name is caught.
+- All the comments on a busy pull request are read, not only the first 100.
+
+### Fixed: the office
+- Settings asks before closing with unsaved changes. Naming an MCP server no longer deletes another one, and "Extra commands workers may run" can be typed, not only pasted. It also fits on a phone.
+- Each agent's drawer keeps its own message and console. Reopen it to find a command that's still running, and stop it.
+- A chat message you haven't sent is still there after you switch tabs. The chat keeps following past 300 messages, and stays put while you read back.
+- If part of the office doesn't load, you see a message and a Reload button instead of a blank page.
+- Cubicle says why when the team won't start or stop, a command won't stop, or pull requests can't be checked.
+- Cmd, Ctrl or Alt with a number no longer answers a question, and pinching over the office no longer zooms the whole page.
+- Windows keep keyboard focus inside and give it back. Labels for checkers and in the debrief are easier to read.
+
+### Releases
+- The job that publishes to npm no longer runs the code it publishes, and takes only tags that are on main.
+- Every change is tested on macOS and on Node.js 22.12, the oldest version supported, with the package installed as you would.
+- The package includes the licences of everything built into the office's page.
+
 ### Security: agents' file tools stay in their folder
 - Claude Code's file tools (Read, Edit, Write, Grep, Glob) run outside the OS sandbox, and Cubicle allowed them by bare name. So in 1.1.0 a builder could write a file anywhere you can, and any agent, the lead included, could read files outside its folder: `~/.ssh`, your repo's `.env`, and `.cubicle/secrets.json` with every agent's MCP token. A live run on Claude Code 2.1.334 confirmed it. Fixed.
 - Every agent now starts with Claude Code's settings that refuse file-tool writes and reads outside its working folder (its desk, or the repo for the lead). No allow rule can lift them, and they stay on with the sandbox off.
