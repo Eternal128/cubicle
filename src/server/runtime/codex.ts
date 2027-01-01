@@ -77,9 +77,13 @@ function tomlTable(entries: [string, string][]): string {
   return `{ ${entries.map(([k, v]) => `${tomlString(k)} = ${tomlString(v)}`).join(", ")} }`;
 }
 
-/** The name of the variable that carries one secret value for an extra MCP server. */
+/**
+ * The name of the variable that carries one secret value for an extra MCP
+ * server. It ends in _TOKEN because Codex hides variables named like that from
+ * the commands an agent runs (shell_environment_policy).
+ */
 function secretVar(server: string, index: number): string {
-  return `CUBICLE_MCP_${server.replace(/[^A-Za-z0-9]/g, "_").toUpperCase()}_${index}`;
+  return `CUBICLE_MCP_${server.replace(/[^A-Za-z0-9]/g, "_").toUpperCase()}_${index}_TOKEN`;
 }
 
 /**
@@ -91,6 +95,8 @@ function secretVar(server: string, index: number): string {
 export function mcpOverrides(
   request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { agent: Pick<TurnRequest["agent"], "role"> },
   extra: Record<string, McpServer> = {},
+  /** Variables you set for the agents themselves: their commands keep seeing these. */
+  configured: Record<string, string> = {},
 ): { args: string[]; env: Record<string, string> } {
   const args: string[] = [];
   const env: Record<string, string> = { [MCP_TOKEN_ENV]: request.mcpToken };
@@ -104,13 +110,17 @@ export function mcpOverrides(
   // `codex exec` cancels any tool call that asks for approval. Cubicle's server checks every call itself.
   set(`${cubicle}.default_tools_approval_mode`, tomlString("approve"));
 
+  const hidden = new Set<string>();
   for (const [name, server] of serversFor(request.agent.role, extra)) {
     const key = `mcp_servers.${name}`;
     if ("command" in server) {
       set(`${key}.command`, tomlString(server.command));
       if (server.args.length > 0) set(`${key}.args`, tomlArray(server.args));
       const names = Object.keys(server.env);
-      for (const variable of names) env[variable] = server.env[variable] ?? "";
+      for (const variable of names) {
+        env[variable] = server.env[variable] ?? "";
+        if (!(variable in configured)) hidden.add(variable);
+      }
       if (names.length > 0) set(`${key}.env_vars`, tomlArray(names));
     } else {
       set(`${key}.url`, tomlString(server.url));
@@ -121,6 +131,8 @@ export function mcpOverrides(
       if (headers.length > 0) set(`${key}.env_http_headers`, tomlTable(headers));
     }
   }
+  // These are for the server. Codex passes its whole environment on to commands, whatever a secret is called (DATABASE_URL).
+  if (hidden.size > 0) set("shell_environment_policy.exclude", tomlArray([...hidden].sort()));
   return { args, env };
 }
 
@@ -256,7 +268,7 @@ export class CodexRuntime implements AgentRuntime {
   }
 
   async *runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
-    const mcp = mcpOverrides(request, this.options.mcpServers);
+    const mcp = mcpOverrides(request, this.options.mcpServers, this.options.env);
     const writeDirs = readsOnly(request.agent.role) ? [] : gitWriteDirs(request.cwd);
     const args = codexArgs(request, mcp.args, this.options, writeDirs);
     const env = codexEnv(this.options.shellEnv ?? process.env, this.options.passEnv, this.options.env, mcp.env);
