@@ -481,6 +481,7 @@ function parseLines(text: string): Record<string, string> {
 
 function ProjectTab({ stack, allowed, onAllow }: { stack: ProjectStack | null; allowed: string[]; onAllow: (rule: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const rules = allowRulesFor(stack);
   return (
     <div className="project-tab">
@@ -533,12 +534,15 @@ function ProjectTab({ stack, allowed, onAllow }: { stack: ProjectStack | null; a
         disabled={busy}
         onClick={async () => {
           setBusy(true);
-          await api.detectStack();
+          setError(await api.detectStack());
           setBusy(false);
         }}
       >
         {busy ? "Looking…" : "Detect again"}
       </button>
+      <p role="status" className="error small">
+        {error}
+      </p>
     </div>
   );
 }

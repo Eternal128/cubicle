@@ -1,7 +1,7 @@
 // Settings and the other windows over the office: what you type stays, focus
 // stays inside, and closing never throws edits away without asking.
 import { expect, type Page, test } from "@playwright/test";
-import { HOSTED_URL } from "./ports.js";
+import { HOSTED_URL, PORT } from "./ports.js";
 
 test.use({ baseURL: HOSTED_URL });
 
@@ -93,4 +93,14 @@ test("a window keeps focus inside, holds the office's shortcuts, and gives focus
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: button })).toBeFocused();
   }
+});
+
+test("when looking at the stack again fails, Settings says why", async ({ page }) => {
+  await page.route("**/api/stack/detect", (route) => route.fulfill({ status: 500, json: { error: "Can't read package.json." } }));
+  await page.goto(`http://localhost:${PORT}/`); // the real server: the hosted demo has no requests to fail
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "Project" }).click();
+  await settings.getByRole("button", { name: "Detect again" }).click();
+  await expect(settings.getByText("Can't read package.json.")).toBeVisible();
 });
