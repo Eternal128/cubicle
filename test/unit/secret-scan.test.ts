@@ -50,6 +50,10 @@ describe("findSecrets", () => {
     expect(findSecrets(history)).toEqual([{ kind: "an AWS access key", file: "src/a.ts", line: 1 }]);
   });
 
+  it("reads an added line that looks like a file header", () => {
+    expect(findSecrets(patch("notes.diff", 1, [`+++ ${AWS}`]))).toEqual([{ kind: "an AWS access key", file: "notes.diff", line: 1 }]);
+  });
+
   it("says what and where, never the value", () => {
     const notice = secretsNotice([{ kind: "an AWS access key", file: "src/config.ts", line: 11 }]);
     expect(notice).toMatch(/^This branch adds what looks like a secret: an AWS access key in src\/config\.ts line 11\. Cubicle won't push it/);

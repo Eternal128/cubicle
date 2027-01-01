@@ -4,6 +4,7 @@
 // demo's pretend reviewer can leave a comment on the first PR, which then
 // merges only after the author pushes a fix.
 import type { Issue } from "../../shared/types.js";
+import { findSecrets, type SecretFinding } from "../core/secret-scan.js";
 import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 interface MemoryPullRequest {
@@ -283,9 +284,8 @@ export class MemoryWorkspace implements Workspace {
   /** Test helper: what each branch's commits add, as a patch (the pretend repo has no file contents). */
   readonly historyPatches = new Map<string, string>();
 
-  async branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
-    const patch = this.historyPatches.get(branch) ?? "";
-    return patch.length > maxChars ? { patch: patch.slice(0, maxChars), cut: true } : { patch, cut: false };
+  async branchSecrets(branch: string): Promise<SecretFinding[]> {
+    return findSecrets(this.historyPatches.get(branch) ?? "");
   }
 
   async runInDesk(workerName: string): Promise<{ exitCode: number | null; output: string; noSandbox?: string }> {
@@ -293,6 +293,9 @@ export class MemoryWorkspace implements Workspace {
     this.nextRuns.delete(workerName);
     return scripted ?? { exitCode: 0, output: " ✓ all tests passed (demo)" };
   }
+
+  /** Nothing runs in a pretend desk. */
+  close(): void {}
 
   async branchCommits(branch: string, from?: string): Promise<string[]> {
     const fork = this.forkedAt.get(branch);

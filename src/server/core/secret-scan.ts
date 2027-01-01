@@ -26,35 +26,64 @@ const PATTERNS: [kind: string, pattern: RegExp][] = [
 /** Documentation and test values announce themselves; real keys don't. */
 const PLACEHOLDER = /example|dummy|fake|sample|placeholder|redacted|x{6,}|0{8,}/i;
 
-export function findSecrets(patch: string): SecretFinding[] {
-  const found: SecretFinding[] = [];
-  let file = "";
-  let line: number | null = null;
-  for (const text of patch.split("\n")) {
-    if (text.startsWith("+++ ")) {
-      file = text.slice(4).replace(/^b\//, "");
-      line = null;
-      continue;
-    }
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
-    if (hunk) {
-      line = Number(hunk[1]);
-      continue;
+/**
+ * Reads a patch one line at a time, so a long history never has to fit in
+ * memory. Counts each hunk's lines: an added line that starts with "++ " looks
+ * like a file header, and would hide what's on it.
+ */
+export class PatchScan {
+  readonly found: SecretFinding[] = [];
+  private file = "";
+  private line: number | null = null;
+  private oldLeft = 0;
+  private newLeft = 0;
+
+  read(text: string): void {
+    if (text.startsWith("diff --")) this.oldLeft = this.newLeft = 0; // the next file: no line in a hunk starts like this
+    const inHunk = this.oldLeft > 0 || this.newLeft > 0;
+    if (!inHunk) {
+      if (text.startsWith("+++ ")) {
+        this.file = text.slice(4).replace(/^b\//, "").replace(/\t$/, ""); // git ends a name that has spaces with a tab
+        this.line = null;
+        return;
+      }
+      const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
+      if (hunk) {
+        this.oldLeft = Number(hunk[1] ?? 1);
+        this.line = Number(hunk[2]);
+        this.newLeft = Number(hunk[3] ?? 1);
+        return;
+      }
     }
     if (text.startsWith("+")) {
-      for (const [kind, pattern] of PATTERNS) {
-        const match = pattern.exec(text);
-        if (match && !PLACEHOLDER.test(match[0]) && !PLACEHOLDER.test(text)) {
-          if (!found.some((f) => f.kind === kind && f.file === file && f.line === line)) found.push({ kind, file, line });
-          break;
-        }
-      }
-      if (line !== null) line++;
-    } else if (!text.startsWith("-") && line !== null) {
-      line++; // a context line
+      this.check(text);
+      if (this.line !== null) this.line++;
+      this.newLeft--;
+    } else if (text.startsWith("-")) {
+      this.oldLeft--;
+    } else if (!text.startsWith("\\")) {
+      if (this.line !== null) this.line++; // a context line
+      this.oldLeft--;
+      this.newLeft--;
     }
   }
-  return found;
+
+  private check(text: string): void {
+    const { file, line } = this;
+    for (const [kind, pattern] of PATTERNS) {
+      const match = pattern.exec(text);
+      if (match && !PLACEHOLDER.test(match[0]) && !PLACEHOLDER.test(text)) {
+        if (!this.found.some((f) => f.kind === kind && f.file === file && f.line === line)) this.found.push({ kind, file, line });
+        break;
+      }
+    }
+  }
+}
+
+export function findSecrets(patch: string): SecretFinding[] {
+  const scan = new PatchScan();
+  for (const line of patch.split("\n")) scan.read(line);
+  return scan.found;
 }
 
 /** The refusal an agent gets: what and where, and how to fix it, never the value. */

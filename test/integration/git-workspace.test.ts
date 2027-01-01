@@ -1,13 +1,14 @@
 // The real git adapter against a throwaway repo on disk.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createTcpServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findSecrets } from "../../src/server/core/secret-scan.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { removedTests } from "../../src/server/core/spec.js";
 import { agentEnv } from "../../src/server/runtime/agent-env.js";
+import { repoPrivatePaths } from "../../src/server/runtime/claude-code.js";
 import { gitWriteDirs } from "../../src/server/runtime/codex.js";
 import { GitWorkspace, NO_HOOKS, githubRepoPath } from "../../src/server/workspace/git.js";
 
@@ -293,6 +294,63 @@ describe("GitWorkspace", () => {
       expect(existsSync(desk.path)).toBe(true);
     });
   });
+
+  it("keeps the desk when git can't say what's uncommitted in it", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/unreadable");
+    writeFileSync(join(desk.path, "work.js"), "hours of work\n");
+    git(repo, "config", "status.showUntrackedFiles", "nonsense"); // git status now fails; other commands don't read it
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/^Cubicle couldn't tell whether Ada's desk has uncommitted work, so it was left as it is/);
+    expect(readFileSync(join(desk.path, "work.js"), "utf8")).toBe("hours of work\n");
+  });
+
+  it.skipIf(process.platform === "win32")("doesn't let QA's sandboxed test command read the repo's private files", async () => {
+    // Out of the temp folder: the Linux sandbox empties /tmp, which would hide these files whatever the rules say.
+    const moved = mkdtempSync(join(process.cwd(), "node_modules", ".cubicle-git-"));
+    cpSync(repo, moved, { recursive: true });
+    rmSync(repo, { recursive: true, force: true });
+    repo = moved;
+    const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { privatePaths: (root) => repoPrivatePaths(root, [".env"]) });
+    await ws.createDesk("Margaret", "feat/qa-private");
+    writeFileSync(join(repo, ".env"), "ENV-SECRET\n"); // written after Cubicle opened
+    writeFileSync(join(repo, ".cubicle", "secrets.json"), "TOOL-SECRET\n");
+    mkdirSync(join(repo, ".cubicle", "runs"));
+    writeFileSync(join(repo, ".cubicle", "runs", "mcp.json"), "RUN-SECRET\n");
+    const run = await ws.runInDesk("Margaret", "cat ../../../.env ../../secrets.json ../../runs/mcp.json 2>/dev/null; cat ../../../README.md", 30_000, { sandbox: true });
+    if (!run.noSandbox) expect(run).toEqual({ exitCode: 0, output: "# test" }); // the rest of the repo stays readable
+  }, 30_000);
+
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /** Starts a process that ignores SIGTERM and writes its pid to `pid` once it does. */
+  const stubborn = `node -e "process.on('SIGTERM', () => {}); require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000)" > /dev/null 2>&1`;
+
+  it.skipIf(process.platform === "win32")("kills what a test run leaves behind, even if it ignores being asked", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Margaret", "feat/qa-stubborn");
+    const run = await ws.runInDesk("Margaret", `${stubborn} & until [ -s pid ]; do :; done; echo done`, 30_000);
+    expect(run).toEqual({ exitCode: 0, output: "done" });
+    const pid = Number(readFileSync(join(desk.path, "pid"), "utf8"));
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), 5_000);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("ends a test run when Cubicle closes, without calling it a result", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Margaret", "feat/qa-closing");
+    let settled = false;
+    void ws.runInDesk("Margaret", stubborn, 30_000).then(() => (settled = true));
+    await vi.waitFor(() => expect(readFileSync(join(desk.path, "pid"), "utf8")).not.toBe(""), 10_000);
+    const pid = Number(readFileSync(join(desk.path, "pid"), "utf8"));
+    ws.close();
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), 5_000);
+    expect(settled).toBe(false);
+  }, 30_000);
 
   it("lists only tracked changes when asked to leave untracked files out", async () => {
     const ws = await open(repo);
@@ -591,7 +649,6 @@ describe("GitWorkspace: a branch updated from origin's main", () => {
       expect(await ws.mergeBase("Ada")).toEqual({ conflicts: [] });
       expect(await ws.changedFiles("feat/reminders")).toEqual([expect.objectContaining({ path: "due.js" })]);
       expect((await ws.branchCommits("feat/reminders")).join("\n")).not.toMatch(/Co-Authored-By/);
-      expect((await ws.branchHistoryPatch("feat/reminders", 10_000)).patch).not.toContain("old.test.js");
     } finally {
       rmSync(remote, { recursive: true, force: true });
       rmSync(other, { recursive: true, force: true });
@@ -626,6 +683,46 @@ describe("GitWorkspace: what a branch changes", () => {
     expect(await ws.fileExists("tests/cart.test.ts")).toBe(true); // still on the base branch
     expect(await ws.fileExists("src/new.ts")).toBe(false); // only on the task's branch
     expect(await ws.fileExists("/etc/passwd")).toBe(false);
+  });
+});
+
+describe("GitWorkspace: a remote that never answers", () => {
+  it("gives up on a fetch and a push, and says so", async () => {
+    const sockets: Socket[] = [];
+    const silent = createTcpServer((socket) => sockets.push(socket)); // takes the connection, says nothing
+    await new Promise<void>((done) => silent.listen(0, "127.0.0.1", done));
+    try {
+      git(repo, "remote", "add", "origin", `git://127.0.0.1:${(silent.address() as AddressInfo).port}/shop.git`);
+      const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { limits: { fetchMs: 1_000, startMs: 20_000, pushMs: 1_000 } });
+      await ws.createDesk("Ada", "feat/offline"); // the fetch here is a bonus: the desk is made without it
+      await expect(ws.mergeBase("Ada")).rejects.toThrow(/no answer after 1 seconds\. Check the network/);
+      await expect(ws.openPullRequest("feat/offline", "T", "B")).rejects.toThrow(/^git push failed: no answer/);
+    } finally {
+      sockets.forEach((s) => s.destroy());
+      silent.close();
+    }
+  }, 10_000);
+});
+
+describe("GitWorkspace: file names git would put in quotes", () => {
+  it("gives them as they are, so the checks on paths see a removed test", async () => {
+    const name = 'tests/préç "x".test.ts';
+    mkdirSync(join(repo, "tests"), { recursive: true });
+    writeFileSync(join(repo, name), "test('a', () => {});\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "tests");
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/names");
+    const start = await ws.branchHead("feat/names");
+    git(desk.path, "rm", "-q", name);
+    git(desk.path, "commit", "-q", "-m", "Remove it");
+
+    const changes = await ws.changedFiles("feat/names");
+    expect(changes.map((c) => ({ ...c, path: c.path.normalize("NFC") }))).toEqual([{ status: "D", path: name.normalize("NFC") }]);
+    expect(removedTests(changes)).toHaveLength(1);
+    expect(await ws.changedBetween(start, "feat/names")).toEqual(changes);
+    writeFileSync(join(desk.path, "é.txt"), "x\n");
+    expect((await ws.uncommitted("Ada")).map((f) => f.normalize("NFC"))).toEqual(["é.txt"]);
   });
 });
 
@@ -685,8 +782,64 @@ describe("GitWorkspace: what a push would publish", () => {
     git(desk.path, "commit", "-q", "-am", "Read the key from the environment");
 
     expect((await ws.branchDiff("feat/config", 40_000)).patch).not.toContain(key); // the final diff looks clean
-    const { patch } = await ws.branchHistoryPatch("feat/config", 1_000_000);
-    expect(findSecrets(patch)).toEqual([{ kind: "an AWS access key", file: "config.js", line: 1 }]);
+    expect(await ws.branchSecrets("feat/config")).toEqual([{ kind: "an AWS access key", file: "config.js", line: 1 }]);
+  });
+
+  const KEY = ["AKIA", "Q7ZR".repeat(4)].join("");
+  const found = (file: string, line = 1) => ({ kind: "an AWS access key", file, line });
+
+  it("looks inside files git calls binary, whatever the file's name", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/binary");
+    writeFileSync(join(desk.path, "données.bin"), `\0\n${KEY}\n`);
+    writeFileSync(join(desk.path, ".gitattributes"), "*.txt binary\n");
+    writeFileSync(join(desk.path, "my notes.txt"), `${KEY}\n`);
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add files");
+    const secrets = await ws.branchSecrets("feat/binary");
+    expect(secrets).toHaveLength(2);
+    expect(secrets).toContainEqual(found("my notes.txt"));
+    expect(secrets).toContainEqual(expect.objectContaining({ line: 2, file: expect.stringMatching(/^donn.*es\.bin$/) as string }));
+  });
+
+  it("finds a key added while resolving a merge, and doesn't blame the branch for one main already has", async () => {
+    writeFileSync(join(repo, "config.js"), "one\ntwo\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "Add config");
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/merge");
+    writeFileSync(join(desk.path, "config.js"), "branch\ntwo\n");
+    git(desk.path, "commit", "-q", "-am", "Change config");
+    writeFileSync(join(repo, "config.js"), `main\ntwo\n${KEY}\n`);
+    git(repo, "commit", "-q", "-am", "Change it on main too");
+    await ws.mergeBase("Ada");
+    writeFileSync(join(desk.path, "config.js"), `both\ntwo\n${KEY}\n`); // the key here is main's own
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Merge main");
+    expect(await ws.branchSecrets("feat/merge")).toEqual([]);
+
+    writeFileSync(join(desk.path, "config.js"), `${KEY}\ntwo\n${KEY}\n`);
+    writeFileSync(join(desk.path, "new.bin"), `\0${KEY}\n`);
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "--amend", "--no-edit");
+    expect(await ws.branchSecrets("feat/merge")).toEqual([found("config.js"), found("new.bin")]);
+  });
+
+  it("scans a history of any size to the end", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/big");
+    writeFileSync(join(desk.path, "a-key.js"), `${KEY}\n`); // the oldest commit, so git log prints it last
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add key");
+    writeFileSync(join(desk.path, "package-lock.json"), `${"y".repeat(99)}\n`.repeat(180_000)); // 18 MB
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add lockfile");
+    expect(await ws.branchSecrets("feat/big")).toEqual([found("a-key.js")]);
+  }, 30_000);
+
+  it("throws when the history can't be read, instead of finding nothing", async () => {
+    const ws = await open(repo);
+    await expect(ws.branchSecrets("feat/no-such-branch")).rejects.toThrow(/^git .* failed/);
   });
 });
 
@@ -703,10 +856,12 @@ const comments = JSON.parse(readFileSync(join(dir, "comments.json"), "utf8"));
 const method = args.includes("--method") ? args[args.indexOf("--method") + 1] : "GET";
 const path = args.find((a) => a.startsWith("repos/"));
 const body = (args.find((a) => a.startsWith("body=")) ?? "").slice(5);
-if (method === "GET") process.stdout.write(JSON.stringify(comments));
+const page = Number(/[?&]page=(\\d+)/.exec(path)?.[1] ?? 1); // like GitHub: 100 at a time, oldest first
+if (method === "GET") process.stdout.write(JSON.stringify(path.includes("/issues/") ? comments.slice((page - 1) * 100, page * 100) : []));
 else if (method === "POST") comments.push({ id: 100 + comments.length, body });
 else if (method === "PATCH") comments.find((c) => c.id === Number(path.split("/").pop())).body = body;
-writeFileSync(join(dir, "comments.json"), JSON.stringify(comments));
+// Only after a change: Cubicle reads several lists at once, and one would find the file half-written.
+if (method !== "GET") writeFileSync(join(dir, "comments.json"), JSON.stringify(comments));
 `;
 
 describe.skipIf(process.platform === "win32")("GitWorkspace: the checks' evidence comment, through gh", () => {
@@ -753,6 +908,24 @@ describe.skipIf(process.platform === "win32")("GitWorkspace: the checks' evidenc
     ]);
     // -f, not -F: a body starting with @ is text, never a file to read.
     expect(writes[1]).toContain("-f");
+  });
+
+  it("opens without gh when gh never says whether it's signed in", async () => {
+    writeFileSync(join(ghDir, "gh"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+    const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { limits: { fetchMs: 60_000, startMs: 500, pushMs: 60_000 } });
+    expect(await ws.listIssues()).toBeNull();
+  }, 10_000);
+
+  it("reads past the first 100 comments: new feedback, and the comment to edit", async () => {
+    const many = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, body: `Comment ${i + 1}`, user: { login: "sam", type: "User" } }));
+    writeFileSync(join(ghDir, "comments.json"), JSON.stringify([...many, { id: 201, body: "<!-- mark --> old", user: { login: "sam", type: "User" } }]));
+    const ws = await GitWorkspace.open(repo);
+    const url = "https://github.com/acme/shop/pull/7";
+    const feedback = await ws.pullRequestFeedback(url);
+    expect(feedback).toHaveLength(201);
+    await ws.upsertPullRequestComment(url, "<!-- mark -->", "new <!-- mark -->");
+    expect(comments()).toHaveLength(201);
+    expect(comments().at(-1)?.body).toBe("new <!-- mark -->");
   });
 
   it("does nothing for a link that isn't a pull request", async () => {

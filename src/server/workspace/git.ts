@@ -9,7 +9,8 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import type { Issue } from "../../shared/types.js";
 import { checkOutsideReason } from "../core/pr-health.js";
-import { secretPaths, testSandbox } from "./test-sandbox.js";
+import { PatchScan, type SecretFinding } from "../core/secret-scan.js";
+import { existingPaths, secretPaths, testSandbox } from "./test-sandbox.js";
 import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
 const run = promisify(execFile);
@@ -28,14 +29,30 @@ export class CommandError extends Error {
   }
 }
 
-async function exec(cmd: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}): Promise<string> {
+/** How long a command that talks to GitHub (or another remote) may take. Cubicle's loops wait for it, so it must end. */
+export interface NetworkLimits {
+  /** A fetch, or one gh call. */
+  fetchMs: number;
+  /** Asking gh at start whether it's signed in: Cubicle can't open until it answers. Out of time counts as not signed in. */
+  startMs: number;
+  /** A push: longer, since your own pre-push hooks run in it. */
+  pushMs: number;
+}
+const NETWORK_LIMITS: NetworkLimits = { fetchMs: 2 * 60_000, startMs: 20_000, pushMs: 15 * 60_000 };
+
+/** `timeoutMs` 0 means no limit, for commands that stay on this machine. */
+async function exec(cmd: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}, timeoutMs = 0): Promise<string> {
   try {
-    const { stdout } = await run(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1", ...extraEnv } });
+    // No prompts: nobody would see git ask for a password here, and it would wait for one until the limit.
+    const env = { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", ...extraEnv };
+    const { stdout } = await run(cmd, args, { cwd, maxBuffer: 16 * 1024 * 1024, timeout: timeoutMs, env });
     if (cmd === "gh") pauseMs = 5 * 60_000;
     return stdout.trim();
   } catch (error) {
-    const e = error as { stderr?: string; message: string };
-    const stderr = e.stderr ?? e.message;
+    const e = error as { stderr?: string; message: string; killed?: boolean; code?: unknown };
+    // Killed with no error code of its own (output past maxBuffer has one): the time limit.
+    const timedOut = timeoutMs > 0 && e.killed === true && typeof e.code !== "string";
+    const stderr = timedOut ? `no answer after ${Math.round(timeoutMs / 1000)} seconds. Check the network, then try again.` : (e.stderr ?? e.message);
     if (cmd === "gh" && /rate limit|secondary rate|abuse detection/i.test(stderr)) {
       pausedUntil = Date.now() + pauseMs;
       pauseMs = Math.min(pauseMs * 2, 60 * 60_000);
@@ -43,6 +60,11 @@ async function exec(cmd: string, args: string[], cwd: string, extraEnv: Record<s
     throw new CommandError(`${cmd} ${args[0] ?? ""}`, stderr);
   }
 }
+
+/** Reading history for the secret scan: real objects, never a replacement ref an agent added, and names as they are. */
+const SCAN_GIT = ["--no-replace-objects", "-c", "core.quotePath=false"];
+/** --text: git would print only "Binary files differ" for a file with a NUL byte, or one .gitattributes calls binary. */
+const SCAN_PATCH = ["--patch", "--unified=0", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
 
 /**
  * For git commands Cubicle runs in (or into) a desk. A desk's branch is the
@@ -133,7 +155,22 @@ async function commonDirOf(root: string): Promise<string> {
  * environment, so git never reads the desk's .git file (or a commondir file) again.
  */
 export function deskGit(desk: TrustedDesk, ...args: string[]): Promise<string> {
-  return exec("git", [...NO_HOOKS, ...args], desk.path, { GIT_DIR: desk.gitDir, GIT_COMMON_DIR: desk.commonDir, GIT_WORK_TREE: desk.workTree });
+  return timedDeskGit(desk, 0, ...args);
+}
+
+/** deskGit with a time limit, for a fetch. */
+function timedDeskGit(desk: TrustedDesk, timeoutMs: number, ...args: string[]): Promise<string> {
+  return exec("git", [...NO_HOOKS, ...args], desk.path, { GIT_DIR: desk.gitDir, GIT_COMMON_DIR: desk.commonDir, GIT_WORK_TREE: desk.workTree }, timeoutMs);
+}
+
+export interface GitWorkspaceOptions {
+  /**
+   * Files in the repo QA's sandboxed test run can't read: Cubicle's own secrets and your .env files, as for the
+   * agents' commands. Asked before each run, so a new .env counts. The caller knows them; this adapter can't import the runtime's.
+   */
+  privatePaths?: (root: string) => string[];
+  /** Tests shorten these. */
+  limits?: NetworkLimits;
 }
 
 export class GitWorkspace implements Workspace {
@@ -149,7 +186,21 @@ export class GitWorkspace implements Workspace {
     private readonly commandEnv: () => Record<string, string>,
     private readonly rootCommonDir: string,
     private readonly now: () => number = Date.now,
+    private readonly limits: NetworkLimits = NETWORK_LIMITS,
+    private readonly privatePaths: (root: string) => string[] = () => [],
   ) {}
+
+  /** Ends each command runInDesk has under way. */
+  private readonly deskRuns = new Set<() => void>();
+
+  close(): void {
+    for (const abandon of this.deskRuns) abandon();
+    this.deskRuns.clear();
+  }
+
+  private gh(args: string[]): Promise<string> {
+    return exec("gh", args, this.root, {}, this.limits.fetchMs);
+  }
 
   /**
    * Opens the repo containing `dir`. Throws a readable error if it isn't one.
@@ -157,7 +208,8 @@ export class GitWorkspace implements Workspace {
    * shell minus its secrets, plus what you configured), since a desk holds
    * agent-written code. The caller builds it; this adapter can't import the runtime's.
    */
-  static async open(dir: string, baseBranch: string | undefined, commandEnv: () => Record<string, string>, now: () => number = Date.now): Promise<GitWorkspace> {
+  static async open(dir: string, baseBranch: string | undefined, commandEnv: () => Record<string, string>, now: () => number = Date.now, options: GitWorkspaceOptions = {}): Promise<GitWorkspace> {
+    const limits = options.limits ?? NETWORK_LIMITS;
     let root: string;
     try {
       root = await exec("git", ["rev-parse", "--show-toplevel"], dir);
@@ -171,12 +223,12 @@ export class GitWorkspace implements Workspace {
     const remotes = await exec("git", ["remote"], root).catch(() => "");
     const hasRemote = remotes.split("\n").includes("origin");
     const originUrl = hasRemote ? await exec("git", ["remote", "get-url", "origin"], root).catch(() => null) : null;
-    const hasGh = await exec("gh", ["auth", "status"], root).then(
+    const hasGh = await exec("gh", ["auth", "status"], root, {}, limits.startMs).then(
       () => true,
       () => false,
     );
     const rootCommonDir = await commonDirOf(root);
-    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv, rootCommonDir, now);
+    const workspace = new GitWorkspace(root, basename(root), baseBranch ?? head, hasRemote, originUrl, hasGh, commandEnv, rootCommonDir, now, limits, options.privatePaths);
     await workspace.hideCubicleDir();
     return workspace;
   }
@@ -293,17 +345,17 @@ export class GitWorkspace implements Workspace {
   private async catchUp(desk: TrustedDesk, branch: string) {
     if (!this.hasRemote) return;
     try {
-      await deskGit(desk, "fetch", "--quiet", "origin", branch);
+      await timedDeskGit(desk, this.limits.fetchMs, "fetch", "--quiet", "origin", branch);
       await deskGit(desk, "merge", "--ff-only", "--quiet", `origin/${branch}`);
     } catch {
-      // Not pushed yet, or diverged: leave the desk as it is.
+      // Not pushed yet, diverged, or the remote didn't answer: leave the desk as it is.
     }
   }
 
   async listIssues(): Promise<Issue[] | null> {
     if (!this.hasGh || !this.originUrl || !githubRepoPath(this.originUrl)) return null;
     try {
-      const out = await exec("gh", ["issue", "list", "--state", "open", "--limit", "30", "--json", ISSUE_FIELDS], this.root);
+      const out = await this.gh(["issue", "list", "--state", "open", "--limit", "30", "--json", ISSUE_FIELDS]);
       return parseIssues(out);
     } catch {
       return null;
@@ -313,7 +365,7 @@ export class GitWorkspace implements Workspace {
   async issue(number: number): Promise<Issue | null> {
     if (!this.hasGh || !Number.isInteger(number) || number < 1) return null;
     try {
-      const out = await exec("gh", ["issue", "view", String(number), "--json", `${ISSUE_FIELDS},state`], this.root);
+      const out = await this.gh(["issue", "view", String(number), "--json", `${ISSUE_FIELDS},state`]);
       const raw = JSON.parse(out) as { state?: string };
       return raw.state === "OPEN" ? (parseIssues(`[${out}]`)?.[0] ?? null) : null;
     } catch {
@@ -434,19 +486,18 @@ export class GitWorkspace implements Workspace {
    * the desk, if something can't be saved.
    */
   private async saveUncommitted(desk: TrustedDesk, workerName: string): Promise<string | null> {
-    const status = await deskGit(desk, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all").catch(() => null);
-    if (status === null) return null; // Not a working checkout any more: nothing git can save.
+    const status = await deskGit(desk, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all").catch((error: Error) => {
+      // Not "nothing to save": the folder can be full of work. (One with no working git link never gets here: it's moved aside.)
+      throw new Error(`Cubicle couldn't tell whether ${workerName}'s desk has uncommitted work, so it was left as it is (${error.message}). Fix or move ${desk.path} yourself, then try again.`);
+    });
     const branch = await deskGit(desk, "symbolic-ref", "-q", "--short", "HEAD").catch(() => null);
     const notes: string[] = [];
 
     if (!branch) {
       // Commits made on a detached HEAD would be unreachable once the desk goes.
       const ref = `refs/cubicle/saved/${workerName.toLowerCase()}-${Date.now()}`;
-      const head = await deskGit(desk, "rev-parse", "HEAD").catch(() => null);
-      if (head) {
-        await deskGit(desk, "update-ref", ref, head);
-        notes.push(`Its commits are kept at ${ref}.`);
-      }
+      await deskGit(desk, "update-ref", ref, await deskGit(desk, "rev-parse", "HEAD"));
+      notes.push(`Its commits are kept at ${ref}.`);
     }
 
     if (status !== "") {
@@ -511,7 +562,7 @@ export class GitWorkspace implements Workspace {
     if (!this.hasRemote) return null;
     // A commit id can't be an upstream, so --set-upstream only goes with the branch name.
     const args = tip ? ["origin", `${tip}:refs/heads/${branch}`] : ["--set-upstream", "origin", `${branch}:${branch}`];
-    await exec("git", ["push", ...args], this.root);
+    await exec("git", ["push", ...args], this.root, {}, this.limits.pushMs);
     if (!this.hasGh) {
       // Pushed, but no signed-in gh to open the PR: hand back GitHub's own "open a PR" page.
       const slug = this.originUrl ? githubRepoPath(this.originUrl) : null;
@@ -519,16 +570,12 @@ export class GitWorkspace implements Workspace {
       return { url: `https://github.com/${slug}/compare/${this.baseBranch}...${branch}?expand=1`, number: null, manual: true };
     }
     try {
-      const url = await exec(
-        "gh",
-        ["pr", "create", "--head", branch, "--base", this.baseBranch, "--title", title, "--body", body],
-        this.root,
-      );
+      const url = await this.gh(["pr", "create", "--head", branch, "--base", this.baseBranch, "--title", title, "--body", body]);
       return { url: url.split("\n").pop() ?? url, number: prNumber(url) };
     } catch (error) {
       // Already open (a retry after a push fix): return the existing PR.
       if (error instanceof CommandError && /already exists/i.test(error.stderr)) {
-        const url = await exec("gh", ["pr", "view", branch, "--json", "url", "--jq", ".url"], this.root);
+        const url = await this.gh(["pr", "view", branch, "--json", "url", "--jq", ".url"]);
         return { url, number: prNumber(url) };
       }
       throw error;
@@ -536,15 +583,24 @@ export class GitWorkspace implements Workspace {
   }
 
   async pullRequestState(url: string): Promise<PullRequestState> {
-    const state = await exec("gh", ["pr", "view", url, "--json", "state", "--jq", ".state"], this.root);
+    const state = await this.gh(["pr", "view", url, "--json", "state", "--jq", ".state"]);
     return state === "MERGED" ? "merged" : state === "CLOSED" ? "closed" : "open";
+  }
+
+  /** Every item of a GitHub API list. GitHub gives 100 at most at a time, oldest first, so the newest are on the last page. */
+  private async ghPages(path: string): Promise<unknown[]> {
+    const all: unknown[] = [];
+    for (let page = 1; ; page++) {
+      const items = z.array(z.unknown()).parse(JSON.parse(await this.gh(["api", `${path}?per_page=100&page=${page}`])));
+      all.push(...items);
+      if (items.length < 100) return all;
+    }
   }
 
   async pullRequestFeedback(url: string): Promise<ReviewItem[]> {
     const pr = parsePrUrl(url);
     if (!pr) return [];
-    const get = async (path: string) =>
-      JSON.parse(await exec("gh", ["api", `repos/${pr.owner}/${pr.repo}/${path}?per_page=100`], this.root)) as unknown;
+    const get = (path: string) => this.ghPages(`repos/${pr.owner}/${pr.repo}/${path}`);
     const [reviews, inline, comments] = await Promise.all([
       get(`pulls/${pr.number}/reviews`),
       get(`pulls/${pr.number}/comments`),
@@ -554,28 +610,26 @@ export class GitWorkspace implements Workspace {
   }
 
   async replyToPullRequest(url: string, body: string): Promise<void> {
-    await exec("gh", ["pr", "comment", url, "--body", body], this.root);
+    await this.gh(["pr", "comment", url, "--body", body]);
   }
 
   async upsertPullRequestComment(url: string, marker: string, body: string): Promise<void> {
     const pr = parsePrUrl(url);
     if (!pr) return;
     const repo = `repos/${pr.owner}/${pr.repo}`;
-    // The first 100 comments: Cubicle posts this one when the checks first pass, so it's near the top.
-    const comments = JSON.parse(await exec("gh", ["api", `${repo}/issues/${pr.number}/comments?per_page=100`], this.root)) as unknown;
-    const id = commentWith(comments, marker);
+    const id = commentWith(await this.ghPages(`${repo}/issues/${pr.number}/comments`), marker);
     // -f sends the body as a plain string (-F would read a value starting with @ as a file).
-    if (id !== null) await exec("gh", ["api", "--method", "PATCH", `${repo}/issues/comments/${id}`, "-f", `body=${body}`], this.root);
-    else await exec("gh", ["api", "--method", "POST", `${repo}/issues/${pr.number}/comments`, "-f", `body=${body}`], this.root);
+    if (id !== null) await this.gh(["api", "--method", "PATCH", `${repo}/issues/comments/${id}`, "-f", `body=${body}`]);
+    else await this.gh(["api", "--method", "POST", `${repo}/issues/${pr.number}/comments`, "-f", `body=${body}`]);
   }
 
   async pullRequestHealth(url: string): Promise<PullRequestHealth> {
-    const out = await exec("gh", ["pr", "view", url, "--json", "reviewDecision,mergeable,statusCheckRollup"], this.root);
+    const out = await this.gh(["pr", "view", url, "--json", "reviewDecision,mergeable,statusCheckRollup"]);
     return parseHealth(JSON.parse(out) as unknown);
   }
 
   async pullRequestChecks(url: string): Promise<PrCheck[]> {
-    const out = await exec("gh", ["pr", "view", url, "--json", "statusCheckRollup"], this.root);
+    const out = await this.gh(["pr", "view", url, "--json", "statusCheckRollup"]);
     return parseChecks(JSON.parse(out) as unknown);
   }
 
@@ -583,7 +637,7 @@ export class GitWorkspace implements Workspace {
     const path = this.deskPath(workerName);
     const base = this.hasRemote ? `origin/${this.baseBranch}` : this.baseBranch;
     const desk = await this.trustDesk(path, workerName);
-    if (this.hasRemote) await deskGit(desk, "fetch", "--quiet", "origin", this.baseBranch);
+    if (this.hasRemote) await timedDeskGit(desk, this.limits.fetchMs, "fetch", "--quiet", "origin", this.baseBranch);
     return this.mergeIn(desk, base, workerName);
   }
 
@@ -607,8 +661,8 @@ export class GitWorkspace implements Workspace {
   }
 
   private async unmerged(desk: TrustedDesk): Promise<string[]> {
-    const out = await deskGit(desk, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=all").catch(() => "");
-    return out.split("\n").filter(Boolean);
+    const out = await deskGit(desk, "diff", "--name-only", "-z", "--diff-filter=U", "--ignore-submodules=all").catch(() => "");
+    return out.split("\0").filter(Boolean);
   }
 
   /** Where a branch is checked out, if anywhere (the repo itself, or a worktree). */
@@ -634,7 +688,7 @@ export class GitWorkspace implements Workspace {
     }
     if (this.hasRemote) {
       // Made on GitHub already (from the ticket tracker, say): build on what's there.
-      const fetched = await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`], this.root).then(
+      const fetched = await exec("git", [...NO_HOOKS, "fetch", "--quiet", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`], this.root, {}, this.limits.fetchMs).then(
         () => true,
         () => false,
       );
@@ -699,7 +753,7 @@ export class GitWorkspace implements Workspace {
   }
 
   async changedBetween(from: string, to: string): Promise<FileChange[]> {
-    return parseNameStatus(await exec("git", ["diff", "--name-status", "-M", from, to], this.root));
+    return parseNameStatus(await exec("git", ["diff", "--name-status", "-z", "-M", from, to], this.root));
   }
 
   async fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>> {
@@ -718,9 +772,58 @@ export class GitWorkspace implements Workspace {
     return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
   }
 
-  async branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
-    const out = await exec("git", ["log", "--patch", "--no-color", "--format=", `${await this.compareBase()}..${branch}`], this.root).catch(() => "");
-    return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
+  async branchSecrets(branch: string): Promise<SecretFinding[]> {
+    const range = `${await this.compareBase()}..${branch}`;
+    const scan = new PatchScan();
+    await this.readGit(["log", "--no-merges", "--format=", ...SCAN_PATCH, "-M", range, "--"], (line) => scan.read(line));
+    const found = scan.found;
+    // git log shows no patch for a merge, and a key can come in while resolving one. Only what differs from every
+    // parent is the branch's own: the rest came from main, or from a commit scanned above.
+    const merges = await exec("git", [...SCAN_GIT, "rev-list", "--merges", "--parents", range, "--"], this.root);
+    for (const [merge = "", ...parents] of merges.split("\n").filter(Boolean).map((l) => l.split(" "))) {
+      const names = await exec("git", [...SCAN_GIT, "diff-tree", "-r", "-c", "--name-only", "--no-commit-id", "-z", merge], this.root);
+      const files = names.split("\0").filter(Boolean);
+      for (let i = 0; i < files.length; i += 200) {
+        const perParent: SecretFinding[][] = [];
+        for (const parent of parents) {
+          const one = new PatchScan();
+          await this.readGit(["--literal-pathspecs", "diff", ...SCAN_PATCH, "--no-renames", parent, merge, "--", ...files.slice(i, i + 200)], (line) => one.read(line));
+          perParent.push(one.found);
+        }
+        const same = (a: SecretFinding) => (b: SecretFinding) => a.kind === b.kind && a.file === b.file && a.line === b.line;
+        found.push(...(perParent[0] ?? []).filter((f) => perParent.every((p) => p.some(same(f))) && !found.some(same(f))));
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Runs git in the repo and hands over its output line by line, however much
+   * there is. Splits on \n alone: readline also splits on a lone \r, and the
+   * rest of an added line would then lose its "+". Throws unless git finished.
+   */
+  private readGit(args: string[], onLine: (line: string) => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const child = spawn("git", [...SCAN_GIT, ...args], { cwd: this.root, stdio: ["ignore", "pipe", "pipe"] });
+      let rest: string[] = []; // pieces of the line still coming: one line of a minified file can be many megabytes
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        const lines = chunk.split("\n");
+        rest.push(lines.shift() ?? "");
+        if (lines.length === 0) return;
+        onLine(rest.join(""));
+        rest = [lines.pop() ?? ""];
+        lines.forEach(onLine);
+      });
+      child.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4000)));
+      child.on("error", reject);
+      child.on("close", (code) => {
+        if (code !== 0) return reject(new CommandError(`git ${args[0]}`, stderr));
+        if (rest.length > 0) onLine(rest.join(""));
+        resolve();
+      });
+    });
   }
 
   async runInDesk(workerName: string, command: string, timeoutMs: number, options: { sandbox?: boolean } = {}): Promise<{ exitCode: number | null; output: string; noSandbox?: string }> {
@@ -736,7 +839,7 @@ export class GitWorkspace implements Workspace {
       if (!sandbox.ok) return { exitCode: null, output: "", noSandbox: sandbox.reason };
       const desk = realpathSync(cwd);
       tmp = mkdtempSync(join(realpathSync(tmpdir()), "cubicle-qa-"));
-      shell = sandbox.wrap(command, { desk, tmp, secrets: secretPaths() });
+      shell = sandbox.wrap(command, { desk, tmp, secrets: [...secretPaths(), ...existingPaths(this.privatePaths(this.root))] });
       Object.assign(env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp });
     }
     const cleanUp = () => {
@@ -759,6 +862,9 @@ export class GitWorkspace implements Workspace {
       const done = (exitCode: number | null, extra = "") => {
         if (settled) return;
         settled = true;
+        this.deskRuns.delete(abandon);
+        // Whatever the tests left that ignored SIGTERM: it would go on writing in a desk someone else gets next.
+        if (group) kill("SIGKILL");
         clearTimeout(timer);
         clearTimeout(hard);
         try {
@@ -768,6 +874,19 @@ export class GitWorkspace implements Workspace {
         }
         resolve({ exitCode, output: `${output}${extra}`.trim().split("\n").slice(-40).join("\n") });
       };
+      // Cubicle is closing. Never settles the run: the next start finds it unfinished and has QA report again.
+      const abandon = () => {
+        settled = true;
+        kill("SIGKILL");
+        clearTimeout(timer);
+        clearTimeout(hard);
+        try {
+          cleanUp();
+        } catch {
+          // As above.
+        }
+      };
+      this.deskRuns.add(abandon);
       child.stdout.on("data", keep);
       child.stderr.on("data", keep);
       let hard: ReturnType<typeof setTimeout> | undefined;
@@ -789,26 +908,32 @@ export class GitWorkspace implements Workspace {
   async uncommitted(workerName: string, options: { untracked?: boolean } = {}): Promise<string[]> {
     const path = this.deskPath(workerName);
     const desk = await this.trustDesk(path, workerName);
-    const out = await deskGit(desk, "status", "--porcelain", `--untracked-files=${options.untracked === false ? "no" : "all"}`, "--ignore-submodules=all");
+    const out = await deskGit(desk, "status", "--porcelain", "-z", "--no-renames", `--untracked-files=${options.untracked === false ? "no" : "all"}`, "--ignore-submodules=all");
     // exec trims, so the first line may have lost its leading space: drop the status column by pattern.
-    return out ? out.split("\n").map((l) => l.replace(/^\s*\S{1,2}\s+/, "")) : [];
+    return out.split("\0").filter(Boolean).map((l) => l.replace(/^\s*\S{1,2}\s+/, ""));
   }
 
   async changedFiles(branch: string): Promise<FileChange[]> {
-    const out = await exec("git", ["diff", "--name-status", "-M", `${await this.compareBase()}...${branch}`], this.root);
+    const out = await exec("git", ["diff", "--name-status", "-z", "-M", `${await this.compareBase()}...${branch}`], this.root);
     return parseNameStatus(out);
   }
 }
 
-/** `git diff --name-status -M` output → file changes. Renames have two paths: from, then to. */
+/**
+ * `git diff --name-status -z -M` output → file changes. Renames have two paths:
+ * from, then to. With -z the names are as they are: without it git puts a name
+ * with an accent or a quote in quotes, and then no check on paths matches it.
+ */
 export function parseNameStatus(out: string): FileChange[] {
-  return out
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [status = "", a = "", b] = line.split("\t");
-      return status.startsWith("R") || status.startsWith("C") ? { status, from: a, path: b ?? a } : { status, path: a };
-    });
+  const fields = out.split("\0");
+  const changes: FileChange[] = [];
+  for (let i = 0; i + 1 < fields.length; ) {
+    const status = fields[i++]!;
+    const path = fields[i++]!;
+    if (/^[RC]/.test(status)) changes.push({ status, from: path, path: fields[i++] ?? path });
+    else changes.push({ status, path });
+  }
+  return changes;
 }
 
 // A field we can't read is left out, never the whole check: a failure stays a failure.
