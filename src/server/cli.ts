@@ -16,7 +16,7 @@ import { readHistory, writeCsvFiles } from "./report-files.js";
 import { type CheckOptions, formatChecks, runChecks } from "./doctor.js";
 import { realOffice, removeServerFile, writeServerFile } from "./bridge/office.js";
 import { createTeamBridge } from "./bridge/team-bridge.js";
-import { logError, setLogFile } from "./log.js";
+import { logUnexpected, setLogFile } from "./log.js";
 import { refuseForeignFolder, repoRoot } from "./own-folder.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -169,9 +169,7 @@ async function main() {
   // So `cubicle mcp` (your Claude Code) can find this office.
   if (!demo) writeServerFile(app.workspace.root, { url: app.url, pid: process.pid, instance: app.instance });
 
-  // A bug in one request or turn should be logged, not take the whole team down.
-  process.on("unhandledRejection", (reason) => logError("unhandled rejection", reason));
-  process.on("uncaughtException", (error) => logError("uncaught exception", error));
+  logUnexpected();
 
   let closing = false;
   const shutdown = async () => {
