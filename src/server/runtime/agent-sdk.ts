@@ -149,17 +149,17 @@ export class AgentSdkRuntime implements AgentRuntime {
     // The SDK yields the same messages the CLI prints as stream-json, so the same parser reads them.
     const parser = new StreamParser(request.cwd);
     let done: Extract<AgentEvent, { type: "done" }> | null = null;
-    let failed: string | null = null;
+    let failed: Extract<AgentEvent, { type: "error" }> | null = null;
     try {
       for await (const message of run({ prompt: request.prompt, options })) {
         for (const event of parser.feed(JSON.stringify(message))) {
           if (event.type === "done") done = event;
-          else if (event.type === "error") failed = event.message;
+          else if (event.type === "error") failed = event;
           else if (event.type !== "input_echo") yield event;
         }
       }
     } catch (error) {
-      failed ??= error instanceof Error ? error.message.split("\n")[0]?.slice(0, 300) || "The Agent SDK stopped." : "The Agent SDK stopped.";
+      failed ??= { type: "error", message: (error instanceof Error && error.message.split("\n")[0]?.slice(0, 300)) || "The Agent SDK stopped." };
     } finally {
       request.signal.removeEventListener("abort", stop);
       clearTimeout(limit);
@@ -170,8 +170,10 @@ export class AgentSdkRuntime implements AgentRuntime {
       yield done;
       return;
     }
-    const message = request.signal.aborted ? "Stopped" : timedOut ? `Stopped after ${MAX_TURN_MS / 60_000} minutes.` : (failed ?? "The turn ended without a result.");
-    yield { type: "error", message };
+    const message = request.signal.aborted ? "Stopped" : timedOut ? `Stopped after ${MAX_TURN_MS / 60_000} minutes.` : (failed?.message ?? "The turn ended without a result.");
+    // A rate limit goes along, so the agent waits for the reset instead of stopping on an error.
+    const rateLimit = !request.signal.aborted && !timedOut && failed?.rateLimit ? { rateLimit: failed.rateLimit } : {};
+    yield { type: "error", message, ...rateLimit };
     // No result means no session total: report this turn as $0 rather than a total of $0,
     // which would reset the session's running cost and count earlier turns again next time.
     yield done ? { ...done, summary: null } : { type: "done", costUsd: 0, summary: null };

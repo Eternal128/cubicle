@@ -154,6 +154,17 @@ describe("AgentSdkRuntime", () => {
     ]);
   });
 
+  it("passes a rate limit on, with its reset time, so the agent waits instead of failing", async () => {
+    const { query } = fake([
+      msg({ type: "system", subtype: "init", session_id: SESSION }),
+      msg({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1_900_000_000 } }),
+      msg({ type: "assistant", error: "rate_limit", message: { content: [{ type: "text", text: "You've hit your limit" }] } }),
+      msg({ type: "result", subtype: "success", is_error: true, total_cost_usd: 0.1, result: "You've hit your limit", session_id: SESSION }),
+    ]);
+    const events = await collect(new AgentSdkRuntime({ query, shellEnv, skillsSource: "/nowhere" }).runTurn(turn("worker")));
+    expect(events).toContainEqual({ type: "error", message: "You've hit your limit", rateLimit: { resetsAt: 1_900_000_000 } });
+  });
+
   it("turns an SDK exception into an error the reader can act on", async () => {
     const { query } = fake(() =>
       (async function* () {
