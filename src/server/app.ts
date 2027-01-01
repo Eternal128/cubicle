@@ -99,7 +99,7 @@ export { initialState } from "./core/team.js";
 
 /** Listens on `port`, or the next free one (up to 20 tries) if it's taken. 0 picks any. */
 export async function listenOnFreePort(server: Server, port: number): Promise<void> {
-  const tries = port === 0 ? 1 : 20;
+  const tries = port === 0 ? 1 : Math.min(20, 65536 - port); // 65535 is the last port there is
   for (let i = 0; i < tries; i++) {
     try {
       await new Promise<void>((resolve, reject) => {
@@ -113,7 +113,7 @@ export async function listenOnFreePort(server: Server, port: number): Promise<vo
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || i === tries - 1) {
         throw (error as NodeJS.ErrnoException).code === "EADDRINUSE"
-          ? new Error(`Ports ${port} to ${port + tries - 1} are all in use. Pass a different one with --port.`)
+          ? new Error(`${tries === 1 ? `Port ${port} is` : `Ports ${port} to ${port + tries - 1} are all`} in use. Pass a different one with --port.`)
           : error;
       }
     }

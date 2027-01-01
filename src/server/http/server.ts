@@ -393,7 +393,13 @@ function serveStatic(res: ServerResponse, webRoot: string | null, pathname: stri
     return;
   }
   const root = resolve(webRoot);
-  let file = normalize(join(root, decodeURIComponent(pathname)));
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    throw new HttpError(400, "That address isn't a valid URL");
+  }
+  let file = normalize(join(root, path));
   if (!file.startsWith(root)) throw new HttpError(403, "Forbidden");
   if (!existsSync(file) || statSync(file).isDirectory()) file = join(root, "index.html"); // SPA fallback
   const immutable = file.includes(`${join(root, "assets")}`);

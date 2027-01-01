@@ -64,6 +64,15 @@ describe("HTTP API", () => {
     for (const site of ["same-origin", "none", undefined]) expect(await get("/api/setup", site), String(site)).toBe(200);
   });
 
+  it("answers 400 to an address that isn't a valid URL", async () => {
+    const server = createHttpServer({ store: app.store, tools: app.tools, orchestrator: app.orchestrator, webRoot: "src/web", authorizeMcp: () => false });
+    await listenOnFreePort(server, 0);
+    const { port } = server.address() as { port: number };
+    expect((await fetch(`http://localhost:${port}/%ZZ`)).status).toBe(400);
+    await new Promise((done) => server.close(done));
+    server.closeAllConnections();
+  });
+
   it("validates bodies", async () => {
     const res = await fetch(url("/api/messages"), { method: "POST", body: JSON.stringify({ text: "" }) });
     expect(res.status).toBe(400);
@@ -255,6 +264,14 @@ describe("the port", () => {
 });
 
 describe("listenOnFreePort", () => {
+  it("says so when the last port there is is taken", async () => {
+    const { createServer } = await import("node:http");
+    const first = createServer();
+    await listenOnFreePort(first, 65535).catch(() => undefined); // someone else may have it: taken all the same
+    await expect(listenOnFreePort(createServer(), 65535)).rejects.toThrow("Port 65535 is in use. Pass a different one with --port.");
+    first.close();
+  });
+
   it("moves to the next port when one is taken", async () => {
     const { createServer } = await import("node:http");
     const { listenOnFreePort } = await import("../../src/server/app.js");
