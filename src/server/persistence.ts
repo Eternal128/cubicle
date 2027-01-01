@@ -1,13 +1,15 @@
 // The server's Persistence: the latest state in .cubicle/state.json
-// (rewritten atomically), and every event appended to .cubicle/events.jsonl.
+// (rewritten atomically, and set aside under another name if it can't be read
+// back, never written over), and every event appended to .cubicle/events.jsonl.
 // The event log is rotated past a size (events-<time>.jsonl), keeping the
 // newest few, so a long-running repo doesn't fill the disk. Replay reads the
 // newest few megabytes back, across a rotation if the current log is short.
 import { planMarkdown } from "./core/plan.js";
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Persistence } from "./core/store.js";
-import type { HistoryEvent, TeamState } from "../shared/types.js";
+import { parseSavedState } from "./saved-state.js";
+import type { Persistence, SavedState } from "./core/store.js";
+import type { HistoryEvent } from "../shared/types.js";
 
 /** Rotate events.jsonl once it's this big. */
 export const ROTATE_BYTES = 32 * 1024 * 1024;
@@ -25,6 +27,8 @@ export class FilePersistence implements Persistence {
   private readonly statePath: string;
   private readonly eventsPath: string;
   private appends = 0;
+  /** What to tell the user when load() had to set the saved state aside. */
+  notice: string | null = null;
 
   constructor(
     private readonly dir: string,
@@ -34,12 +38,21 @@ export class FilePersistence implements Persistence {
     this.eventsPath = join(dir, "events.jsonl");
   }
 
-  load(): Partial<TeamState> | null {
+  load(): Partial<SavedState> | null {
     if (!existsSync(this.statePath)) return null;
-    return JSON.parse(readFileSync(this.statePath, "utf8")) as Partial<TeamState>;
+    const json = readFileSync(this.statePath, "utf8"); // no permission, a bad disk: that stops the start, the file may be fine
+    try {
+      return parseSavedState(json);
+    } catch (error) {
+      // The next save would replace it, and it may hold a whole board: keep it, and say so.
+      const kept = `state.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+      renameSync(this.statePath, join(this.dir, kept));
+      this.notice = `Cubicle couldn't read its saved state (${(error as Error).message}), so the board and chat start empty. The old file is kept as .cubicle/${kept}, and the team's branches and desks are untouched.`;
+      return null;
+    }
   }
 
-  save(state: TeamState): void {
+  save(state: SavedState): void {
     mkdirSync(this.dir, { recursive: true });
     const tmp = `${this.statePath}.tmp`;
     writeFileSync(tmp, JSON.stringify(state, null, 2));

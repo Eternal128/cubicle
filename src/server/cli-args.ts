@@ -95,8 +95,8 @@ export function parseCli(argv: string[], cwd: string): CliCommand {
     request = parsed.data;
   }
 
-  const port = Number(values.port);
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("--port must be a number from 0 to 65535.");
+  const port = /^\d+$/.test(values.port) ? Number(values.port) : NaN; // Number("") is 0, which means "any port"
+  if (!(port <= 65535)) throw new Error("--port must be a number from 0 to 65535.");
   const workers = values.workers === undefined ? undefined : Number(values.workers); // .cubicle/config.json's schema checks it
 
   const branch = values.branch?.trim() || null;

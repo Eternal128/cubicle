@@ -23,7 +23,7 @@ npm test
 npm run build && npm run build:demo && npm run e2e
 ```
 
-All must pass. CI runs the same checks. The browser test needs both builds: it runs the app in demo mode and the hosted demo.
+All must pass. CI runs the same checks on Linux, and the tests on macOS and the oldest Node.js we support. The browser test needs both builds: it runs the app in demo mode and the hosted demo.
 
 It uses your installed Google Chrome. Without Chrome, install Playwright's Chromium once and run it the way CI does:
 
@@ -46,8 +46,8 @@ The full rules are in [`AGENTS.md`](AGENTS.md), for people and AI assistants ali
 ## Releasing
 
 1. Bump `version` in `package.json`, and rename the changelog's `## Unreleased` heading to the version (`## 1.2.3`), with a new empty `## Unreleased` above it.
-2. Run `npm run check:desk-walls` with the latest Claude Code. It checks, against the real CLI, that agents' file tools can't leave their folder (about $0.03).
+2. Run `npm run check:desk-walls` with the latest Claude Code. It checks, against the real CLI, that agents' file tools can't leave their folder (about $0.03). `MIN_CLAUDE_CODE` in `src/server/doctor.ts` is the oldest version this check has passed on: raise it if a fix depends on a newer one.
 3. Merge to `main`, then tag: `git tag v1.2.3 && git push origin v1.2.3`.
-4. The release workflow tests, packs and smoke-tests the package, publishes it to npm (with provenance), and publishes a GitHub Release with the package attached and that version's changelog section as the notes.
+4. The release workflow runs all of CI on the tagged commit, packs the package, installs it in an empty folder and opens the demo (`scripts/smoke-package.mjs`). Then, if the commit is on `main`, it publishes it to npm (with provenance), and publishes a GitHub Release with the package attached and that version's changelog section as the notes.
 
-Publishing uses npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers): no token is stored anywhere. npm trusts this repository's `release.yml` workflow directly, set up once on npmjs.com under **cubicle-ai → Settings → Trusted publisher**: GitHub Actions, user `Eternal128`, repository `cubicle`, workflow `release.yml`, no environment. If that setting is missing or doesn't match, the publish step fails and no GitHub Release is made.
+Publishing uses npm's [trusted publishing](https://docs.npmjs.com/trusted-publishers): no token is stored anywhere. npm trusts this repository's `release.yml` workflow directly, set up once on npmjs.com under **cubicle-ai → Settings → Trusted publisher**: GitHub Actions, user `Eternal128`, repository `cubicle`, workflow `release.yml`, no environment. If that setting is missing or doesn't match, the publish step fails and no GitHub Release is made. Only the publishing jobs in `release.yml` hold publish rights, and they run none of this repo's code: keep it that way when you edit it.

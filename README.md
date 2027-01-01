@@ -47,7 +47,7 @@ npx cubicle-ai "Add a CONTRIBUTING.md with setup, test and PR steps"
 | --- | --- | --- | --- |
 | [Node.js](https://nodejs.org) | 22.12 or newer | `node --version` | [nodejs.org](https://nodejs.org), or `brew install node` on macOS |
 | Git | any recent | `git --version` | Comes with macOS (Xcode tools) and most Linux; else [git-scm.com](https://git-scm.com) |
-| [Claude Code](https://claude.com/claude-code) | latest | `claude --version` | `npm install -g @anthropic-ai/claude-code`, then run `claude` once to sign in |
+| [Claude Code](https://claude.com/claude-code) | 2.1.334 or newer | `claude --version` | `npm install -g @anthropic-ai/claude-code`, then run `claude` once to sign in |
 | [GitHub CLI](https://cli.github.com) | optional | `gh auth status` | `brew install gh` or [cli.github.com](https://cli.github.com), then `gh auth login` |
 
 Claude Code is the team's brain: every agent is a Claude Code session, on your Claude plan or API key. The GitHub CLI is optional: with it, finished work arrives as pull requests; without it, it waits on local branches for you.
@@ -293,7 +293,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
 | `rateLimitMaxWaitHours` | 6 | An agent stopped by a Claude plan rate limit waits for the reset and carries on. If the reset is further off than this, or unknown, Cubicle asks you |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. Click the spend in the top bar to see each agent against it, and what each task cost |
-| `qa`, `reviewer`, `security`, `accessibility`, `performance` | not hired | The checkers. `{ "enabled": true }` hires one; `name` and `model` are optional |
+| `qa`, `reviewer`, `security`, `accessibility`, `performance` | all on | The checkers. `{ "enabled": false }` turns one off. To set a `name` or `model`, keep `"enabled": true` next to it: without it, the checker is off |
 | `testCommand` | the detected test command | The command Cubicle runs to check QA's work. Builders and QA may run it, and the detected test, lint, type-check and build commands, when each is a plain command |
 | `workerAllowedTools` | none | Extra commands builders may run, beyond the project's own (for example `Bash(make e2e:*)`) |
 | `baseBranch` | your current branch | Where new branches start from |
@@ -334,8 +334,9 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 Claude Code uses your Claude plan. To pay with an Anthropic API key instead (API credits, or billing by the token), run the team through the Agent SDK:
 
 1. Create a key at [platform.claude.com](https://platform.claude.com/settings/keys) and set it in the shell you start Cubicle from: `export ANTHROPIC_API_KEY=...`
-2. In `.cubicle/config.json`, add `"runtime": "agent-sdk"`.
-3. Run `cubicle doctor`. It checks for the key instead of Claude Code.
+2. Install the Agent SDK next to Cubicle: `npm install -g @anthropic-ai/claude-agent-sdk@0.3.335`. It's about 400 MB, so Cubicle doesn't bring it along. With `npx`, start Cubicle with `npx -p cubicle-ai -p @anthropic-ai/claude-agent-sdk@0.3.335 cubicle` instead.
+3. In `.cubicle/config.json`, add `"runtime": "agent-sdk"`.
+4. Run `cubicle doctor`. It checks for the SDK and the key instead of Claude Code.
 
 It's the same Claude Code, with the same tools, sandbox and checks. Two differences: turns stop when Cubicle closes, and a message sent mid-turn waits for the next turn. See [ADR 025](docs/decisions/025-agent-sdk-runtime.md).
 
@@ -463,6 +464,7 @@ It's built and tested on macOS and Linux. Windows hasn't been tested yet, and re
 | A task stays "In review" after you merge | Cubicle checks GitHub every minute. Click **Check PRs** on the task board to check right away |
 | An agent asks you to raise its budget | Raise **Budget per agent** in Settings (<kbd>,</kbd>) |
 | Agents won't start: "Sandbox is required" | Claude Code's sandbox can't run here. On Linux install `bubblewrap` and `socat` (`cubicle doctor` gives the command); on Windows use WSL2. Or turn the sandbox off in Settings |
+| "This repo has Cubicle's own files committed to git" | The repo came with a `.cubicle/` folder. Its settings could start programs on your machine, so Cubicle doesn't read it. The message gives the command to delete it, or to take it out of git if it's yours |
 | Something else | Look in `.cubicle/cubicle.log`, and please [open an issue](https://github.com/Eternal128/cubicle/issues) |
 
 </details>
@@ -483,8 +485,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [AGENTS.md](AGENTS.
 
 ## Roadmap
 
-- [ ] **Cost per task:** what each task and merged PR cost
-- [ ] **Start from a GitHub issue,** and close it with the PR
 - [ ] **Docker sandboxes:** run each agent in its own container
 - [ ] **More brains:** other coding agents behind the same runtime interface (Codex is in, [experimental](#using-codex-instead-of-claude-code-experimental))
 - [ ] **Windows support,** tested in CI

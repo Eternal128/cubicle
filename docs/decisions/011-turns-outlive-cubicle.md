@@ -21,7 +21,7 @@ Cubicle follows `out.jsonl`. On close it stops reading without stopping the runn
 
 No tmux: the runner is plain Node, so it works anywhere Cubicle does, and the structured events the office runs on survive.
 
-Agents' MCP secrets are saved in `.cubicle/secrets.json` (mode 0600) so a turn that outlives a restart still authenticates.
+Agents' MCP secrets are saved in `.cubicle/secrets.json` (mode 0600) so a turn that outlives a restart still authenticates. At start, every agent that isn't in such a turn gets a new one.
 
 ## Consequences
 Closing Cubicle no longer throws away work in progress. While Cubicle is closed, agents can still code, test and commit, but its tools don't answer. Claude Code doesn't reconnect to an MCP server within a turn, so the agent finishes what it can and ends the turn; on restart Cubicle reminds it to open its PR. Checked live with real Claude Code: Ada committed `divide(a, b)` while Cubicle was closed, and opened the PR after the restart.

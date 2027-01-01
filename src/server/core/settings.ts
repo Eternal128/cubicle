@@ -1,7 +1,7 @@
 // Changing the team while Cubicle runs: who's added, who leaves, who
 // changes specialty or model. Pure, so the rules are unit-tested; the store
 // and orchestrator apply the result.
-import { configSchema, type CubicleConfig, DEFAULT_SANDBOX, type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
+import { configSchema, type CubicleConfig, DEFAULT_SANDBOX, type McpServer, SECRET_MASK, type Settings, settingsBody } from "../../shared/schemas.js";
 import type { Agent, Task } from "../../shared/types.js";
 import type { AgentRuntime } from "../runtime/types.js";
 import type { Orchestrator } from "./orchestrator.js";
@@ -143,16 +143,14 @@ export function unmask(settings: Settings, previous: Pick<CubicleConfig, "mcpSer
   return { ...rest, mcpServers: servers, env: mergeEnv(settings.env, settings.clearEnv, previous.env) };
 }
 
+/** What the Settings window decides. Every other config field is kept as it is, new ones included. */
+const EDITED = new Set(["workers", ...Object.keys(settingsBody.shape)]);
+
 /** The config file's contents for these settings, keeping anything Settings doesn't edit. */
 export function configFor(form: Settings, previous: CubicleConfig): CubicleConfig {
   const settings = unmask(form, previous);
   const result = configSchema.safeParse({
-    ...(previous.baseBranch ? { baseBranch: previous.baseBranch } : {}),
-    // Not in the Settings window: kept as it is in the file.
-    ...(previous.passEnv.length > 0 ? { passEnv: previous.passEnv } : {}),
-    ...(previous.agentSkills === false ? { agentSkills: false } : {}),
-    nudgeAfterMinutes: previous.nudgeAfterMinutes,
-    ...(previous.runtime && previous.runtime !== "claude" ? { runtime: previous.runtime } : {}),
+    ...Object.fromEntries(Object.entries(previous).filter(([key]) => !EDITED.has(key))),
     workers: settings.team.length,
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),
     ...(settings.model?.trim() ? { model: settings.model.trim() } : {}),
@@ -172,6 +170,35 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
   });
   if (!result.success) throw new Error(result.error.issues.map((i) => i.message).join(" "));
   return result.data;
+}
+
+/**
+ * What to write to the config file after a change made in the app. The file
+ * may have been edited by hand since Cubicle read it, so only what the change
+ * touched (`before` to `after`) is applied to what the file says now.
+ */
+export function mergeIntoFile(before: CubicleConfig, after: CubicleConfig, file: CubicleConfig): CubicleConfig {
+  const result = configSchema.safeParse(mergeEdit(before, after, file));
+  if (!result.success) throw new Error(`.cubicle/config.json was changed by hand and doesn't fit these settings: ${result.error.issues.map((i) => i.message).join(" ")}`);
+  return result.data;
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isTextList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function mergeEdit(before: unknown, after: unknown, file: unknown): unknown {
+  if (same(before, after)) return file;
+  if (isPlainObject(before) && isPlainObject(after) && isPlainObject(file)) {
+    // Own keys only: a variable or server may be called "constructor", which every object has.
+    const own = (from: Record<string, unknown>, key: string) => (Object.hasOwn(from, key) ? from[key] : undefined);
+    const keys = new Set([...Object.keys(file), ...Object.keys(after)]);
+    return Object.fromEntries([...keys].map((key) => [key, mergeEdit(own(before, key), own(after, key), own(file, key))]).filter(([, value]) => value !== undefined));
+  }
+  if (isTextList(before) && isTextList(after) && isTextList(file)) {
+    return [...new Set([...file.filter((x) => after.includes(x) || !before.includes(x)), ...after.filter((x) => !before.includes(x))])];
+  }
+  return after;
 }
 
 function checkerConfig(c: { enabled: boolean; name: string; model?: string }) {
