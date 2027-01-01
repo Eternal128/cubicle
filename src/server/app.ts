@@ -10,8 +10,8 @@ import { DEMO_STACK } from "./core/stack.js";
 import { detectRepoStack } from "./stack-detect.js";
 import type { Settings } from "../shared/schemas.js";
 import type { SetupCheck } from "../shared/types.js";
-import { saveConfig } from "./config.js";
-import { applySettings, currentSettings } from "./core/settings.js";
+import { configPath, loadConfig, saveConfig } from "./config.js";
+import { applySettings, configFor, currentSettings, mergeIntoFile } from "./core/settings.js";
 import { DEMO_CHECKS } from "./core/setup.js";
 import { runChecks } from "./doctor.js";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -128,6 +128,9 @@ export async function createApp(options: AppOptions): Promise<App> {
   // agents, your shell minus its secrets plus what you configured, since a
   // desk holds agent-written code.
   const deskEnv = () => ({ ...agentEnv(process.env, liveConfig.passEnv, liveConfig.env).env, ...liveConfig.env });
+
+  // The file is read again for each save: it may have been edited by hand since the start. Hand edits apply at the next start.
+  const fileConfig = () => (existsSync(configPath(workspace.root)) ? loadConfig(workspace.root) : liveConfig);
 
   const workspace: Workspace = demo
     ? new MemoryWorkspace(undefined, undefined, {
@@ -264,11 +267,18 @@ export async function createApp(options: AppOptions): Promise<App> {
       pendingMail: (agentId) => orchestrator.pendingMail(agentId),
       sandbox: () => liveConfig.sandbox,
       allowWebsite: (domain) => {
+        const before = liveConfig;
         const sandbox = { ...liveConfig.sandbox, allowedDomains: [...new Set([...liveConfig.sandbox.allowedDomains, domain])] };
         liveConfig = { ...liveConfig, sandbox };
         const { model, workerAllowedTools, mcpServers, env } = liveConfig;
         runtime.configure?.({ model, workerAllowedTools, mcpServers, env, sandbox }); // all of it: configure() treats a missing model as "default"
-        if (!demo) saveConfig(workspace.root, liveConfig);
+        if (demo) return;
+        try {
+          saveConfig(workspace.root, mergeIntoFile(before, liveConfig, fileConfig()));
+        } catch (error) {
+          // Say so rather than write over a file someone is in the middle of editing.
+          store.addMessage("Cubicle", "human", `${domain} is allowed until Cubicle closes, but it couldn't be saved. ${(error as Error).message}`);
+        }
       },
     },
   );
@@ -276,8 +286,10 @@ export async function createApp(options: AppOptions): Promise<App> {
   const settings = {
     get: () => currentSettings(store.agents(), liveConfig),
     save: (body: Settings) => {
+      // Worked out before anything is applied: a config file that can't be read or merged refuses the save.
+      const toSave = demo ? null : mergeIntoFile(liveConfig, configFor(body, liveConfig), fileConfig());
       liveConfig = applySettings({ store, orchestrator, runtime, tools }, body, liveConfig);
-      if (!demo) saveConfig(workspace.root, liveConfig);
+      if (toSave) saveConfig(workspace.root, toSave);
     },
   };
   const setup = async (): Promise<SetupCheck[]> =>

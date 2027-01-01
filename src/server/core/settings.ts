@@ -172,6 +172,35 @@ export function configFor(form: Settings, previous: CubicleConfig): CubicleConfi
   return result.data;
 }
 
+/**
+ * What to write to the config file after a change made in the app. The file
+ * may have been edited by hand since Cubicle read it, so only what the change
+ * touched (`before` to `after`) is applied to what the file says now.
+ */
+export function mergeIntoFile(before: CubicleConfig, after: CubicleConfig, file: CubicleConfig): CubicleConfig {
+  const result = configSchema.safeParse(mergeEdit(before, after, file));
+  if (!result.success) throw new Error(`.cubicle/config.json was changed by hand and doesn't fit these settings: ${result.error.issues.map((i) => i.message).join(" ")}`);
+  return result.data;
+}
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isTextList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function mergeEdit(before: unknown, after: unknown, file: unknown): unknown {
+  if (same(before, after)) return file;
+  if (isPlainObject(before) && isPlainObject(after) && isPlainObject(file)) {
+    // Own keys only: a variable or server may be called "constructor", which every object has.
+    const own = (from: Record<string, unknown>, key: string) => (Object.hasOwn(from, key) ? from[key] : undefined);
+    const keys = new Set([...Object.keys(file), ...Object.keys(after)]);
+    return Object.fromEntries([...keys].map((key) => [key, mergeEdit(own(before, key), own(after, key), own(file, key))]).filter(([, value]) => value !== undefined));
+  }
+  if (isTextList(before) && isTextList(after) && isTextList(file)) {
+    return [...new Set([...file.filter((x) => after.includes(x) || !before.includes(x)), ...after.filter((x) => !before.includes(x))])];
+  }
+  return after;
+}
+
 function checkerConfig(c: { enabled: boolean; name: string; model?: string }) {
   return { enabled: c.enabled, name: c.name, ...(c.model?.trim() ? { model: c.model.trim() } : {}) };
 }
