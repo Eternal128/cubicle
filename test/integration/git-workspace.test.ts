@@ -860,7 +860,8 @@ const page = Number(/[?&]page=(\\d+)/.exec(path)?.[1] ?? 1); // like GitHub: 100
 if (method === "GET") process.stdout.write(JSON.stringify(path.includes("/issues/") ? comments.slice((page - 1) * 100, page * 100) : []));
 else if (method === "POST") comments.push({ id: 100 + comments.length, body });
 else if (method === "PATCH") comments.find((c) => c.id === Number(path.split("/").pop())).body = body;
-writeFileSync(join(dir, "comments.json"), JSON.stringify(comments));
+// Only after a change: Cubicle reads several lists at once, and one would find the file half-written.
+if (method !== "GET") writeFileSync(join(dir, "comments.json"), JSON.stringify(comments));
 `;
 
 describe.skipIf(process.platform === "win32")("GitWorkspace: the checks' evidence comment, through gh", () => {
