@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
 import { z } from "zod";
+import { writeFileAtomic } from "./atomic-write.js";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
 import { agentEnv } from "./agent-env.js";
@@ -372,6 +373,17 @@ function isAlive(pid: number): boolean {
   }
 }
 
+const runSpec = z.object({ agentId: z.string(), cwd: z.string() });
+
+/** A run's spec.json, or null if it's missing or unreadable (Cubicle died while writing it, say). */
+function readSpec(dir: string): z.infer<typeof runSpec> | null {
+  try {
+    return runSpec.parse(JSON.parse(readFileSync(join(dir, "spec.json"), "utf8")));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Each turn runs in a detached runner process (runner.ts) that owns Claude
  * Code, writing its output to the run's folder. Cubicle follows that file. So
@@ -439,7 +451,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       prompt: request.prompt,
       maxMs: MAX_TURN_MS,
     };
-    writeFileSync(join(dir, "spec.json"), JSON.stringify(spec), { mode: 0o600 });
+    writeFileAtomic(join(dir, "spec.json"), JSON.stringify(spec), 0o600);
     // Its own session: Ctrl+C in Cubicle's terminal, or closing it, doesn't reach the turn.
     // The runner passes its own environment on to Claude Code: your shell's, minus what looks secret.
     const { env } = agentEnv(this.options.shellEnv ?? process.env, this.options.passEnv, this.options.env);
@@ -453,8 +465,9 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     const runs: ReattachedRun[] = [];
     for (const name of readdirSync(this.runsDir).sort()) {
       const dir = join(this.runsDir, name);
-      if (!existsSync(join(dir, "spec.json")) || existsSync(join(dir, "consumed"))) continue;
-      const spec = JSON.parse(readFileSync(join(dir, "spec.json"), "utf8")) as { agentId: string; cwd: string };
+      if (existsSync(join(dir, "consumed"))) continue;
+      const spec = readSpec(dir);
+      if (!spec) continue; // its runner can't have started either: one broken run mustn't keep Cubicle from opening
       const cursor = existsSync(join(dir, "cursor")) ? Number(readFileSync(join(dir, "cursor"), "utf8")) || 0 : 0;
       runs.push({ agentId: spec.agentId, follow: (signal) => this.follow(spec.agentId, dir, spec.cwd, signal, cursor) });
     }
