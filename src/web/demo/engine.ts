@@ -138,6 +138,7 @@ export const actions = {
       return (error as Error).message;
     }
   },
+  consoleList: async (agentId: string): Promise<ConsoleSummary[]> => consoles.list(agentId),
   consoleRead: async (id: string, since: number): Promise<ConsoleRead | null> => consoles.read(id, since),
   consoleStop: (id: string) => attempt(() => consoles.stop()),
   syncPullRequests: () => attempt(() => host.syncPullRequests()),

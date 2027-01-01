@@ -149,3 +149,32 @@ test("another agent's drawer starts clean, and your message waits with the one i
   await page.getByRole("button", { name: /^Ada, worker/ }).press("Enter");
   await expect(ada.getByPlaceholder("Message Ada…")).toHaveValue("Only for Ada");
 });
+
+test("a command still running can be found and stopped after closing the drawer, and outlives a missed answer", async ({ page }) => {
+  const run = { id: "run_1", command: "npm run dev", cwd: "/", done: false, exitCode: null };
+  const stopped: string[] = [];
+  let reads = 0;
+  let restarted = false;
+  await page.route("**/api/agents/*/console", (route) => route.fulfill({ json: [run] }));
+  await page.route("**/api/console/run_1/stop", (route) => {
+    stopped.push("run_1");
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.route("**/api/console/run_1?*", (route) => {
+    reads++;
+    if (restarted) return route.fulfill({ status: 404, json: { error: "Unknown console run run_1" } });
+    if (reads === 2) return route.fulfill({ status: 500, json: {} }); // one answer goes missing
+    return route.fulfill({ json: { lines: [`line ${reads}`], next: reads, done: false, exitCode: null } });
+  });
+  await page.goto(SERVER);
+  await page.getByRole("button", { name: /^Ada, worker/ }).press("Enter");
+  const drawer = page.getByRole("dialog", { name: "Ada" });
+  await expect(drawer.locator(".console-out")).toContainText("$ npm run dev");
+  await expect(drawer.locator(".console-out")).toContainText("line 3"); // still reading after the miss
+  await drawer.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect.poll(() => stopped).toEqual(["run_1"]);
+
+  restarted = true;
+  await expect(drawer.getByText("Cubicle restarted, so it no longer has this command's output.")).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Run", exact: true })).toBeVisible();
+});

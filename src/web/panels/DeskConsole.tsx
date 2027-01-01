@@ -7,6 +7,20 @@ import { api, type ConsoleRun, HOSTED_DEMO } from "../data/client.js";
 import { useFollow } from "../ui/follow.js";
 
 const POLL_MS = 400;
+const MAX_WAIT_MS = 5_000;
+/** One missed answer is nothing to report; this many in a row is. */
+const REPORT_AFTER = 3;
+
+/** How long until the next read after `failures` reads in a row without an answer. */
+export function pollDelay(failures: number): number {
+  return Math.min(MAX_WAIT_MS, POLL_MS * 2 ** failures);
+}
+
+/** The command to show when a console opens: the newest one still running, so it can be watched and stopped. */
+export function stillRunning(runs: ConsoleRun[] | null): ConsoleRun | undefined {
+  return runs?.findLast((r) => !r.done);
+}
+
 const LOCAL_URL = /(https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{2,5})?(?:\/[^\s"'<>)]*)?)/g;
 
 export function DeskConsole({ agent }: { agent: Agent }) {
@@ -17,14 +31,43 @@ export function DeskConsole({ agent }: { agent: Agent }) {
   const cursor = useRef(0);
   const outRef = useRef<HTMLPreElement>(null);
 
+  const show = (next: ConsoleRun) => {
+    cursor.current = 0;
+    setLines([`$ ${next.command}`]);
+    setRun(next);
+  };
+  const shown = useRef(run);
+  shown.current = run;
+  /** A command outlives the drawer it was started in: pick it up again, unless one is already on show. */
+  const pickUp = async () => {
+    const running = stillRunning(await api.consoleList(agent.id));
+    if (running && (!shown.current || shown.current.done)) show(running);
+  };
+  const latestPickUp = useRef(pickUp);
+  latestPickUp.current = pickUp;
+  useEffect(() => void latestPickUp.current(), []);
+
   // Poll for output while the command runs.
   useEffect(() => {
     if (!run) return;
     let stopped = false;
+    let failures = 0;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
       const chunk = await api.consoleRead(run.id, cursor.current);
-      if (stopped || !chunk) return;
+      if (stopped) return;
+      if (chunk === "gone") {
+        setError("Cubicle restarted, so it no longer has this command's output.");
+        return setRun(null);
+      }
+      if (!chunk) {
+        failures++;
+        if (failures === REPORT_AFTER) setError("Can't reach Cubicle for this command's output. Still trying…");
+        timer = setTimeout(() => void tick(), pollDelay(failures));
+        return;
+      }
+      if (failures >= REPORT_AFTER) setError(null);
+      failures = 0;
       cursor.current = chunk.next;
       if (chunk.lines.length > 0) setLines((old) => [...old, ...chunk.lines].slice(-2000));
       if (chunk.done) setRun((r) => (r && r.id === run.id ? { ...r, done: true, exitCode: chunk.exitCode } : r));
@@ -44,11 +87,10 @@ export function DeskConsole({ agent }: { agent: Agent }) {
     e.preventDefault();
     if (!command.trim()) return;
     const result = await api.consoleStart(agent.id, command.trim());
-    if (typeof result === "string") return setError(result);
-    setError(null);
-    cursor.current = 0;
-    setLines([`$ ${result.command}`]);
-    setRun(result);
+    setError(typeof result === "string" ? result : null);
+    // Refused because too many are running: show one, so there's a Stop.
+    if (typeof result === "string") return pickUp();
+    show(result);
   };
 
   const where = agent.role === "lead" ? "the repo" : agent.branch ? `${agent.name}'s desk (${agent.branch})` : "the repo";
@@ -71,7 +113,7 @@ export function DeskConsole({ agent }: { agent: Agent }) {
           maxLength={2000}
         />
         {run && !run.done ? (
-          <button type="button" className="btn small" onClick={() => void api.consoleStop(run.id)}>
+          <button type="button" className="btn small" onClick={async () => setError(await api.consoleStop(run.id))}>
             Stop
           </button>
         ) : (
@@ -80,7 +122,7 @@ export function DeskConsole({ agent }: { agent: Agent }) {
           </button>
         )}
       </form>
-      {error && <p className="error small">{error}</p>}
+      <div role="status">{error && <p className="error small">{error}</p>}</div>
       {lines.length > 0 && (
         <pre className="console-out" ref={outRef} onScroll={onScroll} aria-live="polite">
           {lines.map((line, i) => (
