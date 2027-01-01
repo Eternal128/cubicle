@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { removedTests } from "../../src/server/core/spec.js";
 import { agentEnv } from "../../src/server/runtime/agent-env.js";
 import { gitWriteDirs } from "../../src/server/runtime/codex.js";
 import { GitWorkspace, NO_HOOKS, githubRepoPath } from "../../src/server/workspace/git.js";
@@ -624,6 +625,28 @@ describe("GitWorkspace: what a branch changes", () => {
     expect(await ws.fileExists("tests/cart.test.ts")).toBe(true); // still on the base branch
     expect(await ws.fileExists("src/new.ts")).toBe(false); // only on the task's branch
     expect(await ws.fileExists("/etc/passwd")).toBe(false);
+  });
+});
+
+describe("GitWorkspace: file names git would put in quotes", () => {
+  it("gives them as they are, so the checks on paths see a removed test", async () => {
+    const name = 'tests/préç "x".test.ts';
+    mkdirSync(join(repo, "tests"), { recursive: true });
+    writeFileSync(join(repo, name), "test('a', () => {});\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "tests");
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/names");
+    const start = await ws.branchHead("feat/names");
+    git(desk.path, "rm", "-q", name);
+    git(desk.path, "commit", "-q", "-m", "Remove it");
+
+    const changes = await ws.changedFiles("feat/names");
+    expect(changes.map((c) => ({ ...c, path: c.path.normalize("NFC") }))).toEqual([{ status: "D", path: name.normalize("NFC") }]);
+    expect(removedTests(changes)).toHaveLength(1);
+    expect(await ws.changedBetween(start, "feat/names")).toEqual(changes);
+    writeFileSync(join(desk.path, "é.txt"), "x\n");
+    expect((await ws.uncommitted("Ada")).map((f) => f.normalize("NFC"))).toEqual(["é.txt"]);
   });
 });
 

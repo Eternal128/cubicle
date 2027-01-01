@@ -613,8 +613,8 @@ export class GitWorkspace implements Workspace {
   }
 
   private async unmerged(desk: TrustedDesk): Promise<string[]> {
-    const out = await deskGit(desk, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=all").catch(() => "");
-    return out.split("\n").filter(Boolean);
+    const out = await deskGit(desk, "diff", "--name-only", "-z", "--diff-filter=U", "--ignore-submodules=all").catch(() => "");
+    return out.split("\0").filter(Boolean);
   }
 
   /** Where a branch is checked out, if anywhere (the repo itself, or a worktree). */
@@ -705,7 +705,7 @@ export class GitWorkspace implements Workspace {
   }
 
   async changedBetween(from: string, to: string): Promise<FileChange[]> {
-    return parseNameStatus(await exec("git", ["diff", "--name-status", "-M", from, to], this.root));
+    return parseNameStatus(await exec("git", ["diff", "--name-status", "-z", "-M", from, to], this.root));
   }
 
   async fileIds(ref: string, paths: string[]): Promise<Record<string, string | null>> {
@@ -844,26 +844,32 @@ export class GitWorkspace implements Workspace {
   async uncommitted(workerName: string, options: { untracked?: boolean } = {}): Promise<string[]> {
     const path = this.deskPath(workerName);
     const desk = await this.trustDesk(path, workerName);
-    const out = await deskGit(desk, "status", "--porcelain", `--untracked-files=${options.untracked === false ? "no" : "all"}`, "--ignore-submodules=all");
+    const out = await deskGit(desk, "status", "--porcelain", "-z", "--no-renames", `--untracked-files=${options.untracked === false ? "no" : "all"}`, "--ignore-submodules=all");
     // exec trims, so the first line may have lost its leading space: drop the status column by pattern.
-    return out ? out.split("\n").map((l) => l.replace(/^\s*\S{1,2}\s+/, "")) : [];
+    return out.split("\0").filter(Boolean).map((l) => l.replace(/^\s*\S{1,2}\s+/, ""));
   }
 
   async changedFiles(branch: string): Promise<FileChange[]> {
-    const out = await exec("git", ["diff", "--name-status", "-M", `${await this.compareBase()}...${branch}`], this.root);
+    const out = await exec("git", ["diff", "--name-status", "-z", "-M", `${await this.compareBase()}...${branch}`], this.root);
     return parseNameStatus(out);
   }
 }
 
-/** `git diff --name-status -M` output → file changes. Renames have two paths: from, then to. */
+/**
+ * `git diff --name-status -z -M` output → file changes. Renames have two paths:
+ * from, then to. With -z the names are as they are: without it git puts a name
+ * with an accent or a quote in quotes, and then no check on paths matches it.
+ */
 export function parseNameStatus(out: string): FileChange[] {
-  return out
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [status = "", a = "", b] = line.split("\t");
-      return status.startsWith("R") || status.startsWith("C") ? { status, from: a, path: b ?? a } : { status, path: a };
-    });
+  const fields = out.split("\0");
+  const changes: FileChange[] = [];
+  for (let i = 0; i + 1 < fields.length; ) {
+    const status = fields[i++]!;
+    const path = fields[i++]!;
+    if (/^[RC]/.test(status)) changes.push({ status, from: path, path: fields[i++] ?? path });
+    else changes.push({ status, path });
+  }
+  return changes;
 }
 
 // A field we can't read is left out, never the whole check: a failure stays a failure.
