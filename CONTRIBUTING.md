@@ -23,7 +23,7 @@ npm test
 npm run build && npm run build:demo && npm run e2e
 ```
 
-All must pass. CI runs the same checks. The browser test needs both builds: it runs the app in demo mode and the hosted demo.
+All must pass. CI runs the same checks on Linux, and the tests on macOS and the oldest Node.js we support. The browser test needs both builds: it runs the app in demo mode and the hosted demo.
 
 It uses your installed Google Chrome. Without Chrome, install Playwright's Chromium once and run it the way CI does:
 
