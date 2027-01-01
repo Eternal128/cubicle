@@ -52,6 +52,8 @@ export interface OrchestratorOptions {
   rateLimitMaxWaitHours?: number;
   /** Time and timers for rate-limit waits, injected by tests. */
   clock?: Clock;
+  /** At start: the agents still in a turn from before, whose MCP secrets must go on working. Called before any new turn. */
+  onReattached?: (agentIds: string[]) => void;
   /** An agent called a tool: what the stall watch counts as activity. */
   onToolCall?: (agentId: string) => void;
 }
@@ -309,6 +311,7 @@ export class Orchestrator {
       else this.turnTask.delete(agent.id);
       void this.consume(agent, run.follow(controller.signal), controller).finally(() => this.turnEnded(agent.id));
     }
+    this.options.onReattached?.(this.busyAgents());
     if (names.length > 0) {
       this.store.setResumed(names);
       this.start();

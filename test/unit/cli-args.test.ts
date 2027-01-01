@@ -23,6 +23,11 @@ describe("parseCli", () => {
     expect(() => parseCli(["doctr"], cwd)).toThrow(/Unknown command "doctr"\. To give the team a request, write it out in quotes/);
   });
 
+  it("refuses a port that isn't one, an empty one included", () => {
+    for (const port of ["", " ", "abc", "-1", "1.5", "0x50", "65536"]) expect(() => parseCli([`--port=${port}`], cwd), port).toThrow("--port must be a number from 0 to 65535.");
+    expect(parseCli(["--port", "65535"], cwd)).toMatchObject({ port: 65535 });
+  });
+
   it("refuses a request too long for the chat", () => {
     expect(() => parseCli([`Do ${"x".repeat(4000)}`], cwd)).toThrow(/The request is too long: At most 4000 characters/);
   });
