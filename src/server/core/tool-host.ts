@@ -313,6 +313,13 @@ export class ToolHost {
     if (secrets.length > 0) throw new ToolError(secretsNotice(secrets));
   }
 
+  /** What a branch changes, for the gates that read it (removed tests, the risk floor). No list means no answer, never "nothing changed". */
+  private async changesOn(branch: string): Promise<FileChange[]> {
+    return this.workspace.changedFiles(branch).catch((error: unknown) => {
+      throw new ToolError(`Cubicle couldn't list what ${branch} changes, so it can't check for removed tests (${(error as Error).message}). Try again. If it keeps failing, ask_human.`);
+    });
+  }
+
   private agent(agentId: string): Agent {
     const agent = this.store.agent(agentId);
     if (!agent) throw new ToolError(`Unknown agent ${agentId}.`);
@@ -852,7 +859,7 @@ export class ToolHost {
     }
     const flagged = (await this.workspace.branchCommits(branch)).flatMap(findAiAttribution);
     if (flagged.length > 0) throw new ToolError(`Some commits have AI attribution lines (${flagged[0]}). Remove them and try again.`);
-    const removed = removedTests(await this.workspace.changedFiles(branch).catch(() => []));
+    const removed = removedTests(await this.changesOn(branch));
     if (removed.length > 0) throw new ToolError(`This branch removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}. Put them back.`);
     if (qaChanges.length > 0) await this.refuseSecrets(branch);
 
@@ -1501,7 +1508,7 @@ export class ToolHost {
     }
 
     // Plain git, no judgement: tests that exist on the base branch stay.
-    const changes = await this.workspace.changedFiles(branch).catch(() => []);
+    const changes = await this.changesOn(branch);
     const removed = removedTests(changes);
     if (removed.length > 0) {
       const base = this.workspace.baseBranch;
@@ -1631,7 +1638,7 @@ export class ToolHost {
       const problem = checkBuildReport(spec, report);
       if (problem) throw new ToolError(problem);
     }
-    const changes = await this.workspace.changedFiles(branch).catch(() => []);
+    const changes = await this.changesOn(branch);
     const removed = removedTests(changes);
     if (removed.length > 0) {
       const base = this.workspace.baseBranch;
@@ -1707,7 +1714,12 @@ export class ToolHost {
       } catch (error) {
         return fail((error as Error).message);
       }
-      const changes = await this.workspace.changedFiles(branch).catch(() => []);
+      let changes: FileChange[];
+      try {
+        changes = await this.changesOn(branch);
+      } catch (error) {
+        return fail((error as Error).message);
+      }
       const removed = removedTests(changes);
       if (removed.length > 0) return fail(`it removes tests that exist on ${this.workspace.baseBranch}: ${removed.join(", ")}.`);
       const { spec, raised } = applyRiskFloor(spec0, riskSignals([], changes.map((c) => c.path)));
