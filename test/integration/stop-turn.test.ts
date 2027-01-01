@@ -85,6 +85,42 @@ function startRunner(spec: Record<string, unknown>, files: Record<string, string
 
 
 describe.skipIf(process.platform === "win32")("a run left behind by a crash or a reboot", () => {
+  it("neither follows nor kills another program that now has the runner's pid", async () => {
+    // Its own process group, like most programs; it answers when it's spoken to.
+    const other = spawn(process.execPath, ["-e", "process.on('message', () => process.send('still here')); process.send('up')"], { detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"] });
+    pids.push(other.pid!);
+    await new Promise((resolve) => other.once("message", resolve));
+    const run = join(dir, "runs", "1-ada-abc123");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "spec.json"), JSON.stringify({ agentId: "ada", cwd: dir }));
+    writeFileSync(join(run, "runner.pid"), String(other.pid));
+
+    const runtime = new ClaudeCodeRuntime({ runsDir: join(dir, "runs"), flags });
+    const controller = new AbortController();
+    const [left] = runtime.reattach();
+    const events = collect(left!.follow(controller.signal));
+    const first = await Promise.race([events.then(() => "ended"), new Promise((resolve) => setTimeout(() => resolve("still following"), 3_000))]);
+    controller.abort();
+    const reply = new Promise((resolve) => {
+      other.once("message", resolve);
+      other.once("exit", () => resolve("killed"));
+    });
+    if (other.connected) other.send("there?");
+    expect(await reply).toBe("still here");
+    expect(first).toBe("ended");
+
+    // Stopping such a run mustn't touch the program either.
+    const stopped = new AbortController();
+    stopped.abort();
+    await collect(left!.follow(stopped.signal));
+    const again = new Promise((resolve) => {
+      other.once("message", resolve);
+      other.once("exit", () => resolve("killed"));
+    });
+    other.send("there?");
+    expect(await again).toBe("still here");
+  }, 20_000);
+
   it("skips a run whose spec.json is empty or cut off, and still finds the others", () => {
     const runs = join(dir, "runs");
     for (const [name, text] of [["1-ada-aaa", ""], ["2-ada-bbb", '{"agentId":"a'], ["3-ada-ccc", '{"agentId":7}'], ["4-bob-ddd", JSON.stringify({ agentId: "bob", cwd: dir })]] as const) {

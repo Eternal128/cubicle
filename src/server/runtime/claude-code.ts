@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
 import { z } from "zod";
@@ -222,6 +222,8 @@ export interface ClaudeCodeOptions {
   skillPacksDir?: string;
   /** The newer flags the installed Claude Code has. Left out: none (detected once when the runtime starts its first turn). */
   flags?: ClaudeFlags;
+  /** Whether a live pid is this run's runner. Tests pass their own; Cubicle uses isRunner. */
+  isRunner?: (pid: number, dir: string) => boolean;
 }
 
 /** The extra servers this role gets. */
@@ -373,6 +375,26 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/**
+ * Whether the live process `pid` is the runner of the run in `dir`, told by the
+ * run folder on its command line. After a crash or a reboot, the pid a run left
+ * behind can belong to any other program: following it would never end, and
+ * stopping it would kill that program. Where a command line can't be read
+ * (Windows), the pid is all there is.
+ */
+export function isRunner(pid: number, dir: string): boolean {
+  let command: string;
+  try {
+    command = readFileSync(`/proc/${pid}/cmdline`, "utf8"); // Linux, where ps may not be installed
+  } catch {
+    const ps = spawnSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 });
+    if (ps.error || ps.stderr) return true; // no ps, or it may not look
+    command = ps.stdout;
+  }
+  // Just the folder's name, which is unique: ps can escape letters in the rest of the path.
+  return command.includes(basename(dir));
+}
+
 const runSpec = z.object({ agentId: z.string(), cwd: z.string() });
 
 /** A run's spec.json, or null if it's missing or unreadable (Cubicle died while writing it, say). */
@@ -503,6 +525,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     let last: Extract<AgentEvent, { type: "done" }> | null = null;
     let failed: Extract<AgentEvent, { type: "error" }> | null = null;
     const started = Date.now();
+    let known = false; // the pid has been checked to be this run's runner
     try {
       for (;;) {
         const exited = readExit(dir) !== null; // a half-written file counts as not yet
@@ -541,6 +564,13 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         // A runner killed outright never writes exit.json.
         const pid = readPid(dir);
         if (pid && !isAlive(pid)) break;
+        if (pid && !known) {
+          if (!this.isRunner(pid, dir)) {
+            if (readExit(dir)) continue; // it finished between the two looks: read the rest
+            break;
+          }
+          known = true;
+        }
         if (!pid && Date.now() - started > 15_000) {
           failed = { type: "error", message: "The turn's runner didn't start." };
           break;
@@ -572,10 +602,15 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     }
   }
 
+  private isRunner(pid: number, dir: string): boolean {
+    return (this.options.isRunner ?? isRunner)(pid, dir);
+  }
+
   /** Stops a turn: the runner and Claude Code share a process group. */
   private stopRun(dir: string) {
     const pid = readPid(dir);
-    if (!pid) return;
+    // Someone else's process now. (A dead runner's group can still hold Claude Code, so that one is signalled.)
+    if (!pid || (isAlive(pid) && !this.isRunner(pid, dir))) return;
     try {
       process.kill(-pid, "SIGTERM");
     } catch {

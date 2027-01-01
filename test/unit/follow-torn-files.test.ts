@@ -13,7 +13,7 @@ afterEach(() => vi.useRealTimers());
 function setup() {
   const runs = mkdtempSync(join(tmpdir(), "follow-torn-"));
   const dir = join(runs, "1-ada-abc123");
-  const runtime = new ClaudeCodeRuntime({ command: "unused", runsDir: runs });
+  const runtime = new ClaudeCodeRuntime({ command: "unused", runsDir: runs, isRunner: () => true }) /* runner.pid is this test process */;
   // mkdir via a first write: the run folder
   return { runs, dir, runtime };
 }

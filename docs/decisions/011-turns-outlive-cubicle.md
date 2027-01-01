@@ -16,7 +16,7 @@ Each turn runs in a small detached **runner** (`runtime/runner.ts`), started in 
 | `closed`, `exit.json` | runner | Input closed; how it ended, and any message that arrived too late |
 | `cursor`, `consumed` | Cubicle | How far it has read; read to the end |
 
-Cubicle follows `out.jsonl`. On close it stops reading without stopping the runner. On start it finds runs not read to the end, and follows each from its cursor. The line it was handling when it closed is read again rather than lost. Pause, restart and Stop team kill the runner's process group, and mark the run as read.
+Cubicle follows `out.jsonl`. On close it stops reading without stopping the runner. On start it finds runs not read to the end, and follows each from its cursor. The line it was handling when it closed is read again rather than lost. Pause, restart and Stop team kill the runner's process group, and mark the run as read. Before following or signalling a pid an earlier run left behind, Cubicle checks that the process is really that run's runner (its command line names the run folder): after a reboot the number can belong to another program.
 
 No tmux: the runner is plain Node, so it works anywhere Cubicle does, and the structured events the office runs on survive.
 
