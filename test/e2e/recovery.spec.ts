@@ -18,3 +18,14 @@ test("the blog's section links jump without smooth scrolling when you asked for 
   await page.getByRole("navigation", { name: "On this page" }).getByRole("link").last().click();
   expect(await page.evaluate(() => (window as unknown as { jumps: unknown[] }).jumps)).toEqual(["auto"]);
 });
+
+test("a pinch over the office zooms the office, not the whole page", async ({ page }) => {
+  await page.goto(`${HOSTED_URL}/?speed=fast`);
+  await expect(page.locator(".pixel-person")).toHaveCount(8);
+  const pageZooms = await page.locator("svg.office").evaluate((svg) => {
+    const { left, top } = svg.getBoundingClientRect();
+    return svg.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: -60, bubbles: true, cancelable: true, clientX: left + 200, clientY: top + 200 }));
+  });
+  expect(pageZooms).toBe(false);
+  await expect(page.locator("svg.office.zoomed")).toBeVisible();
+});
