@@ -1244,11 +1244,24 @@ export class ToolHost {
     const deps = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
     for (const id of deps) {
       if (id === self) throw new ToolError("A task can't wait for itself.");
-      const dep = this.store.task(id);
-      if (!dep) throw new ToolError(`No task ${id} to wait for. Use list_tasks to see the ids.`);
-      if (self && dep.dependsOn?.includes(self)) throw new ToolError(`${id} already waits for ${self}; they can't wait for each other.`);
+      if (!this.store.task(id)) throw new ToolError(`No task ${id} to wait for. Use list_tasks to see the ids.`);
+      if (self && this.waitsFor(id, self)) throw new ToolError(`${id} already waits for ${self}; they can't wait for each other.`);
     }
     return deps;
+  }
+
+  /** Does `from` wait for `target`, directly or through the tasks it waits for? */
+  private waitsFor(from: string, target: string): boolean {
+    const seen = new Set<string>();
+    const next = [from];
+    for (let id = next.pop(); id !== undefined; id = next.pop()) {
+      if (seen.has(id)) continue; // a loop saved by an older version must not hang this
+      seen.add(id);
+      const deps = this.store.task(id)?.dependsOn ?? [];
+      if (deps.includes(target)) return true;
+      next.push(...deps);
+    }
+    return false;
   }
 
   /** Tasks this one waits for that aren't done yet. */
