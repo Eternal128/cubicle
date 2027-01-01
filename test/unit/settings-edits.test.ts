@@ -1,11 +1,13 @@
 // What you type in Settings survives: no server replaces another while you
-// name it, and no command rule loses its spaces.
+// name it, no command rule loses its spaces, and closing knows about edits.
 import { describe, expect, it } from "vitest";
-import type { McpServer } from "../../src/shared/schemas.js";
-import { duplicateServer, linesOf, newServerName, serverDrafts, serversFrom } from "../../src/web/panels/settings-edits.js";
+import { type McpServer, type Settings, settingsBody } from "../../src/shared/schemas.js";
+import { duplicateServer, linesOf, newServerName, serverDrafts, serversFrom, unsaved } from "../../src/web/panels/settings-edits.js";
 
 const command = (name: string): McpServer => ({ command: name, args: [], env: {}, for: ["worker"] });
 const draft = (name: string) => ({ name, server: command(`${name}-mcp`) });
+const settings = (extra: object = {}): Settings =>
+  settingsBody.parse({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [], ...extra });
 
 describe("MCP servers in Settings", () => {
   it("keeps both rows while a new name passes through an existing one, and says so on save", () => {
@@ -30,5 +32,24 @@ describe("MCP servers in Settings", () => {
 describe("lists edited as text", () => {
   it("has one entry per line, spaces inside kept, blank lines dropped", () => {
     expect(linesOf("Bash(npm test:*)\n\n  Bash(make test:*) \n")).toEqual(["Bash(npm test:*)", "Bash(make test:*)"]);
+  });
+});
+
+describe("unsaved edits", () => {
+  const loaded = settings({ mcpServers: { git: command("git-mcp") } });
+  const rows = serverDrafts(loaded.mcpServers);
+
+  it("finds none in settings as loaded, or before they load", () => {
+    expect(unsaved(loaded, loaded, rows)).toBe(false);
+    expect(unsaved(null, null, [])).toBe(false);
+  });
+
+  it("finds a changed field and a changed server", () => {
+    expect(unsaved(loaded, { ...loaded, agentBudgetUsd: 9 }, rows)).toBe(true);
+    expect(unsaved(loaded, loaded, [...rows, draft("db")])).toBe(true);
+  });
+
+  it("doesn't count a choice made and then cleared", () => {
+    expect(unsaved(loaded, { ...loaded, model: undefined }, rows)).toBe(false);
   });
 });

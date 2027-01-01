@@ -37,3 +37,9 @@ export function linesOf(text: string): string[] {
     .map((line) => line.trim())
     .filter(Boolean);
 }
+
+/** Would closing the window lose something? Left-out and undefined mean the same, so clearing a choice you made isn't a change. */
+export function unsaved(loaded: Settings | null, form: Settings | null, drafts: ServerDraft[]): boolean {
+  if (!loaded || !form) return false;
+  return JSON.stringify(form) !== JSON.stringify(loaded) || JSON.stringify(drafts) !== JSON.stringify(serverDrafts(loaded.mcpServers));
+}

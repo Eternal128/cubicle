@@ -13,7 +13,8 @@ import { allowRulesFor } from "../../shared/stack.js";
 import { api, HOSTED_DEMO } from "../data/client.js";
 import { Icon } from "../ui/Icon.js";
 import { Modal } from "../ui/Modal.js";
-import { duplicateServer, linesOf, newServerName, type ServerDraft, serverDrafts, serversFrom } from "./settings-edits.js";
+import { duplicateServer, linesOf, newServerName, type ServerDraft, serverDrafts, serversFrom, unsaved } from "./settings-edits.js";
+import "./settings.css";
 
 type Tab = "team" | "spending" | "project" | "tools" | "office" | "setup";
 const TABS: [Tab, string][] = [
@@ -50,6 +51,8 @@ export function SettingsModal({
   /** The settings as this window loaded them (or last saved them): what the form's edits are measured from. */
   const [loaded, setLoaded] = useState<Settings | null>(null);
   const [servers, setServers] = useState<ServerDraft[]>([]);
+  /** You asked to close with edits that aren't saved. */
+  const [asking, setAsking] = useState(false);
   /** Bumped when Save brings in websites allowed elsewhere, so the list shows them. */
   const [sitesVersion, setSitesVersion] = useState(0);
   const [envVersion, setEnvVersion] = useState(0);
@@ -67,6 +70,13 @@ export function SettingsModal({
   useEffect(() => {
     void api.getSettings().then((s) => (s ? startFrom(s) : setError("Couldn't load the settings.")));
   }, []);
+
+  // Escape, the backdrop and the x all close the window; none of them may throw away your edits without a word.
+  const askToClose = () => {
+    if (asking) setAsking(false); // Escape on the question goes back to the edits
+    else if (unsaved(loaded, form, servers)) setAsking(true);
+    else onClose();
+  };
 
   const update = (patch: Partial<Settings>) => {
     setSaved(false);
@@ -101,10 +111,10 @@ export function SettingsModal({
   };
 
   return (
-    <Modal className="settings" labelledBy="settings-title" focus={closeRef} onClose={onClose}>
+    <Modal className="settings" labelledBy="settings-title" focus={closeRef} onClose={askToClose}>
       <header className="section-head">
         <h2 id="settings-title">Settings</h2>
-        <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">
+        <button ref={closeRef} className="icon-btn" onClick={askToClose} aria-label="Close (Esc)">
           <Icon name="x" />
         </button>
       </header>
@@ -273,7 +283,29 @@ export function SettingsModal({
           </footer>
         </form>
       )}
+      {asking && <UnsavedQuestion onKeep={() => setAsking(false)} onDiscard={onClose} />}
     </Modal>
+  );
+}
+
+/** Closing with unsaved edits: keep them or let them go. */
+function UnsavedQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    keep.current?.focus();
+    return () => before?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className="unsaved" role="alertdialog" aria-labelledby="unsaved-title">
+      <p id="unsaved-title">You have changes that aren't saved.</p>
+      <button type="button" className="btn" onClick={onDiscard}>
+        Close without saving
+      </button>
+      <button ref={keep} type="button" className="btn primary" onClick={onKeep}>
+        Keep editing
+      </button>
+    </div>
   );
 }
 

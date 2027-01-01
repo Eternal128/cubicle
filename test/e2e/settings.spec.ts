@@ -42,6 +42,35 @@ test("command rules can be typed, with spaces and new lines", async ({ page }) =
   await expect(rules).toHaveValue("Bash(make test:*)\nBash(pnpm test:*)");
 });
 
+test("selecting text past the window's edge doesn't close it, and closing asks about unsaved edits", async ({ page }) => {
+  const settings = await openSettings(page);
+  const name = settings.getByLabel("Worker 1 name");
+  await name.fill("Grace");
+  const box = (await name.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(20, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(name).toHaveValue("Grace");
+  const question = settings.getByRole("alertdialog", { name: "You have changes that aren't saved." });
+  await expect(question).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await expect(question.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(question).toHaveCount(0);
+  await expect(name).toHaveValue("Grace");
+
+  // A click beside the window asks too.
+  await page.mouse.click(20, 400);
+  await question.getByRole("button", { name: "Close without saving" }).click();
+  await expect(settings).toBeHidden();
+  await page.getByRole("button", { name: "Settings (,)" }).click();
+  await expect(name).toHaveValue("Ada");
+  await page.keyboard.press("Escape"); // nothing changed, so nothing to ask
+  await expect(settings).toBeHidden();
+});
+
 test("a window keeps focus inside, holds the office's shortcuts, and gives focus back", async ({ page }) => {
   const settings = await openSettings(page);
   await expect(settings.getByRole("button", { name: "Close (Esc)" })).toBeFocused();

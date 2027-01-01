@@ -106,6 +106,7 @@ test("the team can be changed in Settings, and the office follows", async ({ pag
   await settings.getByRole("tab", { name: "Setup" }).click();
   await expect(settings.getByText("Ready for real agents.")).toBeVisible();
   await page.keyboard.press("Escape");
+  await settings.getByRole("button", { name: "Close without saving" }).click(); // the refused name is still in the form
   await expect(page.locator(".pixel-person")).toHaveCount(9);
   await expect(page.locator(".tag-skill").filter({ hasText: "Testing" })).toBeVisible();
 
