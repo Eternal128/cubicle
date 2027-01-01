@@ -1,7 +1,7 @@
 // Changing the team while Cubicle runs: who's added, who leaves, who
 // changes specialty or model. Pure, so the rules are unit-tested; the store
 // and orchestrator apply the result.
-import { configSchema, type CubicleConfig, DEFAULT_SANDBOX, type McpServer, SECRET_MASK, type Settings } from "../../shared/schemas.js";
+import { configSchema, type CubicleConfig, DEFAULT_SANDBOX, type McpServer, SECRET_MASK, type Settings, settingsBody } from "../../shared/schemas.js";
 import type { Agent, Task } from "../../shared/types.js";
 import type { AgentRuntime } from "../runtime/types.js";
 import type { Orchestrator } from "./orchestrator.js";
@@ -143,16 +143,14 @@ export function unmask(settings: Settings, previous: Pick<CubicleConfig, "mcpSer
   return { ...rest, mcpServers: servers, env: mergeEnv(settings.env, settings.clearEnv, previous.env) };
 }
 
+/** What the Settings window decides. Every other config field is kept as it is, new ones included. */
+const EDITED = new Set(["workers", ...Object.keys(settingsBody.shape)]);
+
 /** The config file's contents for these settings, keeping anything Settings doesn't edit. */
 export function configFor(form: Settings, previous: CubicleConfig): CubicleConfig {
   const settings = unmask(form, previous);
   const result = configSchema.safeParse({
-    ...(previous.baseBranch ? { baseBranch: previous.baseBranch } : {}),
-    // Not in the Settings window: kept as it is in the file.
-    ...(previous.passEnv.length > 0 ? { passEnv: previous.passEnv } : {}),
-    ...(previous.agentSkills === false ? { agentSkills: false } : {}),
-    nudgeAfterMinutes: previous.nudgeAfterMinutes,
-    ...(previous.runtime && previous.runtime !== "claude" ? { runtime: previous.runtime } : {}),
+    ...Object.fromEntries(Object.entries(previous).filter(([key]) => !EDITED.has(key))),
     workers: settings.team.length,
     team: settings.team.map((m) => ({ name: m.name, skill: m.skill, ...(m.model?.trim() ? { model: m.model.trim() } : {}) })),
     ...(settings.model?.trim() ? { model: settings.model.trim() } : {}),
