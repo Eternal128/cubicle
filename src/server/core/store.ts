@@ -71,6 +71,8 @@ export class Store {
             sessionId: old.sessionId,
             sessionTaskId: old.sessionTaskId,
             costUsd: old.costUsd,
+            // Claude Code reports a resumed session's running total: without the last one, all of it would count again.
+            ...(old.sessionCost ? { sessionCost: old.sessionCost } : {}),
             turns: old.turns,
             taskId: old.taskId,
             branch: old.branch,
