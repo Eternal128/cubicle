@@ -38,6 +38,11 @@ export function choiceAnswer(item: Pick<ActionItem, "plan">, label: string, type
   return item.plan && label === PLAN_KEEP && typed.trim() ? typed.trim() : label;
 }
 
+/** The choice a number key picks. With Cmd, Ctrl or Alt it's the browser's key (Cmd+1 is the first tab), never an answer. */
+export function choiceForKey<T>(key: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, choices: T[]): T | undefined {
+  return key.metaKey || key.ctrlKey || key.altKey ? undefined : choices[Number(key.key) - 1];
+}
+
 function ActionCard({ item, agent, planned }: { item: ActionItem; agent: Agent | undefined; planned: Task[] }) {
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +89,7 @@ function ActionCard({ item, agent, planned }: { item: ActionItem; agent: Agent |
           className="choices"
           aria-labelledby={`question-${item.id}`}
           onKeyDown={(e) => {
-            const picked = options[Number(e.key) - 1];
+            const picked = choiceForKey(e, options);
             if (picked && !busy) {
               e.preventDefault();
               void send(choiceAnswer(item, picked.label, answer));

@@ -59,6 +59,16 @@ export function readyToMerge(state: TeamState) {
   return state.tasks.filter((t) => t.status === "review" && t.pr?.ready);
 }
 
+/**
+ * Messages to you after the last one you saw. By id, not by counting: the
+ * list is capped, so its length stands still while messages keep coming. If
+ * the one you saw has dropped off the top, everything left is newer.
+ */
+export function unreadSince(messages: TeamState["messages"], seenId: string | null): number {
+  const seen = messages.findLastIndex((m) => m.id === seenId);
+  return messages.slice(seen + 1).filter((m) => m.to === "human").length;
+}
+
 export function openQuestions(state: TeamState) {
   return state.actionItems.filter((i) => i.answer === null);
 }

@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
-import { openQuestions, readyToMerge } from "./data/reducer.js";
+import { openQuestions, readyToMerge, unreadSince } from "./data/reducer.js";
 import { useDebrief } from "./data/useDebrief.js";
 import { useTeam } from "./data/useTeam.js";
 import { BlogSkeleton } from "./blog/BlogSkeleton.js";
@@ -27,6 +27,7 @@ import {
   Welcome,
 } from "./panels/lazy.js";
 import { useMuted, useSounds } from "./sound/useSounds.js";
+import { ErrorBoundary } from "./ui/ErrorBoundary.js";
 import { Rail, type RailTab } from "./ui/Rail.js";
 import { REPO_URL, useRoute } from "./ui/site.js";
 import { useTheme } from "./ui/theme.js";
@@ -118,6 +119,7 @@ export function App() {
   useEffect(() => {
     if (ready) preloadPanels();
   }, [ready]);
+  const [problem, setProblem] = useState<string | null>(null);
   const [bannerOpen, setBannerOpen] = useState(true);
   const unread = useUnread(live, railOpen && railTab === "chat" && !replaying);
   const chatInput = useRef<HTMLTextAreaElement>(null);
@@ -188,7 +190,7 @@ export function App() {
     return (
       <div className="loading">
         <Logo />
-        <p>{connection === "offline" ? "Can't reach Cubicle. Is it running?" : "Opening the office…"}</p>
+        <p>{connection !== "offline" ? "Opening the office…" : HOSTED_DEMO ? "The demo didn't load. Check your connection, then reload the page." : "Can't reach Cubicle. Is it running?"}</p>
       </div>
     );
   }
@@ -223,12 +225,15 @@ export function App() {
           setSelected(null);
           setReplaying((on) => !on);
         }}
+        onProblem={setProblem}
         replaying={replaying}
         site={HOSTED_DEMO ? { route } : undefined}
       />
       {blogOpen && (
         <Suspense fallback={<BlogSkeleton />}>
-          <Blog route={route} />
+          <ErrorBoundary as="panel">
+            <Blog route={route} />
+          </ErrorBoundary>
         </Suspense>
       )}
       {HOSTED_DEMO && bannerOpen && !blogOpen && !replaying && <DemoStrip onClose={() => setBannerOpen(false)} />}
@@ -243,7 +248,15 @@ export function App() {
           <section className="office-wrap" aria-label="Office">
             <Office state={state} selectedId={selected} onSelect={select} clock={clock} />
           </section>
-          {!replaying && <ResumedToast resumed={state.resumed ?? null} />}
+          {problem && (
+            <div className="overlay toast" role="alert">
+              <span className="error">{problem}</span>
+              <button className="icon-btn" onClick={() => setProblem(null)} aria-label="Dismiss">
+                <Icon name="x" />
+              </button>
+            </div>
+          )}
+          {!replaying && !problem && <ResumedToast resumed={state.resumed ?? null} />}
           <Caption state={state} onSelect={select} clock={clock} />
           {costsOpen && (
             <div className="overlay board-sheet">
@@ -317,7 +330,8 @@ export function App() {
       )}
       {selected && !blogOpen && !replaying && (
         <Suspense fallback={<DrawerSkeleton />}>
-          <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />
+          {/* Keyed: another agent is another drawer. Sharing one would carry your message and console over to them. */}
+          <AgentDrawer key={selected} state={state} agentId={selected} onClose={() => setSelected(null)} />
         </Suspense>
       )}
     </div>
@@ -358,12 +372,12 @@ function ResumedToast({ resumed }: { resumed: TeamState["resumed"] }) {
 
 /** Messages to you that arrived while the chat wasn't showing. */
 function useUnread(state: TeamState | null, showing: boolean): number {
-  const seen = useRef(0);
-  const toHuman = state?.messages.filter((m) => m.to === "human").length ?? 0;
+  const seen = useRef<string | null>(null);
+  const newest = state?.messages.at(-1)?.id ?? null;
   useEffect(() => {
-    if (showing) seen.current = toHuman;
-  }, [showing, toHuman]);
-  return showing ? 0 : Math.max(0, toHuman - seen.current);
+    if (showing) seen.current = newest;
+  }, [showing, newest]);
+  return showing || !state ? 0 : unreadSince(state.messages, seen.current);
 }
 
 /** Only in the hosted demo: what this is and how to get the real thing. A strip under the top bar, never over the office. */

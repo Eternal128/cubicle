@@ -9,6 +9,8 @@ import { initials } from "../../shared/names.js";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor, STATUS_LABEL } from "../office/colors.js";
 import { contextLeft } from "../ui/context.js";
+import { useDraft } from "../ui/draft.js";
+import { useFollow } from "../ui/follow.js";
 import { clock, spend, tokenCount } from "../ui/time.js";
 
 const KIND_LABEL = { text: "Said", tool: "Did", result: "Result", error: "Problem", system: "Turn" } as const;
@@ -21,15 +23,12 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
   const entries = state.log.filter((e) => e.agentId === agentId);
   const [nudgeNote, setNudgeNote] = useState<string | null>(null);
   const [controlNote, setControlNote] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const { draft, setDraft, sent } = useDraft(`agent:${agentId}`);
   const [sendNote, setSendNote] = useState<string | null>(null);
   const [sentAt, setSentAt] = useState<number | null>(null);
 
-  useEffect(() => closeRef.current?.focus(), [agentId]);
-  useEffect(() => {
-    const list = logRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [entries.length]);
+  useEffect(() => closeRef.current?.focus(), []);
+  const onLogScroll = useFollow(logRef, entries.at(-1)?.id);
 
   if (!agent) return null;
   const task = agent.taskId ? state.tasks.find((t) => t.id === agent.taskId) : undefined;
@@ -51,10 +50,11 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
     e.preventDefault();
     if (!draft.trim()) return;
     const before = Date.now() - 1000;
-    const problem = await api.send(draft.trim(), agent.id);
+    const text = draft.trim();
+    const problem = await api.send(text, agent.id);
     setSendNote(problem);
     if (!problem) {
-      setDraft("");
+      sent(text);
       setSentAt(before);
     }
   };
@@ -201,7 +201,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
       <DeskConsole agent={agent} />
 
       <h3 className="log-title">Activity</h3>
-      <ol className="log" ref={logRef}>
+      <ol className="log" ref={logRef} onScroll={onLogScroll}>
         {entries.length === 0 && <li className="muted small">Nothing yet. Activity shows up here as {agent.name} works.</li>}
         {entries.map((e) => (
           <li key={e.id} className={`log-entry k-${e.kind}`}>

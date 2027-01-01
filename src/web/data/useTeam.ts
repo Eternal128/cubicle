@@ -17,11 +17,13 @@ export function useTeam(): { state: TeamState | null; connection: Connection } {
       // The hosted demo: subscribe to the in-browser team instead of a server.
       let unsubscribe: (() => void) | null = null;
       let cancelled = false;
-      void import("../demo/engine.js").then((engine) => {
-        if (cancelled) return;
-        unsubscribe = engine.subscribe(dispatch);
-        setConnection("live");
-      });
+      void import("../demo/engine.js")
+        .then((engine) => {
+          if (cancelled) return;
+          unsubscribe = engine.subscribe(dispatch);
+          setConnection("live");
+        })
+        .catch(() => setConnection("offline"));
       return () => {
         cancelled = true;
         unsubscribe?.();

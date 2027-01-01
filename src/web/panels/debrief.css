@@ -30,6 +30,9 @@
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+.debrief-stats > div.strong > dt {
+  color: var(--ink-2); /* the muted ink is too faint on the tint */
+}
 .debrief-stats dt {
   font-size: var(--text-xs);
   color: var(--ink-3);

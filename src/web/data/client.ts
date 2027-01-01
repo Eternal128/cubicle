@@ -60,7 +60,17 @@ const server = {
       return "Can't reach Cubicle. Is it still running?";
     }
   },
-  consoleRead: (id: string, since: number) => getJson<ConsoleChunk>(`/api/console/${id}?since=${since}`),
+  /** An agent's commands, oldest first, finished ones too. Null if Cubicle can't be reached. */
+  consoleList: (agentId: string) => getJson<ConsoleRun[]>(`/api/agents/${agentId}/console`),
+  /** New output. "gone": Cubicle doesn't know the command (it restarted). Null: no answer, worth asking again. */
+  consoleRead: async (id: string, since: number): Promise<ConsoleChunk | "gone" | null> => {
+    try {
+      const res = await fetch(`/api/console/${id}?since=${since}`);
+      return res.ok ? ((await res.json()) as ConsoleChunk) : res.status === 404 ? "gone" : null;
+    } catch {
+      return null;
+    }
+  },
   consoleStop: (id: string) => post(`/api/console/${id}/stop`),
   start: () => post("/api/team/start"),
   stop: () => post("/api/team/stop"),
@@ -100,6 +110,7 @@ const browser: typeof server = {
   setup: async () => (await engine()).actions.setup(),
   detectStack: async () => (await engine()).actions.detectStack(),
   consoleStart: async (agentId, command) => (await engine()).actions.consoleStart(agentId, command),
+  consoleList: async (agentId) => (await engine()).actions.consoleList(agentId),
   consoleRead: async (id, since) => (await engine()).actions.consoleRead(id, since),
   consoleStop: async (id) => (await engine()).actions.consoleStop(id),
   start: async () => (await engine()).actions.start(),

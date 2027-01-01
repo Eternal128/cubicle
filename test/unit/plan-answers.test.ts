@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { isGoAhead } from "../../src/server/core/tool-host.js";
 import { PLAN_KEEP, PLAN_START } from "../../src/shared/types.js";
-import { choiceAnswer } from "../../src/web/panels/ActionItems.js";
+import { choiceAnswer, choiceForKey } from "../../src/web/panels/ActionItems.js";
 
 describe("a yes to the plan", () => {
   it.each([
@@ -54,5 +54,16 @@ describe("picking a choice on the card", () => {
     expect(choiceAnswer(plan, PLAN_KEEP, "   ")).toBe(PLAN_KEEP);
     expect(choiceAnswer(plan, PLAN_START, "Do the cart tests first")).toBe(PLAN_START);
     expect(choiceAnswer({}, "Business days", "calendar days")).toBe("Business days"); // not a plan: a click is the answer
+  });
+});
+
+describe("a number key on a question's choices", () => {
+  const key = (k: string, held: object = {}) => ({ key: k, metaKey: false, ctrlKey: false, altKey: false, ...held });
+  it("picks that choice, and nothing for other keys", () => {
+    expect(choiceForKey(key("2"), ["Start", "Keep planning"])).toBe("Keep planning");
+    for (const k of ["0", "3", "Enter", " "]) expect(choiceForKey(key(k), ["Start", "Keep planning"])).toBeUndefined();
+  });
+  it("leaves the browser's own keys alone: Cmd+1 switches tabs, it doesn't start a plan", () => {
+    for (const held of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) expect(choiceForKey(key("1", held), ["Start"])).toBeUndefined();
   });
 });

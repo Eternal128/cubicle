@@ -7,7 +7,7 @@
 // Panning and zooming change one transform. Everything inside it is memoised
 // on what it draws (the layout, the tasks, an agent), so a drag doesn't make
 // React re-render the rooms, walls and furniture: about 1,500 rects.
-import { memo, type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from "react";
+import { memo, type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Task, TeamState } from "../../shared/types.js";
 import { TASK_COLUMNS } from "../../shared/types.js";
 import { layoutOffice, type OfficeLayout, type Rect, WALL } from "./layout.js";
@@ -62,8 +62,9 @@ export function Office({ state, selectedId, onSelect, clock }: Props) {
   const unitsPerPixel = () => 1 / (svgRef.current?.getScreenCTM()?.a ?? 1);
 
   // Drag with the cursor to move the office, at any zoom; pinch or Ctrl/⌘+scroll zooms; plain scroll moves it too.
-  const onWheel = (e: WheelEvent<SVGSVGElement>) => {
+  const onWheel = (e: WheelEvent) => {
     if (e.ctrlKey || e.metaKey) {
+      e.preventDefault(); // or the browser zooms the whole page along with the office
       const p = toOffice(e.clientX, e.clientY);
       setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.01), p.x, p.y, width, height));
     } else {
@@ -71,6 +72,17 @@ export function Office({ state, selectedId, onSelect, clock }: Props) {
       setView((v) => panBy(v, -e.deltaX * k, -e.deltaY * k, width, height));
     }
   };
+  // Listened to directly: React's wheel handlers are passive, so they can't keep the browser from zooming too.
+  const latestOnWheel = useRef(onWheel);
+  useLayoutEffect(() => {
+    latestOnWheel.current = onWheel;
+  });
+  useEffect(() => {
+    const svg = svgRef.current!;
+    const listener = (e: WheelEvent) => latestOnWheel.current(e);
+    svg.addEventListener("wheel", listener, { passive: false });
+    return () => svg.removeEventListener("wheel", listener);
+  }, []);
   const onPointerDown = (e: PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
@@ -129,7 +141,6 @@ export function Office({ state, selectedId, onSelect, clock }: Props) {
         viewBox={`0 0 ${width} ${height}`}
         role="group"
         aria-label={`The ${state.repoName} office: ${state.agents.length} agents`}
-        onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={() => {

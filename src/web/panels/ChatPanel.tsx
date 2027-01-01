@@ -1,8 +1,10 @@
-import { type FormEvent, type KeyboardEvent, type RefObject, Suspense, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type RefObject, Suspense, useRef, useState } from "react";
 import type { MessageMode } from "../../shared/schemas.js";
 import type { Agent, Message, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
+import { useDraft } from "../ui/draft.js";
+import { useFollow } from "../ui/follow.js";
 import { clock } from "../ui/time.js";
 import { IssuePicker, PanelSkeleton } from "./lazy.js";
 
@@ -18,8 +20,9 @@ const MODES: { value: MessageMode; label: string; hint: string }[] = [
   { value: "build", label: "Build", hint: "Go and get it built" },
 ];
 
-/** The chosen mode outlives the panel: switching side-panel tabs unmounts it, and the choice stays until you change it. */
+/** The chosen mode and person outlive the panel: switching side-panel tabs unmounts it, and the choices stay until you change them. */
 let keptMode: MessageMode = "build";
+let keptTo: string | null = null;
 
 export function ChatPanel({
   state,
@@ -34,9 +37,13 @@ export function ChatPanel({
   readOnly?: boolean;
 }) {
   const lead = state.agents.find((a) => a.role === "lead");
-  const [toId, setToId] = useState<string>(lead?.id ?? "lead");
+  const [toId, setToIdState] = useState<string>(keptTo ?? lead?.id ?? "lead");
+  const setToId = (id: string) => {
+    keptTo = id;
+    setToIdState(id);
+  };
   const to = state.agents.find((a) => a.id === toId) ?? lead;
-  const [draft, setDraft] = useState("");
+  const { draft, setDraft, sent } = useDraft("chat");
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [mode, setModeState] = useState<MessageMode>(keptMode);
@@ -48,10 +55,8 @@ export function ChatPanel({
   const listRef = useRef<HTMLOListElement>(null);
   const byId = new Map(state.agents.map((a) => [a.id, a]));
 
-  useEffect(() => {
-    const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [state.messages.length]);
+  const newest = state.messages.at(-1);
+  const onScroll = useFollow(listRef, newest?.id, newest?.from === "human");
 
   async function send(text: string, as: MessageMode = mode) {
     const trimmed = text.trim();
@@ -60,7 +65,7 @@ export function ChatPanel({
     const problem = await api.send(trimmed, to && to.role !== "lead" ? to.id : undefined, as);
     setSending(false);
     setError(problem);
-    if (!problem) setDraft("");
+    if (!problem) sent(trimmed);
   }
 
   const onSubmit = (e: FormEvent) => {
@@ -86,7 +91,7 @@ export function ChatPanel({
         )}
       </header>
 
-      <ol className="messages" ref={listRef} aria-live="polite">
+      <ol className="messages" ref={listRef} onScroll={onScroll} aria-live="polite">
         {state.messages.length === 0 ? (
           <li className="chat-empty">
             <p>Tell {lead?.name ?? "the lead"} what you want built. They'll split it into tasks, hand them out, and report back.</p>
