@@ -13,7 +13,7 @@ import type { TaskDiff } from "../../shared/types.js";
 import type { FileChange, PrCheck, ReviewItem, Workspace } from "../workspace/types.js";
 import { findAiAttribution, stripAiAttribution } from "../workspace/trailers.js";
 import { checkEvidence, EVIDENCE_MARKER, evidenceComment, settledChecks } from "./evidence.js";
-import { findSecrets, secretsNotice } from "./secret-scan.js";
+import { secretsNotice } from "./secret-scan.js";
 import { qaCommand, type QaCommand } from "./stack.js";
 import { assignmentNotice, foldConflictNotice, qaBrief, taskSkillsLine, qaFailureNotice, reviewBrief, reviewChangesNotice, ticketNotice } from "./prompts.js";
 import { partsOf, ticketBuild, ticketOwner, ticketProgress, ticketReady, ticketSpec, ticketTitle } from "./ticket.js";
@@ -117,8 +117,6 @@ function listed(items: string[]): string {
 
 /** The most of a branch's diff the reviewer is sent; past it, they read the files. */
 const REVIEW_DIFF_CHARS = 40_000;
-/** How much of a branch's history the secret scan reads before pushing (a few MB of patches covers any real task). */
-const SECRET_SCAN_CHARS = 8_000_000;
 
 /** What the tool host reads from the live config, and the one config change it makes. */
 export interface ToolHostOptions {
@@ -307,10 +305,11 @@ export class ToolHost {
     return open.length > 0 && open.every((t) => t.status === "review");
   }
 
-  /** Before anything is pushed: pushing publishes every commit, so the whole history is scanned, not just the final diff. */
+  /** Before anything is pushed: pushing publishes every commit, so the whole history is scanned, not just the final diff. No scan, no push. */
   private async refuseSecrets(branch: string): Promise<void> {
-    const history = await this.workspace.branchHistoryPatch(branch, SECRET_SCAN_CHARS).catch(() => null);
-    const secrets = history ? findSecrets(history.patch) : [];
+    const secrets = await this.workspace.branchSecrets(branch).catch((error: unknown) => {
+      throw new ToolError(`Cubicle couldn't scan ${branch} for secrets, so nothing was pushed (${(error as Error).message}). Try again. If it keeps failing, ask_human.`);
+    });
     if (secrets.length > 0) throw new ToolError(secretsNotice(secrets));
   }
 

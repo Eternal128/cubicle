@@ -301,6 +301,12 @@ describe("MCP tools", () => {
     expect(app.store.task(taskId)?.prUrl).toBeNull();
 
     workspace.historyPatches.set("feat/add-a-dark-mode-toggle", "+++ b/src/theme.ts\n@@ -0,0 +1,1 @@\n+const token = process.env.TOKEN;");
+    // A scan that fails isn't a clean one.
+    const scan = vi.spyOn(workspace, "branchSecrets").mockRejectedValueOnce(new Error("git log failed: bad object"));
+    const unscanned = await call(ada, "open_pull_request", pr);
+    expect(text(unscanned)).toMatch(/^Cubicle couldn't scan feat\/add-a-dark-mode-toggle for secrets, so nothing was pushed \(git log failed: bad object\)\. Try again\./);
+    expect(app.store.task(taskId)?.prUrl).toBeNull();
+    scan.mockRestore();
     expect((await call(ada, "open_pull_request", pr)).isError).toBeFalsy();
   });
 

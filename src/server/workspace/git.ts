@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import type { Issue } from "../../shared/types.js";
 import { checkOutsideReason } from "../core/pr-health.js";
+import { PatchScan, type SecretFinding } from "../core/secret-scan.js";
 import { secretPaths, testSandbox } from "./test-sandbox.js";
 import type { Desk, FileChange, PrCheck, PullRequest, PullRequestHealth, PullRequestState, ReviewItem, Workspace } from "./types.js";
 
@@ -43,6 +44,11 @@ async function exec(cmd: string, args: string[], cwd: string, extraEnv: Record<s
     throw new CommandError(`${cmd} ${args[0] ?? ""}`, stderr);
   }
 }
+
+/** Reading history for the secret scan: real objects, never a replacement ref an agent added, and names as they are. */
+const SCAN_GIT = ["--no-replace-objects", "-c", "core.quotePath=false"];
+/** --text: git would print only "Binary files differ" for a file with a NUL byte, or one .gitattributes calls binary. */
+const SCAN_PATCH = ["--patch", "--unified=0", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"];
 
 /**
  * For git commands Cubicle runs in (or into) a desk. A desk's branch is the
@@ -718,9 +724,58 @@ export class GitWorkspace implements Workspace {
     return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
   }
 
-  async branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }> {
-    const out = await exec("git", ["log", "--patch", "--no-color", "--format=", `${await this.compareBase()}..${branch}`], this.root).catch(() => "");
-    return out.length > maxChars ? { patch: out.slice(0, maxChars), cut: true } : { patch: out, cut: false };
+  async branchSecrets(branch: string): Promise<SecretFinding[]> {
+    const range = `${await this.compareBase()}..${branch}`;
+    const scan = new PatchScan();
+    await this.readGit(["log", "--no-merges", "--format=", ...SCAN_PATCH, "-M", range, "--"], (line) => scan.read(line));
+    const found = scan.found;
+    // git log shows no patch for a merge, and a key can come in while resolving one. Only what differs from every
+    // parent is the branch's own: the rest came from main, or from a commit scanned above.
+    const merges = await exec("git", [...SCAN_GIT, "rev-list", "--merges", "--parents", range, "--"], this.root);
+    for (const [merge = "", ...parents] of merges.split("\n").filter(Boolean).map((l) => l.split(" "))) {
+      const names = await exec("git", [...SCAN_GIT, "diff-tree", "-r", "-c", "--name-only", "--no-commit-id", "-z", merge], this.root);
+      const files = names.split("\0").filter(Boolean);
+      for (let i = 0; i < files.length; i += 200) {
+        const perParent: SecretFinding[][] = [];
+        for (const parent of parents) {
+          const one = new PatchScan();
+          await this.readGit(["--literal-pathspecs", "diff", ...SCAN_PATCH, "--no-renames", parent, merge, "--", ...files.slice(i, i + 200)], (line) => one.read(line));
+          perParent.push(one.found);
+        }
+        const same = (a: SecretFinding) => (b: SecretFinding) => a.kind === b.kind && a.file === b.file && a.line === b.line;
+        found.push(...(perParent[0] ?? []).filter((f) => perParent.every((p) => p.some(same(f))) && !found.some(same(f))));
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Runs git in the repo and hands over its output line by line, however much
+   * there is. Splits on \n alone: readline also splits on a lone \r, and the
+   * rest of an added line would then lose its "+". Throws unless git finished.
+   */
+  private readGit(args: string[], onLine: (line: string) => void): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const child = spawn("git", [...SCAN_GIT, ...args], { cwd: this.root, stdio: ["ignore", "pipe", "pipe"] });
+      let rest: string[] = []; // pieces of the line still coming: one line of a minified file can be many megabytes
+      let stderr = "";
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        const lines = chunk.split("\n");
+        rest.push(lines.shift() ?? "");
+        if (lines.length === 0) return;
+        onLine(rest.join(""));
+        rest = [lines.pop() ?? ""];
+        lines.forEach(onLine);
+      });
+      child.stderr.on("data", (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-4000)));
+      child.on("error", reject);
+      child.on("close", (code) => {
+        if (code !== 0) return reject(new CommandError(`git ${args[0]}`, stderr));
+        if (rest.length > 0) onLine(rest.join(""));
+        resolve();
+      });
+    });
   }
 
   async runInDesk(workerName: string, command: string, timeoutMs: number, options: { sandbox?: boolean } = {}): Promise<{ exitCode: number | null; output: string; noSandbox?: string }> {

@@ -6,7 +6,6 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { findSecrets } from "../../src/server/core/secret-scan.js";
 import { agentEnv } from "../../src/server/runtime/agent-env.js";
 import { gitWriteDirs } from "../../src/server/runtime/codex.js";
 import { GitWorkspace, NO_HOOKS, githubRepoPath } from "../../src/server/workspace/git.js";
@@ -591,7 +590,6 @@ describe("GitWorkspace: a branch updated from origin's main", () => {
       expect(await ws.mergeBase("Ada")).toEqual({ conflicts: [] });
       expect(await ws.changedFiles("feat/reminders")).toEqual([expect.objectContaining({ path: "due.js" })]);
       expect((await ws.branchCommits("feat/reminders")).join("\n")).not.toMatch(/Co-Authored-By/);
-      expect((await ws.branchHistoryPatch("feat/reminders", 10_000)).patch).not.toContain("old.test.js");
     } finally {
       rmSync(remote, { recursive: true, force: true });
       rmSync(other, { recursive: true, force: true });
@@ -685,8 +683,64 @@ describe("GitWorkspace: what a push would publish", () => {
     git(desk.path, "commit", "-q", "-am", "Read the key from the environment");
 
     expect((await ws.branchDiff("feat/config", 40_000)).patch).not.toContain(key); // the final diff looks clean
-    const { patch } = await ws.branchHistoryPatch("feat/config", 1_000_000);
-    expect(findSecrets(patch)).toEqual([{ kind: "an AWS access key", file: "config.js", line: 1 }]);
+    expect(await ws.branchSecrets("feat/config")).toEqual([{ kind: "an AWS access key", file: "config.js", line: 1 }]);
+  });
+
+  const KEY = ["AKIA", "Q7ZR".repeat(4)].join("");
+  const found = (file: string, line = 1) => ({ kind: "an AWS access key", file, line });
+
+  it("looks inside files git calls binary, whatever the file's name", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/binary");
+    writeFileSync(join(desk.path, "données.bin"), `\0\n${KEY}\n`);
+    writeFileSync(join(desk.path, ".gitattributes"), "*.txt binary\n");
+    writeFileSync(join(desk.path, "my notes.txt"), `${KEY}\n`);
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add files");
+    const secrets = await ws.branchSecrets("feat/binary");
+    expect(secrets).toHaveLength(2);
+    expect(secrets).toContainEqual(found("my notes.txt"));
+    expect(secrets).toContainEqual(expect.objectContaining({ line: 2, file: expect.stringMatching(/^donn.*es\.bin$/) as string }));
+  });
+
+  it("finds a key added while resolving a merge, and doesn't blame the branch for one main already has", async () => {
+    writeFileSync(join(repo, "config.js"), "one\ntwo\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "Add config");
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/merge");
+    writeFileSync(join(desk.path, "config.js"), "branch\ntwo\n");
+    git(desk.path, "commit", "-q", "-am", "Change config");
+    writeFileSync(join(repo, "config.js"), `main\ntwo\n${KEY}\n`);
+    git(repo, "commit", "-q", "-am", "Change it on main too");
+    await ws.mergeBase("Ada");
+    writeFileSync(join(desk.path, "config.js"), `both\ntwo\n${KEY}\n`); // the key here is main's own
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Merge main");
+    expect(await ws.branchSecrets("feat/merge")).toEqual([]);
+
+    writeFileSync(join(desk.path, "config.js"), `${KEY}\ntwo\n${KEY}\n`);
+    writeFileSync(join(desk.path, "new.bin"), `\0${KEY}\n`);
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "--amend", "--no-edit");
+    expect(await ws.branchSecrets("feat/merge")).toEqual([found("config.js"), found("new.bin")]);
+  });
+
+  it("scans a history of any size to the end", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/big");
+    writeFileSync(join(desk.path, "a-key.js"), `${KEY}\n`); // the oldest commit, so git log prints it last
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add key");
+    writeFileSync(join(desk.path, "package-lock.json"), `${"y".repeat(99)}\n`.repeat(180_000)); // 18 MB
+    git(desk.path, "add", ".");
+    git(desk.path, "commit", "-q", "-m", "Add lockfile");
+    expect(await ws.branchSecrets("feat/big")).toEqual([found("a-key.js")]);
+  }, 30_000);
+
+  it("throws when the history can't be read, instead of finding nothing", async () => {
+    const ws = await open(repo);
+    await expect(ws.branchSecrets("feat/no-such-branch")).rejects.toThrow(/^git .* failed/);
   });
 });
 
