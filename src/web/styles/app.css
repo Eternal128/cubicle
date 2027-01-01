@@ -1822,6 +1822,13 @@ code,
   box-shadow: var(--shadow-lg);
   padding: 18px;
 }
+dialog.modal {
+  margin: auto;
+  color: var(--ink);
+}
+dialog.modal::backdrop {
+  background: var(--scrim);
+}
 .shortcuts {
   display: grid;
   gap: 6px;

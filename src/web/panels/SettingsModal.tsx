@@ -12,6 +12,9 @@ import type { ProjectStack, SetupCheck } from "../../shared/types.js";
 import { allowRulesFor } from "../../shared/stack.js";
 import { api, HOSTED_DEMO } from "../data/client.js";
 import { Icon } from "../ui/Icon.js";
+import { Modal } from "../ui/Modal.js";
+import { duplicateServer, linesOf, newServerName, type ServerDraft, serverDrafts, serversFrom, unsaved } from "./settings-edits.js";
+import "./settings.css";
 
 type Tab = "team" | "spending" | "project" | "tools" | "office" | "setup";
 const TABS: [Tab, string][] = [
@@ -47,6 +50,9 @@ export function SettingsModal({
   const [form, setForm] = useState<Settings | null>(null);
   /** The settings as this window loaded them (or last saved them): what the form's edits are measured from. */
   const [loaded, setLoaded] = useState<Settings | null>(null);
+  const [servers, setServers] = useState<ServerDraft[]>([]);
+  /** You asked to close with edits that aren't saved. */
+  const [asking, setAsking] = useState(false);
   /** Bumped when Save brings in websites allowed elsewhere, so the list shows them. */
   const [sitesVersion, setSitesVersion] = useState(0);
   const [envVersion, setEnvVersion] = useState(0);
@@ -55,14 +61,22 @@ export function SettingsModal({
   const [busy, setBusy] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
 
+  /** Start from these settings: what was loaded, or what was just saved. */
+  const startFrom = (s: Settings) => {
+    setForm(s);
+    setLoaded(s);
+    setServers(serverDrafts(s.mcpServers));
+  };
   useEffect(() => {
-    void api.getSettings().then((s) => {
-      if (!s) return setError("Couldn't load the settings.");
-      setForm(s);
-      setLoaded(s);
-    });
-    closeRef.current?.focus();
+    void api.getSettings().then((s) => (s ? startFrom(s) : setError("Couldn't load the settings.")));
   }, []);
+
+  // Escape, the backdrop and the x all close the window; none of them may throw away your edits without a word.
+  const askToClose = () => {
+    if (asking) setAsking(false); // Escape on the question goes back to the edits
+    else if (unsaved(loaded, form, servers)) setAsking(true);
+    else onClose();
+  };
 
   const update = (patch: Partial<Settings>) => {
     setSaved(false);
@@ -71,9 +85,9 @@ export function SettingsModal({
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!form) return;
-    const envError = maskedUnderNewName(loaded?.env, form.env);
-    if (envError) {
-      setError(envError);
+    const problemHere = maskedUnderNewName(loaded?.env, form.env) ?? duplicateServer(servers);
+    if (problemHere) {
+      setError(problemHere);
       setSaved(false);
       return;
     }
@@ -81,7 +95,7 @@ export function SettingsModal({
     // Websites can be allowed while this window is open; the form's list would otherwise drop them.
     const latest = await api.getSettings();
     const sites = latest && loaded ? mergeSites(loaded.sandbox.allowedDomains, form.sandbox.allowedDomains, latest.sandbox.allowedDomains) : form.sandbox.allowedDomains;
-    const toSave = { ...form, sandbox: { ...form.sandbox, allowedDomains: sites } };
+    const toSave = { ...form, mcpServers: serversFrom(servers), sandbox: { ...form.sandbox, allowedDomains: sites } };
     // A variable is cleared only by name: the ones this window loaded that are no longer in the box.
     const clearEnv = removedEnvNames(loaded?.env, toSave.env);
     const problem = await api.saveSettings({ ...toSave, clearEnv });
@@ -91,200 +105,223 @@ export function SettingsModal({
     if (problem) return;
     // Start again from what was saved, as the server has it: the next save's cleared names are worked out from this.
     const fresh = await api.getSettings();
-    setForm(fresh ?? toSave);
-    setLoaded(fresh ?? toSave);
+    startFrom(fresh ?? toSave);
     if (fresh) setEnvVersion((v) => v + 1); // the box shows the saved values masked, as on opening
     if (sites.join("\n") !== (fresh ?? form).sandbox.allowedDomains.join("\n")) setSitesVersion((v) => v + 1);
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <section
-        className="modal settings"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="section-head">
-          <h2 id="settings-title">Settings</h2>
-          <button ref={closeRef} className="icon-btn" onClick={onClose} aria-label="Close (Esc)">
-            <Icon name="x" />
+    <Modal className="settings" labelledBy="settings-title" focus={closeRef} onClose={askToClose}>
+      <header className="section-head">
+        <h2 id="settings-title">Settings</h2>
+        <button ref={closeRef} className="icon-btn" onClick={askToClose} aria-label="Close (Esc)">
+          <Icon name="x" />
+        </button>
+      </header>
+      <div className="tabs" role="tablist">
+        {TABS.map(([key, label]) => (
+          <button
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            className={`tab${tab === key ? " on" : ""}`}
+            onClick={() => setTab(key)}
+          >
+            {label}
           </button>
-        </header>
-        <div className="tabs" role="tablist">
-          {TABS.map(([key, label]) => (
-            <button
-              key={key}
-              role="tab"
-              aria-selected={tab === key}
-              className={`tab${tab === key ? " on" : ""}`}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        ))}
+      </div>
 
-        {tab === "setup" ? (
-          <SetupChecklist />
-        ) : !form ? (
-          <p className="muted">{error ?? "Loading…"}</p>
-        ) : (
-          <form onSubmit={save} className="settings-form">
-            {tab === "team" && (
-              <>
-                <TeamEditor team={form.team} onChange={(team) => update({ team })} />
-                <p className="muted small checkers-intro">
-                  Checkers see every build before it reaches you, in this order. Each one you hire gets a room in the office.
-                </p>
-                {CHECKERS.map((c) => (
-                  <CheckerEditor
-                    key={c.role}
-                    value={form[c.role]}
-                    onChange={(value) => update({ [c.role]: value } as Partial<Settings>)}
-                    hire={`Hire ${c.a}`}
-                    tag={c.tag}
-                    who={c.title}
-                    help={c.when}
-                  />
-                ))}
-              </>
-            )}
-            {tab === "spending" && (
-              <>
-                <label className="field">
-                  <span>Cost profile</span>
-                  <select value={form.costProfile} onChange={(e) => update({ costProfile: e.target.value as CostProfile })}>
-                    {COST_PROFILES.map((p) => (
-                      <option key={p} value={p}>
-                        {PROFILE_INFO[p].label}
-                      </option>
-                    ))}
-                  </select>
-                  <small>{PROFILE_INFO[form.costProfile].help} A model you pick below, or for a seat on the Team tab, always wins.</small>
-                </label>
-                <label className="field">
-                  <span>Model for the team</span>
-                  <select value={form.model ?? ""} onChange={(e) => update({ model: e.target.value || undefined })}>
-                    {MODELS.map((m) => (
-                      <option key={m} value={m}>
-                        {m || (form.costProfile === "max" ? "Claude Code's default" : "Set by the cost profile")}
-                      </option>
-                    ))}
-                  </select>
-                  <small>Puts every agent on one model. Each worker can have their own on the Team tab.</small>
-                </label>
-                <label className="field">
-                  <span>Model for the lead</span>
-                  <select value={form.leadModel ?? ""} onChange={(e) => update({ leadModel: e.target.value || undefined })}>
-                    {MODELS.map((m) => (
-                      <option key={m} value={m}>
-                        {m || "Team model"}
-                      </option>
-                    ))}
-                  </select>
-                  <small>Planning small requests rarely needs the biggest model. A cheaper one here cuts the cost of every request.</small>
-                </label>
-                <label className="field">
-                  <span>Budget per turn (US$)</span>
-                  <input
-                    type="number"
-                    min={0.05}
-                    max={50}
-                    step={0.05}
-                    value={form.turnBudgetUsd}
-                    onChange={(e) => update({ turnBudgetUsd: Number(e.target.value) })}
-                  />
-                  <small>Claude Code stops a single turn at about this much.</small>
-                </label>
-                <label className="field">
-                  <span>Budget per agent (US$)</span>
-                  <input
-                    type="number"
-                    min={0.5}
-                    max={500}
-                    step={0.5}
-                    value={form.agentBudgetUsd}
-                    onChange={(e) => update({ agentBudgetUsd: Number(e.target.value) })}
-                  />
-                  <small>At this total, the agent stops and asks you. Raising it lets stopped agents carry on.</small>
-                </label>
-                <label className="field">
-                  <span>Extra commands workers may run</span>
-                  <textarea
-                    rows={3}
-                    value={form.workerAllowedTools.join("\n")}
-                    placeholder={"Bash(make test:*)\nBash(pnpm test:*)"}
-                    onChange={(e) =>
-                      update({
-                        workerAllowedTools: e.target.value
-                          .split("\n")
-                          .map((l) => l.trim())
-                          .filter(Boolean),
-                      })
-                    }
-                  />
-                  <small>One Claude Code permission rule per line, like your project's test command.</small>
-                </label>
-                <SandboxFields key={sitesVersion} sandbox={form.sandbox} onChange={(sandbox) => update({ sandbox })} />
-                <label className="field field-check">
-                  <input type="checkbox" checked={form.approvePlans} onChange={(e) => update({ approvePlans: e.target.checked })} />
-                  <span>Ask me before starting a plan</span>
-                  <small>The lead shows you its plan first, and no one starts until you click Start. Turn off to let the team go straight to work.</small>
-                </label>
-                <label className="field field-check">
-                  <input
-                    type="checkbox"
-                    checked={form.keepAgentsRunning}
-                    onChange={(e) => update({ keepAgentsRunning: e.target.checked })}
-                  />
-                  <span>Keep agents working when Cubicle closes</span>
-                  <small>
-                    An agent in the middle of a turn finishes it even if you close Cubicle or its terminal. Start Cubicle again to see what
-                    they did. Stop team still stops everyone.
-                  </small>
-                </label>
-              </>
-            )}
-            {tab === "project" && (
-              <ProjectTab
-                stack={stack ?? null}
-                allowed={form.workerAllowedTools}
-                onAllow={(rule) => update({ workerAllowedTools: [...form.workerAllowedTools, rule] })}
-              />
-            )}
-            {tab === "tools" && (
-              <>
-                <McpEditor servers={form.mcpServers} onChange={(mcpServers) => update({ mcpServers })} />
-                <EnvEditor key={envVersion} env={form.env ?? {}} onChange={(env) => update({ env })} />
-              </>
-            )}
-            {tab === "office" && (
-              <label className="field">
-                <span>Office name</span>
-                <input
-                  value={form.officeName ?? ""}
-                  maxLength={40}
-                  placeholder="Like “Skunkworks”"
-                  onChange={(e) => update({ officeName: e.target.value || undefined })}
+      {tab === "setup" ? (
+        <SetupChecklist />
+      ) : !form ? (
+        <p className="muted">{error ?? "Loading…"}</p>
+      ) : (
+        <form onSubmit={save} className="settings-form">
+          {tab === "team" && (
+            <>
+              <TeamEditor team={form.team} onChange={(team) => update({ team })} />
+              <p className="muted small checkers-intro">
+                Checkers see every build before it reaches you, in this order. Each one you hire gets a room in the office.
+              </p>
+              {CHECKERS.map((c) => (
+                <CheckerEditor
+                  key={c.role}
+                  value={form[c.role]}
+                  onChange={(value) => update({ [c.role]: value } as Partial<Settings>)}
+                  hire={`Hire ${c.a}`}
+                  tag={c.tag}
+                  who={c.title}
+                  help={c.when}
                 />
-                <small>Shown in the top bar and the browser tab.</small>
+              ))}
+            </>
+          )}
+          {tab === "spending" && (
+            <>
+              <label className="field">
+                <span>Cost profile</span>
+                <select value={form.costProfile} onChange={(e) => update({ costProfile: e.target.value as CostProfile })}>
+                  {COST_PROFILES.map((p) => (
+                    <option key={p} value={p}>
+                      {PROFILE_INFO[p].label}
+                    </option>
+                  ))}
+                </select>
+                <small>{PROFILE_INFO[form.costProfile].help} A model you pick below, or for a seat on the Team tab, always wins.</small>
               </label>
+              <label className="field">
+                <span>Model for the team</span>
+                <select value={form.model ?? ""} onChange={(e) => update({ model: e.target.value || undefined })}>
+                  {MODELS.map((m) => (
+                    <option key={m} value={m}>
+                      {m || (form.costProfile === "max" ? "Claude Code's default" : "Set by the cost profile")}
+                    </option>
+                  ))}
+                </select>
+                <small>Puts every agent on one model. Each worker can have their own on the Team tab.</small>
+              </label>
+              <label className="field">
+                <span>Model for the lead</span>
+                <select value={form.leadModel ?? ""} onChange={(e) => update({ leadModel: e.target.value || undefined })}>
+                  {MODELS.map((m) => (
+                    <option key={m} value={m}>
+                      {m || "Team model"}
+                    </option>
+                  ))}
+                </select>
+                <small>Planning small requests rarely needs the biggest model. A cheaper one here cuts the cost of every request.</small>
+              </label>
+              <label className="field">
+                <span>Budget per turn (US$)</span>
+                <input
+                  type="number"
+                  min={0.05}
+                  max={50}
+                  step={0.05}
+                  value={form.turnBudgetUsd}
+                  onChange={(e) => update({ turnBudgetUsd: Number(e.target.value) })}
+                />
+                <small>Claude Code stops a single turn at about this much.</small>
+              </label>
+              <label className="field">
+                <span>Budget per agent (US$)</span>
+                <input
+                  type="number"
+                  min={0.5}
+                  max={500}
+                  step={0.5}
+                  value={form.agentBudgetUsd}
+                  onChange={(e) => update({ agentBudgetUsd: Number(e.target.value) })}
+                />
+                <small>At this total, the agent stops and asks you. Raising it lets stopped agents carry on.</small>
+              </label>
+              <label className="field">
+                <span>Extra commands workers may run</span>
+                <CommandsField commands={form.workerAllowedTools} onChange={(workerAllowedTools) => update({ workerAllowedTools })} />
+                <small>One Claude Code permission rule per line, like your project's test command.</small>
+              </label>
+              <SandboxFields key={sitesVersion} sandbox={form.sandbox} onChange={(sandbox) => update({ sandbox })} />
+              <label className="field field-check">
+                <input type="checkbox" checked={form.approvePlans} onChange={(e) => update({ approvePlans: e.target.checked })} />
+                <span>Ask me before starting a plan</span>
+                <small>The lead shows you its plan first, and no one starts until you click Start. Turn off to let the team go straight to work.</small>
+              </label>
+              <label className="field field-check">
+                <input
+                  type="checkbox"
+                  checked={form.keepAgentsRunning}
+                  onChange={(e) => update({ keepAgentsRunning: e.target.checked })}
+                />
+                <span>Keep agents working when Cubicle closes</span>
+                <small>
+                  An agent in the middle of a turn finishes it even if you close Cubicle or its terminal. Start Cubicle again to see what
+                  they did. Stop team still stops everyone.
+                </small>
+              </label>
+            </>
+          )}
+          {tab === "project" && (
+            <ProjectTab
+              stack={stack ?? null}
+              allowed={form.workerAllowedTools}
+              onAllow={(rule) => update({ workerAllowedTools: [...form.workerAllowedTools, rule] })}
+            />
+          )}
+          {tab === "tools" && (
+            <>
+              <McpEditor
+                list={servers}
+                onChange={(next) => {
+                  setSaved(false);
+                  setServers(next);
+                }}
+              />
+              <EnvEditor key={envVersion} env={form.env ?? {}} onChange={(env) => update({ env })} />
+            </>
+          )}
+          {tab === "office" && (
+            <label className="field">
+              <span>Office name</span>
+              <input
+                value={form.officeName ?? ""}
+                maxLength={40}
+                placeholder="Like “Skunkworks”"
+                onChange={(e) => update({ officeName: e.target.value || undefined })}
+              />
+              <small>Shown in the top bar and the browser tab.</small>
+            </label>
+          )}
+          <footer className="settings-foot">
+            {error && <p className="error small">{error}</p>}
+            {saved && (
+              <p className="ok small">Saved{HOSTED_DEMO ? " (for this visit)" : " to .cubicle/config.json"}. It applies right away.</p>
             )}
-            <footer className="settings-foot">
-              {error && <p className="error small">{error}</p>}
-              {saved && (
-                <p className="ok small">Saved{HOSTED_DEMO ? " (for this visit)" : " to .cubicle/config.json"}. It applies right away.</p>
-              )}
-              <button className="btn primary" disabled={busy}>
-                {busy ? "Saving…" : "Save"}
-              </button>
-            </footer>
-          </form>
-        )}
-      </section>
+            <button className="btn primary" disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </button>
+          </footer>
+        </form>
+      )}
+      {asking && <UnsavedQuestion onKeep={() => setAsking(false)} onDiscard={onClose} />}
+    </Modal>
+  );
+}
+
+/** Closing with unsaved edits: keep them or let them go. */
+function UnsavedQuestion({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    keep.current?.focus();
+    return () => before?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className="unsaved" role="alertdialog" aria-labelledby="unsaved-title">
+      <p id="unsaved-title">You have changes that aren't saved.</p>
+      <button type="button" className="btn" onClick={onDiscard}>
+        Close without saving
+      </button>
+      <button ref={keep} type="button" className="btn primary" onClick={onKeep}>
+        Keep editing
+      </button>
     </div>
+  );
+}
+
+/** Permission rules as text. Keeps what you type as-is: a space or a new line at the end is where the next word goes. */
+function CommandsField({ commands, onChange }: { commands: string[]; onChange: (commands: string[]) => void }) {
+  const [text, setText] = useState(commands.join("\n"));
+  return (
+    <textarea
+      rows={3}
+      value={text}
+      placeholder={"Bash(make test:*)\nBash(pnpm test:*)"}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(linesOf(e.target.value));
+      }}
+    />
   );
 }
 
@@ -403,39 +440,32 @@ export function SetupChecklist() {
 
 /** First visit (real mode only): what this is, whether the machine is ready, where to start. */
 export function Welcome({ onClose, onOpenSettings }: { onClose: () => void; onOpenSettings: () => void }) {
+  const goRef = useRef<HTMLButtonElement>(null);
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <section
-        className="modal welcome"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="welcome-title"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 id="welcome-title">Welcome to your office</h2>
-        <ol className="welcome-steps">
-          <li>
-            <strong>Tell the lead what you want.</strong> They split it into small tasks and hand each to the worker it suits.
-          </li>
-          <li>
-            <strong>Watch them work.</strong> Each worker codes on their own branch, then opens a pull request.
-          </li>
-          <li>
-            <strong>You review and merge.</strong> Answer their questions in "Needs you". Nothing merges without you.
-          </li>
-        </ol>
-        <h3 className="small muted">Is this machine ready?</h3>
-        <SetupChecklist />
-        <footer className="settings-foot">
-          <button className="btn" onClick={onOpenSettings}>
-            Set up the team
-          </button>
-          <button className="btn primary" onClick={onClose}>
-            Let's go
-          </button>
-        </footer>
-      </section>
-    </div>
+    <Modal className="welcome" labelledBy="welcome-title" focus={goRef} onClose={onClose}>
+      <h2 id="welcome-title">Welcome to your office</h2>
+      <ol className="welcome-steps">
+        <li>
+          <strong>Tell the lead what you want.</strong> They split it into small tasks and hand each to the worker it suits.
+        </li>
+        <li>
+          <strong>Watch them work.</strong> Each worker codes on their own branch, then opens a pull request.
+        </li>
+        <li>
+          <strong>You review and merge.</strong> Answer their questions in "Needs you". Nothing merges without you.
+        </li>
+      </ol>
+      <h3 className="small muted">Is this machine ready?</h3>
+      <SetupChecklist />
+      <footer className="settings-foot">
+        <button className="btn" onClick={onOpenSettings}>
+          Set up the team
+        </button>
+        <button ref={goRef} className="btn primary" onClick={onClose}>
+          Let's go
+        </button>
+      </footer>
+    </Modal>
   );
 }
 
@@ -451,6 +481,7 @@ function parseLines(text: string): Record<string, string> {
 
 function ProjectTab({ stack, allowed, onAllow }: { stack: ProjectStack | null; allowed: string[]; onAllow: (rule: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const rules = allowRulesFor(stack);
   return (
     <div className="project-tab">
@@ -503,22 +534,21 @@ function ProjectTab({ stack, allowed, onAllow }: { stack: ProjectStack | null; a
         disabled={busy}
         onClick={async () => {
           setBusy(true);
-          await api.detectStack();
+          setError(await api.detectStack());
           setBusy(false);
         }}
       >
         {busy ? "Looking…" : "Detect again"}
       </button>
+      <p role="status" className="error small">
+        {error}
+      </p>
     </div>
   );
 }
 
-type ServerDraft = { name: string; server: McpServer };
-
-function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; onChange: (servers: Record<string, McpServer>) => void }) {
-  const list: ServerDraft[] = Object.entries(servers).map(([name, server]) => ({ name, server }));
-  const commit = (next: ServerDraft[]) => onChange(Object.fromEntries(next.map((d) => [d.name, d.server])));
-  const set = (i: number, patch: Partial<ServerDraft>) => commit(list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
+function McpEditor({ list, onChange }: { list: ServerDraft[]; onChange: (list: ServerDraft[]) => void }) {
+  const set = (i: number, patch: Partial<ServerDraft>) => onChange(list.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const toggleRole = (i: number, role: "lead" | "worker") => {
     const s = list[i]!.server;
     const roles = s.for.includes(role) ? s.for.filter((r) => r !== role) : [...s.for, role];
@@ -569,7 +599,7 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
               type="button"
               className="icon-btn"
               aria-label={`Remove ${d.name}`}
-              onClick={() => commit(list.filter((_, j) => j !== i))}
+              onClick={() => onChange(list.filter((_, j) => j !== i))}
             >
               <Icon name="x" />
             </button>
@@ -581,7 +611,7 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
           type="button"
           className="btn small"
           onClick={() =>
-            commit([...list, { name: `server${list.length + 1}`, server: { command: "", args: [], env: {}, for: ["worker"] } }])
+            onChange([...list, { name: newServerName(list, "server"), server: { command: "", args: [], env: {}, for: ["worker"] } }])
           }
         >
           Add a command
@@ -589,7 +619,7 @@ function McpEditor({ servers, onChange }: { servers: Record<string, McpServer>; 
         <button
           type="button"
           className="btn small"
-          onClick={() => commit([...list, { name: `remote${list.length + 1}`, server: { url: "https://", headers: {}, for: ["worker"] } }])}
+          onClick={() => onChange([...list, { name: newServerName(list, "remote"), server: { url: "https://", headers: {}, for: ["worker"] } }])}
         >
           Add a URL
         </button>
@@ -714,10 +744,7 @@ function SandboxFields({ sandbox, onChange }: { sandbox: Settings["sandbox"]; on
               setText(e.target.value);
               onChange({
                 ...sandbox,
-                allowedDomains: e.target.value
-                  .split("\n")
-                  .map((l) => l.trim().toLowerCase())
-                  .filter(Boolean),
+                allowedDomains: linesOf(e.target.value.toLowerCase()),
               });
             }}
           />

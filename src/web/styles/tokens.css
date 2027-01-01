@@ -68,7 +68,7 @@
   --on-color: #ffffff; /* text on an agent's own colour */
   --scrim: rgb(0 0 0 / 0.35);
   --shadow-sm: 0 1px 2px rgb(20 20 30 / 0.04);
-  --qa-ink: #1f8f88;
+  --qa-ink: #187570;
   --col-spec: #5bc0d8;
   --col-checks: #f2994a;
   /* Each specialty's colour, on name tags and cards. */
