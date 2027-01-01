@@ -240,6 +240,11 @@ export class ToolHost {
   private evidencePosting = new Map<string, Promise<void>>();
   /** Tasks whose tests Cubicle is running now. QA's desk stays until the run ends. */
   private testRuns = new Set<string>();
+  /**
+   * Builders being handed a task right now, and which. Setting up their desk takes a while, and until it's done
+   * they still look free: without this, a second hand-over meanwhile would leave one of the two tasks with nobody on it.
+   */
+  private handing = new Map<string, string>();
   /** The background runs, from start to recorded, so tests can wait for them. */
   private pending = new Set<Promise<void>>();
 
@@ -1265,6 +1270,9 @@ export class ToolHost {
     if (!worker || worker.role !== "worker") {
       throw new ToolError(`No worker called "${input.workerName}". Workers: ${this.store.workers().map((w) => w.name).join(", ")}.`);
     }
+    // Both read before the first wait below, so two hand-overs can't pick the same builder or the same task.
+    if (this.handing.has(worker.id)) throw new ToolError(`${worker.name} is being given ${this.handing.get(worker.id)} right now. Pick a free worker, or wait.`);
+    if ([...this.handing.values()].includes(task.id)) throw new ToolError(`${task.id} is being given to someone right now. Check list_tasks, then try again.`);
     let parked: SentBackTask | undefined;
     if (worker.taskId && worker.taskId !== task.id) {
       const current = this.store.task(worker.taskId);
@@ -1298,7 +1306,16 @@ export class ToolHost {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks with a checked spec (spec ready) can be assigned.`);
     }
     if (task.assigneeId !== worker.id) this.checkSkillFit(task, worker);
+    this.handing.set(worker.id, task.id);
+    try {
+      return await this.handOut(task, worker, parked);
+    } finally {
+      this.handing.delete(worker.id);
+    }
+  }
 
+  /** Sets up the builder's desk on the task's branch, then gives them the task. */
+  private async handOut(task: Task, worker: Agent, parked: SentBackTask | undefined): Promise<string> {
     const taken = this.store.tasks().flatMap((t) => (t.branch && t.id !== task.id ? [t.branch] : []));
     const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
     const branch = task.branch ?? (ticket ? partBranch(ticket.id, task.title, taken) : branchForTask(task.title, taken));
@@ -2345,19 +2362,31 @@ export class ToolHost {
   ): Promise<boolean> {
     const worker = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
     if (!worker || !task.branch) return false;
-    if (worker.taskId && worker.taskId !== task.id) {
+    const handed = this.handing.get(worker.id);
+    if (handed === task.id) {
+      this.store.updateTask(task.id, { pr: undefined }); // already on its way back: seen again if that fails
+      return false;
+    }
+    if (handed || (worker.taskId && worker.taskId !== task.id)) {
       const note = `${how.waiting} waiting for ${worker.name}`;
       // Forget the health so the problem is seen as new (and sent) once they're free.
       this.store.updateTask(task.id, { note, pr: undefined, waitingSince: task.waitingSince ?? Date.now() });
       return false;
     }
+    this.handing.set(worker.id, task.id);
     try {
       this.tellSaved((await this.workspace.createDesk(worker.name, task.branch)).saved);
       await how.prepare?.(worker);
     } catch (error) {
       this.store.log(worker.id, "error", `Couldn't set up the desk: ${(error as Error).message}`);
+      if (this.store.task(task.id)) this.store.updateTask(task.id, { pr: undefined }); // the problem is seen as new again, so the next check retries
       return false;
+    } finally {
+      this.handing.delete(worker.id);
     }
+    // Merged, closed or marked done while the desk was being set up: there's nothing to send back.
+    const now = this.store.task(task.id);
+    if (now?.status !== "review" && now?.status !== "checks") return false;
     const patch = typeof how.patch === "function" ? how.patch() : how.patch;
     this.moveTask(task, "in_progress", { ...patch, note: how.note, sentBack: how.waiting });
     this.store.updateAgent(worker.id, { taskId: task.id, branch: task.branch });
