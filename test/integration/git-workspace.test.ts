@@ -1,6 +1,6 @@
 // The real git adapter against a throwaway repo on disk.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo, createServer as createTcpServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -305,6 +305,11 @@ describe("GitWorkspace", () => {
   });
 
   it.skipIf(process.platform === "win32")("doesn't let QA's sandboxed test command read the repo's private files", async () => {
+    // Out of the temp folder: the Linux sandbox empties /tmp, which would hide these files whatever the rules say.
+    const moved = mkdtempSync(join(process.cwd(), "node_modules", ".cubicle-git-"));
+    cpSync(repo, moved, { recursive: true });
+    rmSync(repo, { recursive: true, force: true });
+    repo = moved;
     const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { privatePaths: (root) => repoPrivatePaths(root, [".env"]) });
     await ws.createDesk("Margaret", "feat/qa-private");
     writeFileSync(join(repo, ".env"), "ENV-SECRET\n"); // written after Cubicle opened
