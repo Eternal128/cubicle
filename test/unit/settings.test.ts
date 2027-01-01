@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { configFor, currentSettings, planCheckerChange, planTeamChange } from "../../src/server/core/settings.js";
 import { initialState, makeChecker } from "../../src/server/core/team.js";
-import { configSchema, DEFAULT_ALLOWED_DOMAINS, SECRET_MASK } from "../../src/shared/schemas.js";
+import { configSchema, settingsBody, DEFAULT_ALLOWED_DOMAINS, SECRET_MASK } from "../../src/shared/schemas.js";
 import type { Task } from "../../src/shared/types.js";
 import { mergeSites, removedEnvNames } from "../../src/web/panels/SettingsModal.js";
 
@@ -86,6 +86,15 @@ describe("settings and the config file", () => {
     const codex = configFor({ team: [{ name: "Ada", skill: "frontend" }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] }, { ...base, runtime: "codex" });
     expect(codex.runtime).toBe("codex");
     expect(passing.runtime).toBe("claude");
+  });
+
+  it("keeps every field the window doesn't show", () => {
+    const hidden = { baseBranch: "develop", passEnv: ["NPM_TOKEN"], agentSkills: false, nudgeAfterMinutes: 25, rateLimitMaxWaitHours: 24, runtime: "codex" as const };
+    // A field added to the config and not to the window lands here: give it a value above that isn't its default.
+    const shown = ["workers", ...Object.keys(settingsBody.shape)];
+    expect(Object.keys(configSchema.shape).filter((key) => !shown.includes(key)).sort()).toEqual(Object.keys(hidden).sort());
+    const form = { team: [{ name: "Ada", skill: "frontend" as const }], turnBudgetUsd: 1, agentBudgetUsd: 5, workerAllowedTools: [] };
+    expect(configFor(form, { ...base, ...hidden })).toMatchObject(hidden);
   });
 
   it("keeps the lead's own model, or none (the team's)", () => {
