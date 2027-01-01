@@ -17,3 +17,41 @@
 .unsaved p {
   margin: 0 auto 0 0;
 }
+
+/* On a phone a row's fields wrap, so nothing (least of all Remove) is off to the side. */
+@media (max-width: 600px) {
+  .tabs {
+    flex-wrap: wrap;
+  }
+  .team-rows .team-row,
+  .mcp-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding-right: 38px;
+    position: relative;
+  }
+  .team-rows .team-row > input,
+  .mcp-row > input,
+  .mcp-roles {
+    grid-column: 1 / -1;
+  }
+  .team-rows .team-row > .icon-btn,
+  .mcp-row > .icon-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  .team-row input,
+  .team-row select {
+    min-width: 0;
+    width: 100%;
+  }
+  .qa-row {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .qa-row > span:empty {
+    display: none;
+  }
+  .allow-list code {
+    overflow-wrap: anywhere;
+  }
+}

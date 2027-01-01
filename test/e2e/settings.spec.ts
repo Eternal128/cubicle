@@ -95,6 +95,19 @@ test("a window keeps focus inside, holds the office's shortcuts, and gives focus
   }
 });
 
+test("on a phone, Settings fits without scrolling sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const settings = await openSettings(page);
+  for (const tab of ["Team", "Running", "Project", "Tools and keys", "Office", "Setup"]) {
+    await settings.getByRole("tab", { name: tab }).click();
+    if (tab === "Tools and keys") await settings.getByRole("button", { name: "Add a URL" }).click();
+    expect(await settings.evaluate((el) => el.scrollWidth - el.clientWidth), `${tab} runs off the side`).toBeLessThanOrEqual(0);
+  }
+  await settings.getByRole("tab", { name: "Team" }).click();
+  await settings.getByRole("button", { name: "Remove Linus" }).click();
+  await expect(settings.getByLabel("Worker 2 name")).toHaveCount(0);
+});
+
 test("when looking at the stack again fails, Settings says why", async ({ page }) => {
   await page.route("**/api/stack/detect", (route) => route.fulfill({ status: 500, json: { error: "Can't read package.json." } }));
   await page.goto(`http://localhost:${PORT}/`); // the real server: the hosted demo has no requests to fail
