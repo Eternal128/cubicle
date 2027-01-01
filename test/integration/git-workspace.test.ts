@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createServer as createTcpServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -626,6 +626,24 @@ describe("GitWorkspace: what a branch changes", () => {
     expect(await ws.fileExists("src/new.ts")).toBe(false); // only on the task's branch
     expect(await ws.fileExists("/etc/passwd")).toBe(false);
   });
+});
+
+describe("GitWorkspace: a remote that never answers", () => {
+  it("gives up on a fetch and a push, and says so", async () => {
+    const sockets: Socket[] = [];
+    const silent = createTcpServer((socket) => sockets.push(socket)); // takes the connection, says nothing
+    await new Promise<void>((done) => silent.listen(0, "127.0.0.1", done));
+    try {
+      git(repo, "remote", "add", "origin", `git://127.0.0.1:${(silent.address() as AddressInfo).port}/shop.git`);
+      const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { limits: { fetchMs: 1_000, pushMs: 1_000 } });
+      await ws.createDesk("Ada", "feat/offline"); // the fetch here is a bonus: the desk is made without it
+      await expect(ws.mergeBase("Ada")).rejects.toThrow(/no answer after 1 seconds\. Check the network/);
+      await expect(ws.openPullRequest("feat/offline", "T", "B")).rejects.toThrow(/^git push failed: no answer/);
+    } finally {
+      sockets.forEach((s) => s.destroy());
+      silent.close();
+    }
+  }, 10_000);
 });
 
 describe("GitWorkspace: file names git would put in quotes", () => {
