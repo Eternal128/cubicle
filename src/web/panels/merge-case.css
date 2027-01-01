@@ -6,12 +6,7 @@
 }
 /* The dialog itself; the loading skeleton keeps the modal's padding. */
 dialog.modal.merge-case {
-  margin: auto;
   padding: 0;
-  color: var(--ink);
-}
-dialog.merge-case::backdrop {
-  background: var(--scrim);
 }
 /* Long evidence, paths and commands wrap anywhere rather than widen the panel. */
 .merge-case-body {
