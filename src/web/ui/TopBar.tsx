@@ -45,6 +45,7 @@ export function TopBar({
   onCatchUp,
   onOpenCosts,
   onReplay,
+  onProblem,
   replaying = false,
   site,
 }: {
@@ -63,6 +64,8 @@ export function TopBar({
   onOpenCosts?: () => void;
   /** Replays the session in the office, or goes back to live. */
   onReplay?: () => void;
+  /** Starting or stopping the team failed, and why. Null once it works. */
+  onProblem?: (problem: string | null) => void;
   replaying?: boolean;
   /** Only on the hosted demo: its pages (the office and the blog), and a way to Cubicle's repo that's always there. */
   site?: { route: Route };
@@ -75,7 +78,7 @@ export function TopBar({
 
   const toggleTeam = async () => {
     setBusy(true);
-    await (state.running ? api.stop() : api.start());
+    onProblem?.(await (state.running ? api.stop() : api.start()));
     setBusy(false);
   };
 

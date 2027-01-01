@@ -118,6 +118,7 @@ export function App() {
   useEffect(() => {
     if (ready) preloadPanels();
   }, [ready]);
+  const [problem, setProblem] = useState<string | null>(null);
   const [bannerOpen, setBannerOpen] = useState(true);
   const unread = useUnread(live, railOpen && railTab === "chat" && !replaying);
   const chatInput = useRef<HTMLTextAreaElement>(null);
@@ -223,6 +224,7 @@ export function App() {
           setSelected(null);
           setReplaying((on) => !on);
         }}
+        onProblem={setProblem}
         replaying={replaying}
         site={HOSTED_DEMO ? { route } : undefined}
       />
@@ -243,7 +245,15 @@ export function App() {
           <section className="office-wrap" aria-label="Office">
             <Office state={state} selectedId={selected} onSelect={select} clock={clock} />
           </section>
-          {!replaying && <ResumedToast resumed={state.resumed ?? null} />}
+          {problem && (
+            <div className="overlay toast" role="alert">
+              <span className="error">{problem}</span>
+              <button className="icon-btn" onClick={() => setProblem(null)} aria-label="Dismiss">
+                <Icon name="x" />
+              </button>
+            </div>
+          )}
+          {!replaying && !problem && <ResumedToast resumed={state.resumed ?? null} />}
           <Caption state={state} onSelect={select} clock={clock} />
           {costsOpen && (
             <div className="overlay board-sheet">

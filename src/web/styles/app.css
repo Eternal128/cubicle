@@ -2239,6 +2239,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: max-content; /* or half the width is all it gets, from starting at the middle */
   max-width: min(560px, calc(100% - 24px));
   padding: 8px 8px 8px 14px;
   border-radius: var(--radius-full);

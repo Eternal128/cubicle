@@ -28,6 +28,7 @@ export function TaskBoard({
 }) {
   // Held here, not on the card: a comment moves the card to another column while the diff is open.
   const [diffId, setDiffId] = useState<string | null>(null);
+  const [syncProblem, setSyncProblem] = useState<string | null>(null);
   const diffTask = tasks.find((t) => t.id === diffId);
   return (
     <section className="board" aria-labelledby="board-title">
@@ -35,7 +36,7 @@ export function TaskBoard({
         <h2 id="board-title">Task board</h2>
         <span className="board-actions">
           <span className="muted">Spec → build → checks → you</span>
-          {!readOnly && tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton />}
+          {!readOnly && tasks.some((t) => (t.status === "review" || t.status === "checks") && t.prUrl) && <CheckPrsButton onDone={setSyncProblem} />}
           {onClose && (
             <button className="icon-btn" onClick={onClose} aria-label="Close the task board (Esc)">
               <Icon name="x" />
@@ -43,6 +44,10 @@ export function TaskBoard({
           )}
         </span>
       </header>
+      {/* Always there, so screen readers announce the text when it appears. */}
+      <span role="status" className="error small">
+        {syncProblem}
+      </span>
       <div className="columns" style={{ gridTemplateColumns: columnSizes(tasks) }}>
         {TASK_COLUMNS.map((col) => {
           const items = tasks.filter((t) => t.status === col.status).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -86,7 +91,7 @@ export function TaskBoard({
 }
 
 /** Merged PRs are noticed every minute; this checks right away. */
-function CheckPrsButton() {
+function CheckPrsButton({ onDone }: { onDone: (problem: string | null) => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -95,7 +100,7 @@ function CheckPrsButton() {
       title="Ask GitHub now whether any pull request was merged or closed"
       onClick={async () => {
         setBusy(true);
-        await api.syncPullRequests();
+        onDone(await api.syncPullRequests());
         setBusy(false);
       }}
     >
