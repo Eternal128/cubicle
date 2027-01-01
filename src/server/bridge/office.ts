@@ -8,10 +8,12 @@
 // and a crash leaves an old one behind whose port another office may take
 // later. So the bridge only talks to http://127.0.0.1 or http://localhost, and
 // only to the office whose per-run id (served at /api/office) matches the file.
+// A .cubicle/ that git tracks is refused outright, before it's read.
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { refuseForeignFolder } from "../own-folder.js";
 import { officeIdentity, officeInstance } from "../../shared/schemas.js";
 
 /** The office listens on 127.0.0.1 only, so anything else can't be it. */
@@ -152,8 +154,9 @@ export function realOffice(
 ): { find: () => Promise<string>; stop: () => void } {
   let child: ChildProcess | null = null;
   const logPath = join(repoRoot, ".cubicle", "background.log");
-  const find = () =>
-    findOrStartOffice({
+  const find = async () => {
+    await refuseForeignFolder(repoRoot); // each time: a pull can bring one in while your Claude Code session is open
+    return findOrStartOffice({
       read: () => readServerFile(repoRoot),
       isAlive: processAlive,
       ask: askOffice,
@@ -169,6 +172,7 @@ export function realOffice(
           child = spawn(process.execPath, [...process.execArgv, cliPath, "--no-open", "--repo", repoRoot], { cwd: repoRoot, stdio: ["ignore", log, log] });
         }),
     });
+  };
   return {
     find,
     // Stops only the office the bridge started. SIGTERM is Cubicle's graceful close.

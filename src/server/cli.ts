@@ -3,7 +3,7 @@
 // `cubicle "a request"`: the same, with the team already working on it.
 // `cubicle doctor`: check that everything Cubicle needs is installed.
 // `cubicle report`: what the team did, what the checks caught, what it cost.
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -17,6 +17,7 @@ import { type CheckOptions, formatChecks, runChecks } from "./doctor.js";
 import { realOffice, removeServerFile, writeServerFile } from "./bridge/office.js";
 import { createTeamBridge } from "./bridge/team-bridge.js";
 import { logError, setLogFile } from "./log.js";
+import { refuseForeignFolder, repoRoot } from "./own-folder.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(here, "..", "..", "package.json"), "utf8")) as { version: string };
@@ -104,12 +105,17 @@ async function main() {
   if (command.kind === "help") return console.log(HELP);
   if (command.kind === "version") return console.log(pkg.version);
   if (command.kind === "mcp") return bridge(command.repoDir);
-  if (command.kind === "report") return report(command);
+  const { repoDir: folder } = command;
+  const demo = command.kind === "start" && command.demo;
+  // Cubicle's files are at the top of the repo, wherever in it you start. The demo reads none of them.
+  const repoDir = demo ? folder : await repoRoot(folder);
+  if (!demo) await refuseForeignFolder(repoDir);
+  if (command.kind === "report") return report(command, repoDir);
   if (command.kind === "doctor") {
-    process.exitCode = (await doctor(command.repoDir)) ? 0 : 1;
+    process.exitCode = (await doctor(repoDir)) ? 0 : 1;
     return;
   }
-  const { repoDir, demo, port, request, branch } = command;
+  const { port, request, branch } = command;
 
   if (!demo) {
     const { ok } = formatChecks(await runChecks(repoDir, undefined, undefined, checkOptions(repoDir)));
@@ -205,20 +211,12 @@ async function bridge(repoDir: string) {
   await createTeamBridge(office.find).connect(transport);
 }
 
-/** The top of the git repo `dir` is in (where Cubicle keeps .cubicle/), or `dir` itself outside git. */
-function repoRoot(dir: string): Promise<string> {
-  return new Promise<string>((done) =>
-    execFile("git", ["rev-parse", "--show-toplevel"], { cwd: dir }, (error, stdout) => done(error ? dir : stdout.trim())),
-  );
-}
-
 /**
  * `cubicle report`: reads .cubicle/ and prints the report. With --csv it also
  * writes the audit export. With --json, stdout is only the JSON, so it can be
  * piped; anything else goes to stderr.
  */
-async function report(command: Extract<CliCommand, { kind: "report" }>) {
-  const root = await repoRoot(command.repoDir);
+async function report(command: Extract<CliCommand, { kind: "report" }>, root: string) {
   const history = readHistory(join(root, ".cubicle"));
   const result = buildReport({ state: history.state, events: history.events, since: command.since, now: Date.now() });
   const say = command.json ? (line: string) => console.error(line) : (line: string) => console.log(line);
