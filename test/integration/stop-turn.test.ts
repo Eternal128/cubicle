@@ -95,6 +95,15 @@ describe.skipIf(process.platform === "win32")("stopping a Claude Code turn", () 
     expect(existsSync(join(dir, "started"))).toBe(false);
   }, 20_000);
 
+  it("kills a Claude Code that ignores being asked to stop", async () => {
+    const command = fakeCli(`process.on("SIGTERM", () => {}); writeFileSync("pid", String(process.pid)); setTimeout(() => process.exit(), 30000);`);
+    const { runner, ended } = startRunner({ command, killAfterMs: 50 });
+    const pid = await pidIn("pid");
+    process.kill(-runner.pid!, "SIGTERM");
+    await ended;
+    await until(() => expect(alive(pid)).toBe(false));
+  }, 20_000);
+
 });
 
 describe.skipIf(process.platform === "win32")("a run left behind by a crash or a reboot", () => {
@@ -144,3 +153,15 @@ describe.skipIf(process.platform === "win32")("a run left behind by a crash or a
   });
 });
 
+describe.skipIf(process.platform === "win32")("stopping a Codex turn", () => {
+  it("kills a Codex that ignores being asked to stop", async () => {
+    const command = fakeCli(`process.on("SIGTERM", () => {}); writeFileSync("pid", String(process.pid)); setTimeout(() => process.exit(), 30000);`);
+    const controller = new AbortController();
+    const events = collect(new CodexRuntime({ command, killAfterMs: 50 }).runTurn(request(controller.signal)));
+    const pid = await pidIn("pid");
+    controller.abort();
+    expect(await events).toContainEqual({ type: "error", message: "Stopped" });
+    expect(alive(pid)).toBe(false);
+  }, 20_000);
+
+});

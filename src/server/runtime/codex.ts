@@ -24,6 +24,8 @@ export const MCP_SERVER_NAME = "cubicle";
 export const MCP_TOKEN_ENV = "CUBICLE_MCP_TOKEN";
 
 const MAX_TURN_MS = 60 * 60_000;
+/** How long Codex gets to end after SIGTERM before it's killed. */
+const KILL_AFTER_MS = 3_000;
 
 export interface CodexOptions {
   /** Path to the `codex` binary. */
@@ -38,6 +40,8 @@ export interface CodexOptions {
   passEnv?: string[];
   /** The shell environment agents start from (tests pass their own). */
   shellEnv?: Record<string, string | undefined>;
+  /** Milliseconds between SIGTERM and SIGKILL when a turn is stopped (tests shorten it). */
+  killAfterMs?: number;
 }
 
 /** The lead, the reviewer and the auditors read; builders and QA write. */
@@ -258,19 +262,26 @@ export class CodexRuntime implements AgentRuntime {
     const child = spawn(this.options.command ?? "codex", args, { cwd: request.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     let spawnError: NodeJS.ErrnoException | null = null;
     let stderr = "";
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    let killing: ReturnType<typeof setTimeout> | undefined;
     const exited = new Promise<number | null>((resolveExit) => {
       child.on("error", (error) => {
         spawnError = error;
         resolveExit(null);
       });
       child.on("close", (code) => resolveExit(code));
+      child.on("exit", () => clearTimeout(killing));
     });
     child.stderr.on("data", (chunk: Buffer) => (stderr = `${stderr}${chunk.toString("utf8")}`.slice(-8000)));
     child.stdin.on("error", () => undefined); // it exited before reading the prompt: the exit says why
     child.stdin.end(request.prompt);
 
     const stop = () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+      if (killing || child.exitCode !== null || child.signalCode !== null) return;
+      child.kill("SIGTERM");
+      // Kept after this turn is given up on: Codex must not go on working in a desk someone else may get.
+      killing = setTimeout(() => child.kill("SIGKILL"), this.options.killAfterMs ?? KILL_AFTER_MS);
+      killing.unref();
     };
     request.signal.addEventListener("abort", stop, { once: true });
     if (request.signal.aborted) stop();
@@ -284,7 +295,7 @@ export class CodexRuntime implements AgentRuntime {
     let done: Extract<AgentEvent, { type: "done" }> | null = null;
     let failed: string | null = null;
     try {
-      for await (const raw of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      for await (const raw of lines) {
         for (const event of parser.feed(raw)) {
           if (event.type === "done") done = event;
           else if (event.type === "error") failed = event.message;
