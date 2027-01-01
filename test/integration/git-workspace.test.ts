@@ -688,7 +688,7 @@ describe("GitWorkspace: a remote that never answers", () => {
     await new Promise<void>((done) => silent.listen(0, "127.0.0.1", done));
     try {
       git(repo, "remote", "add", "origin", `git://127.0.0.1:${(silent.address() as AddressInfo).port}/shop.git`);
-      const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { limits: { fetchMs: 1_000, pushMs: 1_000 } });
+      const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { limits: { fetchMs: 1_000, startMs: 20_000, pushMs: 1_000 } });
       await ws.createDesk("Ada", "feat/offline"); // the fetch here is a bonus: the desk is made without it
       await expect(ws.mergeBase("Ada")).rejects.toThrow(/no answer after 1 seconds\. Check the network/);
       await expect(ws.openPullRequest("feat/offline", "T", "B")).rejects.toThrow(/^git push failed: no answer/);
@@ -903,6 +903,12 @@ describe.skipIf(process.platform === "win32")("GitWorkspace: the checks' evidenc
     // -f, not -F: a body starting with @ is text, never a file to read.
     expect(writes[1]).toContain("-f");
   });
+
+  it("opens without gh when gh never says whether it's signed in", async () => {
+    writeFileSync(join(ghDir, "gh"), "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+    const ws = await GitWorkspace.open(repo, undefined, () => agentEnv(process.env).env, Date.now, { limits: { fetchMs: 60_000, startMs: 500, pushMs: 60_000 } });
+    expect(await ws.listIssues()).toBeNull();
+  }, 10_000);
 
   it("reads past the first 100 comments: new feedback, and the comment to edit", async () => {
     const many = Array.from({ length: 200 }, (_, i) => ({ id: i + 1, body: `Comment ${i + 1}`, user: { login: "sam", type: "User" } }));

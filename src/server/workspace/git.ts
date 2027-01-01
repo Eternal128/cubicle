@@ -33,10 +33,12 @@ export class CommandError extends Error {
 export interface NetworkLimits {
   /** A fetch, or one gh call. */
   fetchMs: number;
+  /** Asking gh at start whether it's signed in: Cubicle can't open until it answers. Out of time counts as not signed in. */
+  startMs: number;
   /** A push: longer, since your own pre-push hooks run in it. */
   pushMs: number;
 }
-const NETWORK_LIMITS: NetworkLimits = { fetchMs: 2 * 60_000, pushMs: 15 * 60_000 };
+const NETWORK_LIMITS: NetworkLimits = { fetchMs: 2 * 60_000, startMs: 20_000, pushMs: 15 * 60_000 };
 
 /** `timeoutMs` 0 means no limit, for commands that stay on this machine. */
 async function exec(cmd: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}, timeoutMs = 0): Promise<string> {
@@ -221,7 +223,7 @@ export class GitWorkspace implements Workspace {
     const remotes = await exec("git", ["remote"], root).catch(() => "");
     const hasRemote = remotes.split("\n").includes("origin");
     const originUrl = hasRemote ? await exec("git", ["remote", "get-url", "origin"], root).catch(() => null) : null;
-    const hasGh = await exec("gh", ["auth", "status"], root, {}, limits.fetchMs).then(
+    const hasGh = await exec("gh", ["auth", "status"], root, {}, limits.startMs).then(
       () => true,
       () => false,
     );
