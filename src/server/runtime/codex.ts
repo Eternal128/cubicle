@@ -26,6 +26,8 @@ export const MCP_TOKEN_ENV = "CUBICLE_MCP_TOKEN";
 const MAX_TURN_MS = 60 * 60_000;
 /** How long Codex gets to end after SIGTERM before it's killed. */
 const KILL_AFTER_MS = 3_000;
+/** After Codex exits: how long to wait for the last of its output. */
+const LAST_OUTPUT_MS = 1_000;
 
 export interface CodexOptions {
   /** Path to the `codex` binary. */
@@ -270,7 +272,14 @@ export class CodexRuntime implements AgentRuntime {
         resolveExit(null);
       });
       child.on("close", (code) => resolveExit(code));
-      child.on("exit", () => clearTimeout(killing));
+      child.on("exit", (code) => {
+        clearTimeout(killing);
+        // A process Codex left running can hold its output open, so "close" may never come.
+        setTimeout(() => {
+          lines.close();
+          resolveExit(code);
+        }, LAST_OUTPUT_MS).unref();
+      });
     });
     child.stderr.on("data", (chunk: Buffer) => (stderr = `${stderr}${chunk.toString("utf8")}`.slice(-8000)));
     child.stdin.on("error", () => undefined); // it exited before reading the prompt: the exit says why

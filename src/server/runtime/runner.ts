@@ -34,6 +34,8 @@ interface RunSpec {
 
 const POLL_MS = 150;
 const KILL_AFTER_MS = 3_000;
+/** After Claude Code exits: how long to wait for the last of its output. */
+const LAST_OUTPUT_MS = 1_000;
 
 const runDir = process.argv[2];
 if (!runDir) {
@@ -165,6 +167,8 @@ function finish(code: number | null, error?: string) {
 }
 
 child.on("close", (code) => finish(code));
+// A process Claude Code left running can hold its output open, so "close" may never come.
+child.on("exit", (code) => setTimeout(() => finish(code), LAST_OUTPUT_MS));
 child.on("error", (error) => finish(-1, error.message));
 
 // Stopped by Cubicle (Stop team, pause, restart): stop Claude Code, then finish.

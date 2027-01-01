@@ -104,6 +104,15 @@ describe.skipIf(process.platform === "win32")("stopping a Claude Code turn", () 
     await until(() => expect(alive(pid)).toBe(false));
   }, 20_000);
 
+  it("ends the turn when Claude Code exits, though a process it left still holds its output", async () => {
+    const command = fakeCli(`const left = spawn("sleep", ["30"], { stdio: "inherit", detached: true }); left.unref(); writeFileSync("left", String(left.pid)); console.log(JSON.stringify({ type: "result", subtype: "success", result: "ok" })); process.exitCode = 0; process.stdin.destroy();`);
+    const { run, ended } = startRunner({ command });
+    const left = await pidIn("left");
+    await ended;
+    expect(alive(left)).toBe(true); // the turn ended first
+    expect(JSON.parse(readFileSync(join(run, "exit.json"), "utf8"))).toMatchObject({ code: 0 });
+    expect(readFileSync(join(run, "out.jsonl"), "utf8")).toContain('"ok"');
+  }, 20_000);
 });
 
 describe.skipIf(process.platform === "win32")("a run left behind by a crash or a reboot", () => {
@@ -164,4 +173,10 @@ describe.skipIf(process.platform === "win32")("stopping a Codex turn", () => {
     expect(alive(pid)).toBe(false);
   }, 20_000);
 
+  it("ends the turn when Codex exits, though a process it left still holds its output", async () => {
+    const command = fakeCli(`const left = spawn("sleep", ["30"], { stdio: "inherit", detached: true }); left.unref(); writeFileSync("left", String(left.pid)); console.log(JSON.stringify({ type: "turn.completed" })); process.stdin.destroy();`);
+    const events = await collect(new CodexRuntime({ command }).runTurn(request(new AbortController().signal)));
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+    expect(alive(await pidIn("left"))).toBe(true);
+  }, 20_000);
 });
