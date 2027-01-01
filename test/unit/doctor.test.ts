@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { claudeVersionOk, formatChecks, MIN_CLAUDE_CODE, nodeVersionOk, type Run, runChecks } from "../../src/server/doctor.js";
+import { SDK_INSTALL, SDK_VERSION } from "../../src/server/runtime/agent-sdk.js";
 
 /** A fake machine: commands map to output, or throw if missing. */
 function machine(answers: Record<string, string | null>): Run {
@@ -128,7 +129,7 @@ describe("cubicle doctor", () => {
 
   describe("with the Agent SDK runtime", () => {
     const SDK = { ...READY, "claude --version": null };
-    const opts = (env: Record<string, string> = {}) => ({ ...LINUX, runtime: "agent-sdk" as const, env });
+    const opts = (env: Record<string, string> = {}) => ({ ...LINUX, runtime: "agent-sdk" as const, env, sdkVersion: SDK_VERSION });
 
     it("needs an API key, not a Claude Code install", async () => {
       const checks = await runChecks("/repo", machine(SDK), "v22.17.0", opts({ ANTHROPIC_API_KEY: "sk-ant-test" }));
@@ -136,6 +137,14 @@ describe("cubicle doctor", () => {
       expect(checks.find((c) => c.name === "Anthropic API key")).toMatchObject({ ok: true, detail: "ANTHROPIC_API_KEY is set" });
       expect(checks.find((c) => c.name === "Sandbox")).toBeDefined();
       expect(formatChecks(checks).ok).toBe(true);
+    });
+
+    it("fails without the SDK or with another version of it, and gives the install command", async () => {
+      for (const sdkVersion of [null, "0.3.100"]) {
+        const checks = await runChecks("/repo", machine(SDK), "v22.17.0", { ...opts({ ANTHROPIC_API_KEY: "sk-ant-test" }), sdkVersion });
+        expect(checks.find((c) => c.name === "Agent SDK")).toMatchObject({ ok: false, required: true, command: SDK_INSTALL });
+        expect(formatChecks(checks).ok).toBe(false);
+      }
     });
 
     it("fails without a key, and says where to get one", async () => {

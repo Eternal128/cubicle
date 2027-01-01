@@ -7,7 +7,14 @@
 //
 // A turn runs inside Cubicle's own process, so it stops when Cubicle closes
 // (no detach or reattach), and messages sent mid-turn wait for the next turn.
-import { query as sdkQuery, type Options, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+//
+// The SDK brings a 400 MB Claude Code of its own, so it's an optional peer
+// dependency, imported only when a turn needs it: everyone else installs without it.
+import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { z } from "zod";
 import { skillsFor } from "../../shared/agent-skills.js";
 import type { McpServer, SandboxSettings } from "../../shared/schemas.js";
 import { agentEnv } from "./agent-env.js";
@@ -17,6 +24,32 @@ import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, RuntimeSettings, TurnRequest } from "./types.js";
 
 const MAX_TURN_MS = 60 * 60_000;
+
+/** The SDK version Cubicle is tested with: the same as in package.json (a unit test checks). */
+export const SDK_VERSION = "0.3.335";
+const SDK_PACKAGE = "@anthropic-ai/claude-agent-sdk";
+export const SDK_INSTALL = `npm install -g ${SDK_PACKAGE}@${SDK_VERSION}`;
+
+/** The installed SDK's version, or null when it isn't there. */
+export function installedSdkVersion(): string | null {
+  try {
+    // Its package.json isn't exported, so find it next to the entry file.
+    const entry = createRequire(import.meta.url).resolve(SDK_PACKAGE);
+    return z.object({ version: z.string() }).parse(JSON.parse(readFileSync(join(dirname(entry), "package.json"), "utf8"))).version;
+  } catch {
+    return null;
+  }
+}
+
+/** The SDK's query(), or a plain sentence saying how to install it. */
+export async function loadQuery(load: () => Promise<{ query: unknown }> = () => import("@anthropic-ai/claude-agent-sdk")): Promise<QueryFn> {
+  try {
+    return (await load()).query as QueryFn;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
+    throw new Error(`The Claude Agent SDK isn't installed. Run \`${SDK_INSTALL}\`, then start Cubicle again.`);
+  }
+}
 
 /**
  * Variables a parent Claude Code session sets for its own children: its gateway,
@@ -144,13 +177,13 @@ export class AgentSdkRuntime implements AgentRuntime {
     const clean = sdkEnv(env, this.options.env);
     const pluginDir = request.skills !== false ? this.packFor(request.agent) : null;
     const options = sdkOptions(request, this.options, clean, pluginDir, abort);
-    const run = this.options.query ?? (sdkQuery as QueryFn);
 
     // The SDK yields the same messages the CLI prints as stream-json, so the same parser reads them.
     const parser = new StreamParser(request.cwd);
     let done: Extract<AgentEvent, { type: "done" }> | null = null;
     let failed: string | null = null;
     try {
+      const run = this.options.query ?? (await loadQuery());
       for await (const message of run({ prompt: request.prompt, options })) {
         for (const event of parser.feed(JSON.stringify(message))) {
           if (event.type === "done") done = event;

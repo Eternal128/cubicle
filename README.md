@@ -334,8 +334,9 @@ Cubicle also detects your stack from `package.json`, `pyproject.toml`, `go.mod`,
 Claude Code uses your Claude plan. To pay with an Anthropic API key instead (API credits, or billing by the token), run the team through the Agent SDK:
 
 1. Create a key at [platform.claude.com](https://platform.claude.com/settings/keys) and set it in the shell you start Cubicle from: `export ANTHROPIC_API_KEY=...`
-2. In `.cubicle/config.json`, add `"runtime": "agent-sdk"`.
-3. Run `cubicle doctor`. It checks for the key instead of Claude Code.
+2. Install the Agent SDK next to Cubicle: `npm install -g @anthropic-ai/claude-agent-sdk@0.3.335`. It's about 400 MB, so Cubicle doesn't bring it along. With `npx`, start Cubicle with `npx -p cubicle-ai -p @anthropic-ai/claude-agent-sdk@0.3.335 cubicle` instead.
+3. In `.cubicle/config.json`, add `"runtime": "agent-sdk"`.
+4. Run `cubicle doctor`. It checks for the SDK and the key instead of Claude Code.
 
 It's the same Claude Code, with the same tools, sandbox and checks. Two differences: turns stop when Cubicle closes, and a message sent mid-turn waits for the next turn. See [ADR 025](docs/decisions/025-agent-sdk-runtime.md).
 
