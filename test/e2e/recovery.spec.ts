@@ -116,3 +116,16 @@ test("a full chat still follows new messages and counts unread ones, but not whi
   for (let n = 311; n < 314; n++) await push(page, { type: "message", message: message(n) });
   await expect(page.getByRole("tab", { name: /Chat/ })).toHaveText("Chat3");
 });
+
+test("a message you're writing survives looking at the board", async ({ page }) => {
+  await page.goto(`${HOSTED_URL}/?speed=fast`);
+  await page.getByLabel("To", { exact: true }).selectOption({ label: "Ada" });
+  await page.locator("#chat-input").fill("Half a thought");
+  await page.getByRole("tab", { name: /Board/ }).click();
+  await expect(page.locator("#chat-input")).toHaveCount(0);
+  await page.getByRole("tab", { name: /Chat/ }).click();
+  await expect(page.locator("#chat-input")).toHaveValue("Half a thought");
+  await expect(page.getByLabel("To", { exact: true }).locator("option:checked")).toHaveText("Ada");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator("#chat-input")).toHaveValue("");
+});
