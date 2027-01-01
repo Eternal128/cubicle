@@ -96,7 +96,7 @@ The sandbox blocks writes to `~/.npm`. Cubicle leaves npm's cache there. Moving 
 
 ## Supply chain
 
-Cubicle's npm package is built by the release workflow and published with npm provenance, so you can check it came from this repo's CI. It has few runtime dependencies (the MCP SDK and zod), and the release ships prebuilt files with no install scripts.
+Cubicle's npm package is built by the release workflow and published with npm provenance, so you can check it came from this repo's CI. It has few runtime dependencies (the MCP SDK and zod; the Claude Agent SDK only if you install it for the `agent-sdk` runtime), and the release ships prebuilt files with no install scripts.
 
 ## Reporting
 
