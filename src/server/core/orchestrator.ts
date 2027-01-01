@@ -29,7 +29,7 @@ export interface OrchestratorOptions {
   /**
    * On start, when the lead has no mail and no turn running: brings back a
    * plan still waiting for the human (its card, or the change they asked
-   * for). Its mail was only in memory, so a restart would lose it.
+   * for), which its saved mail can't: that only holds what it hasn't read.
    */
   resumePlan?: () => void;
   /** On start: a test run Cubicle was making for QA when it closed is lost, so QA is asked to report again. */
@@ -81,7 +81,6 @@ const BUBBLE_MAX = 80;
 export const LEAD_FRESH_SESSION_SHARE = 0.5;
 
 export class Orchestrator {
-  private inboxes = new Map<string, InboxItem[]>();
   private turns = new Map<string, AbortController>();
   private budgetWarned = new Set<string>();
   private idleWaiters: (() => void)[] = [];
@@ -152,11 +151,9 @@ export class Orchestrator {
         return;
       }
     }
-    const inbox = this.inboxes.get(agentId) ?? [];
     // News that needs no action waits for the agent's next turn instead of starting one.
     const quiet = options.wake === false;
-    inbox.push({ from, text, messageId, ...(quiet ? { quiet } : {}), ...(mode ? { mode } : {}) });
-    this.inboxes.set(agentId, inbox);
+    this.store.setMail(agentId, [...this.store.mail(agentId), { from, text, messageId, ...(quiet ? { quiet } : {}), ...(mode ? { mode } : {}) }]);
     if (messageId) this.store.updateMessage(messageId, { delivery: "waiting" });
     if (!quiet) this.schedule(agentId);
   }
@@ -185,7 +182,7 @@ export class Orchestrator {
     for (const worker of this.store.workers()) {
       const task = worker.taskId ? this.store.task(worker.taskId) : undefined;
       if (!task || (task.status !== "assigned" && task.status !== "in_progress")) continue;
-      if (this.hasOpenQuestion(worker.id) || this.pendingMail(worker.id) > 0 || this.isRateLimited(worker.id)) continue;
+      if (this.hasOpenQuestion(worker.id) || needsTurn(this.store.mail(worker.id)) || this.isRateLimited(worker.id)) continue;
       this.notify(
         worker.id,
         "Cubicle",
@@ -195,10 +192,10 @@ export class Orchestrator {
     const lead = this.store.lead();
     this.options.resumeTestRuns?.();
     // Even while rate limited: the notice it sends waits in the inbox until the limit resets.
-    if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0) this.options.resumePlan?.();
+    if (!this.turns.has(lead.id) && !needsTurn(this.store.mail(lead.id))) this.options.resumePlan?.();
     const backlog = this.store.assignable().length;
     const free = this.store.workers().filter((w) => !w.taskId).length;
-    if (backlog > 0 && free > 0 && this.pendingMail(lead.id) === 0 && !this.hasOpenQuestion(lead.id)) {
+    if (backlog > 0 && free > 0 && !needsTurn(this.store.mail(lead.id)) && !this.hasOpenQuestion(lead.id)) {
       this.notify(lead.id, "Cubicle", `Cubicle was restarted. ${backlog} task(s) wait in the backlog and ${free} worker(s) are free.`);
     }
   }
@@ -278,7 +275,7 @@ export class Orchestrator {
   /** A worker left the team (Settings): stop it and drop its mail. */
   forget(agentId: string) {
     this.turns.get(agentId)?.abort();
-    this.inboxes.delete(agentId);
+    this.store.setMail(agentId, []);
     this.clearRateLimit(agentId);
     this.budgetWarned.delete(agentId);
     this.compacted.delete(agentId);
@@ -340,7 +337,7 @@ export class Orchestrator {
   }
 
   pendingMail(agentId: string): number {
-    return this.inboxes.get(agentId)?.length ?? 0;
+    return this.store.mail(agentId).length;
   }
 
   /** Resolves when no agent is running a turn and no inbox has mail (tests, demo). */
@@ -353,7 +350,7 @@ export class Orchestrator {
     return (
       this.turns.size === 0 &&
       this.settling === 0 &&
-      [...this.inboxes].every(([id, inbox]) => !needsTurn(inbox) || !this.store.running || this.store.agent(id)?.paused === true || this.isRateLimited(id))
+      this.store.agents().every((a) => !needsTurn(this.store.mail(a.id)) || !this.store.running || a.paused || this.isRateLimited(a.id))
     );
   }
 
@@ -371,8 +368,8 @@ export class Orchestrator {
     if (this.detached || !this.store.running || this.turns.has(agentId)) return;
     if (this.store.agent(agentId)?.paused) return; // mail waits until resumed
     if (this.isRateLimited(agentId)) return; // and until a rate limit resets
-    const inbox = this.inboxes.get(agentId);
-    if (!inbox || !needsTurn(inbox)) return; // quiet news rides along with the next real turn
+    const inbox = this.store.mail(agentId);
+    if (!needsTurn(inbox)) return; // quiet news rides along with the next real turn
     const agent = this.store.agent(agentId);
     if (!agent) return;
 
@@ -395,7 +392,8 @@ export class Orchestrator {
     // question would become work. Take the mail up to where it changes, in order; the rest waits.
     const firstIsAsk = inbox.find((item) => !item.quiet)?.mode === "ask";
     const cut = inbox.findIndex((item) => !item.quiet && (item.mode === "ask") !== firstIsAsk);
-    const items = cut === -1 ? inbox.splice(0) : inbox.splice(0, cut);
+    const items = cut === -1 ? [...inbox] : inbox.slice(0, cut);
+    this.store.setMail(agentId, inbox.slice(items.length));
     const controller = new AbortController();
     this.turns.set(agentId, controller);
     void this.runTurn(agent, items, controller).finally(() => this.turnEnded(agentId));
@@ -465,7 +463,7 @@ export class Orchestrator {
     this.turnInbox.delete(agentId);
     this.turnLive.delete(agentId);
     for (const item of again) if (item.messageId && this.store.message(item.messageId)) this.store.updateMessage(item.messageId, { delivery: "waiting" });
-    this.inboxes.set(agentId, [...again, ...(this.inboxes.get(agentId) ?? [])]);
+    this.store.setMail(agentId, [...again, ...this.store.mail(agentId)]);
   }
 
   /** The board, as a notice ahead of the mail (like the task re-send after a compaction). None if no board source is wired. */
@@ -521,7 +519,7 @@ export class Orchestrator {
     await this.options.deskSettled?.(agent.id);
     if (controller.signal.aborted || !store.running) {
       // Not for an agent removed meanwhile: mail nobody can read would keep the team from going quiet.
-      if (store.agent(agent.id)) this.inboxes.set(agent.id, [...inbox, ...(this.inboxes.get(agent.id) ?? [])]);
+      if (store.agent(agent.id)) store.setMail(agent.id, [...inbox, ...store.mail(agent.id)]);
       return this.finishTurn(agent, false, controller);
     }
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
@@ -788,9 +786,7 @@ export class Orchestrator {
         this.turnLive.get(agentId)?.delete(event.messageId); // it goes to the next turn below, once
         if (!sent) return false;
         const messageId = store.message(event.messageId) ? event.messageId : undefined;
-        const inbox = this.inboxes.get(agentId) ?? [];
-        inbox.push({ from: sent.from, text: sent.text, messageId, ...(sent.mode ? { mode: sent.mode } : {}) });
-        this.inboxes.set(agentId, inbox);
+        store.setMail(agentId, [...store.mail(agentId), { from: sent.from, text: sent.text, messageId, ...(sent.mode ? { mode: sent.mode } : {}) }]);
         if (messageId) store.updateMessage(messageId, { delivery: "waiting" });
         return false;
       }
@@ -847,7 +843,7 @@ export function sendBacks(task: Pick<Task, "reviews" | "qa" | "sentBack">): numb
 }
 
 /** Does this inbox hold anything that should start a turn (not just quiet news)? */
-function needsTurn(inbox: InboxItem[]): boolean {
+function needsTurn(inbox: readonly InboxItem[]): boolean {
   return inbox.some((item) => !item.quiet);
 }
 

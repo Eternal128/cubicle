@@ -3,7 +3,7 @@
 // every version has saved and the code can't do without. Newer fields are
 // checked when they're there, and ones it doesn't know are passed through.
 import { z } from "zod";
-import type { TeamState } from "../shared/types.js";
+import type { SavedState } from "./core/store.js";
 
 const text = z.string();
 const maybeText = z.string().nullish();
@@ -45,10 +45,13 @@ const savedState = z.looseObject({
   actionItems: z.array(z.looseObject({ id: text, agentId: text, question: text, answer: z.string().nullable(), at: z.number() })),
   log: z.array(z.looseObject({ id: text, agentId: text, kind: text, text, at: z.number() })),
   handedIssues: z.array(z.number()).optional(),
+  mail: z
+    .record(text, z.array(z.looseObject({ from: text, text, quiet: z.boolean().optional(), messageId: text.optional(), mode: z.enum(["ask", "build"]).optional() })))
+    .optional(),
 });
 
 /** Reads saved state from the file's text. Throws a short reason if it can't be used. */
-export function parseSavedState(json: string): Partial<TeamState> {
+export function parseSavedState(json: string): Partial<SavedState> {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
@@ -56,7 +59,7 @@ export function parseSavedState(json: string): Partial<TeamState> {
     throw new Error("it isn't valid JSON");
   }
   const result = savedState.safeParse(raw);
-  if (result.success) return result.data as unknown as Partial<TeamState>;
+  if (result.success) return result.data as unknown as Partial<SavedState>;
   const first = result.error.issues[0]!;
   throw new Error(`${first.path.join(".") || "the file"}: ${first.message}`);
 }

@@ -12,6 +12,7 @@ import type {
   TaskStatus,
   TeamState,
 } from "../../shared/types.js";
+import type { InboxItem } from "./prompts.js";
 import { transition } from "./tasks.js";
 import { CHECKERS, type CheckerRole } from "../../shared/checkers.js";
 
@@ -22,6 +23,9 @@ const MAX_MESSAGES = 300;
 // Node-only imports and the same engine runs the in-browser demo.
 export const newId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().slice(0, 8)}`;
 
+/** What's saved: the team's state, and each agent's unread mail. The mail isn't part of TeamState, so it never goes to the UI. */
+export type SavedState = TeamState & { mail?: Record<string, InboxItem[]> };
+
 /**
  * Where the store keeps its state between runs. The server saves to
  * .cubicle/state.json and .cubicle/events.jsonl (server/persistence.ts);
@@ -29,9 +33,9 @@ export const newId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUU
  */
 export interface Persistence {
   /** The last saved state, or null if there is none. Throws if starting without it would lose it. */
-  load(): Partial<TeamState> | null;
+  load(): Partial<SavedState> | null;
   /** Overwrites the saved state. */
-  save(state: TeamState): void;
+  save(state: SavedState): void;
   /** Appends timestamped events, one JSON object per line. */
   append(lines: string[]): void;
 }
@@ -50,6 +54,8 @@ export class Store {
   constructor(
     initial: TeamState,
     private readonly persistence: Persistence | null,
+    /** Mail each agent hasn't picked up yet, by agent id. */
+    private readonly mailboxes = new Map<string, InboxItem[]>(),
   ) {
     this.state = initial;
   }
@@ -103,6 +109,7 @@ export class Store {
         handedIssues: saved.handedIssues ?? [],
       },
       persistence,
+      new Map(Object.entries(saved.mail ?? {}).filter(([id]) => agents.some((a) => a.id === id))), // not for someone who has left
     );
   }
 
@@ -135,7 +142,7 @@ export class Store {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    this.persistence.save({ ...this.state, running: false });
+    this.persistence.save({ ...this.state, running: false, mail: Object.fromEntries(this.mailboxes) });
     if (this.pendingEvents.length > 0) {
       this.persistence.append(this.pendingEvents);
       this.pendingEvents = [];
@@ -151,6 +158,20 @@ export class Store {
   setRunning(running: boolean) {
     this.state.running = running;
     this.emit({ type: "team", running });
+  }
+
+  // ---- mail ----
+
+  /** What's waiting for an agent's next turn, oldest first. */
+  mail(agentId: string): readonly InboxItem[] {
+    return this.mailboxes.get(agentId) ?? [];
+  }
+
+  /** Replaces an agent's waiting mail. Saved, so closing Cubicle doesn't lose a message nobody has read. */
+  setMail(agentId: string, items: readonly InboxItem[]) {
+    if (items.length > 0) this.mailboxes.set(agentId, [...items]);
+    else this.mailboxes.delete(agentId);
+    this.scheduleSave();
   }
 
   // ---- agents ----

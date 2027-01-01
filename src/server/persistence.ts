@@ -8,8 +8,8 @@ import { planMarkdown } from "./core/plan.js";
 import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseSavedState } from "./saved-state.js";
-import type { Persistence } from "./core/store.js";
-import type { HistoryEvent, TeamState } from "../shared/types.js";
+import type { Persistence, SavedState } from "./core/store.js";
+import type { HistoryEvent } from "../shared/types.js";
 
 /** Rotate events.jsonl once it's this big. */
 export const ROTATE_BYTES = 32 * 1024 * 1024;
@@ -38,7 +38,7 @@ export class FilePersistence implements Persistence {
     this.eventsPath = join(dir, "events.jsonl");
   }
 
-  load(): Partial<TeamState> | null {
+  load(): Partial<SavedState> | null {
     if (!existsSync(this.statePath)) return null;
     const json = readFileSync(this.statePath, "utf8"); // no permission, a bad disk: that stops the start, the file may be fine
     try {
@@ -52,7 +52,7 @@ export class FilePersistence implements Persistence {
     }
   }
 
-  save(state: TeamState): void {
+  save(state: SavedState): void {
     mkdirSync(this.dir, { recursive: true });
     const tmp = `${this.statePath}.tmp`;
     writeFileSync(tmp, JSON.stringify(state, null, 2));
