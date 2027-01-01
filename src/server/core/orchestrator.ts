@@ -13,6 +13,7 @@ import { askNote, briefFor, type InboxItem, turnPrompt } from "./prompts.js";
 import { PEOPLE_SEND_BACKS } from "./review.js";
 import { planRateLimit, type RateLimitPlan, restingActivity, resumesAt, waitingOnRateLimit } from "./rate-limit.js";
 import type { Store } from "./store.js";
+import { isWorkingOn } from "./tasks.js";
 
 export interface OrchestratorOptions {
   turnBudgetUsd: number;
@@ -29,7 +30,7 @@ export interface OrchestratorOptions {
   /**
    * On start, when the lead has no mail and no turn running: brings back a
    * plan still waiting for the human (its card, or the change they asked
-   * for). Its mail was only in memory, so a restart would lose it.
+   * for), which its saved mail can't: that only holds what it hasn't read.
    */
   resumePlan?: () => void;
   /** On start: a test run Cubicle was making for QA when it closed is lost, so QA is asked to report again. */
@@ -52,6 +53,8 @@ export interface OrchestratorOptions {
   rateLimitMaxWaitHours?: number;
   /** Time and timers for rate-limit waits, injected by tests. */
   clock?: Clock;
+  /** At start: the agents still in a turn from before, whose MCP secrets must go on working. Called before any new turn. */
+  onReattached?: (agentIds: string[]) => void;
   /** An agent called a tool: what the stall watch counts as activity. */
   onToolCall?: (agentId: string) => void;
 }
@@ -81,7 +84,6 @@ const BUBBLE_MAX = 80;
 export const LEAD_FRESH_SESSION_SHARE = 0.5;
 
 export class Orchestrator {
-  private inboxes = new Map<string, InboxItem[]>();
   private turns = new Map<string, AbortController>();
   private budgetWarned = new Set<string>();
   private idleWaiters: (() => void)[] = [];
@@ -139,7 +141,9 @@ export class Orchestrator {
     const agent = this.store.agent(agentId);
     // An Ask goes live only into an Ask turn: delivered into a Build turn, the question could still become work.
     const askIntoBuild = mode === "ask" && !agent?.askOnly;
-    if (agent && !options.nextTurn && !askIntoBuild && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
+    // A turn that was stopped is still here until its process is gone, and would take the message with it.
+    const turn = this.turns.get(agentId);
+    if (agent && !options.nextTurn && !askIntoBuild && turn && !turn.signal.aborted && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
       if (this.runtime.deliver(agentId, id, liveMessage(from, text, askNote(agent.role, mode)))) {
         this.liveSent.set(id, { from, text, mode });
@@ -152,11 +156,9 @@ export class Orchestrator {
         return;
       }
     }
-    const inbox = this.inboxes.get(agentId) ?? [];
     // News that needs no action waits for the agent's next turn instead of starting one.
     const quiet = options.wake === false;
-    inbox.push({ from, text, messageId, ...(quiet ? { quiet } : {}), ...(mode ? { mode } : {}) });
-    this.inboxes.set(agentId, inbox);
+    this.store.setMail(agentId, [...this.store.mail(agentId), { from, text, messageId, ...(quiet ? { quiet } : {}), ...(mode ? { mode } : {}) }]);
     if (messageId) this.store.updateMessage(messageId, { delivery: "waiting" });
     if (!quiet) this.schedule(agentId);
   }
@@ -175,9 +177,9 @@ export class Orchestrator {
   }
 
   /**
-   * After a stop or a restart of Cubicle, workers that were mid-task get a
-   * note to carry on (their worktree and session are as they left them), and
-   * the lead hears about backlog waiting for free workers, or about its plan
+   * After a stop or a restart of Cubicle, workers that were mid-task and
+   * checkers that were mid-check get a note to carry on (their worktree and
+   * session are as they left them), and the lead hears about backlog waiting for free workers, or about its plan
    * if one still waits for the human. Agents waiting on the human are left
    * alone until the answer arrives.
    */
@@ -185,20 +187,25 @@ export class Orchestrator {
     for (const worker of this.store.workers()) {
       const task = worker.taskId ? this.store.task(worker.taskId) : undefined;
       if (!task || (task.status !== "assigned" && task.status !== "in_progress")) continue;
-      if (this.hasOpenQuestion(worker.id) || this.pendingMail(worker.id) > 0 || this.isRateLimited(worker.id)) continue;
+      if (this.hasOpenQuestion(worker.id) || needsTurn(this.store.mail(worker.id)) || this.isRateLimited(worker.id)) continue;
       this.notify(
         worker.id,
         "Cubicle",
         `Cubicle was restarted and its tools work again. Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first; if your work is committed and tested, open_pull_request.`,
       );
     }
+    for (const agent of this.store.checkers()) {
+      const task = this.unfinishedCheck(agent);
+      if (!task || this.hasOpenQuestion(agent.id) || needsTurn(this.store.mail(agent.id)) || this.isRateLimited(agent.id)) continue;
+      this.notify(agent.id, "Cubicle", `Cubicle was restarted and its tools work again. ${carryOnChecking(task)}`);
+    }
     const lead = this.store.lead();
     this.options.resumeTestRuns?.();
     // Even while rate limited: the notice it sends waits in the inbox until the limit resets.
-    if (!this.turns.has(lead.id) && this.pendingMail(lead.id) === 0) this.options.resumePlan?.();
+    if (!this.turns.has(lead.id) && !needsTurn(this.store.mail(lead.id))) this.options.resumePlan?.();
     const backlog = this.store.assignable().length;
     const free = this.store.workers().filter((w) => !w.taskId).length;
-    if (backlog > 0 && free > 0 && this.pendingMail(lead.id) === 0 && !this.hasOpenQuestion(lead.id)) {
+    if (backlog > 0 && free > 0 && !needsTurn(this.store.mail(lead.id)) && !this.hasOpenQuestion(lead.id)) {
       this.notify(lead.id, "Cubicle", `Cubicle was restarted. ${backlog} task(s) wait in the backlog and ${free} worker(s) are free.`);
     }
   }
@@ -228,13 +235,23 @@ export class Orchestrator {
       activity: restingActivity(agent),
     });
     this.store.log(agent.id, "system", "Resumed");
-    this.schedule(agent.id);
+    const check = this.unfinishedCheck(agent);
+    // Pausing threw the turn away. Nobody else can finish the check they hold, so they're told to.
+    if (check && this.store.running && !this.hasOpenQuestion(agent.id) && !needsTurn(this.store.mail(agent.id))) {
+      this.notify(agent.id, "Cubicle", `You were paused and can work again. ${carryOnChecking(check)}`);
+    } else this.schedule(agent.id);
+  }
+
+  /** The task whose check this checker holds and hasn't reported on. */
+  private unfinishedCheck(agent: Agent): Task | undefined {
+    const task = agent.role !== "worker" && agent.taskId ? this.store.task(agent.taskId) : undefined;
+    return task && isWorkingOn(agent, task) ? task : undefined;
   }
 
   /**
    * A fresh start for one agent: stops its turn and forgets its Claude Code
    * session (a clean context), keeping its task, branch and work. A worker
-   * mid-task is told to pick it up again.
+   * mid-task, or a checker mid-check, is told to pick it up again.
    */
   restart(agentId: string) {
     const agent = this.requireAgent(agentId);
@@ -250,6 +267,8 @@ export class Orchestrator {
         "Cubicle",
         `You were restarted with a fresh session. Your task is ${task.id} "${task.title}" on ${task.branch}, and your worktree is as you left it. Run get_my_task, check git status and git log, then carry on.`,
       );
+    } else if (task && this.unfinishedCheck(agent)) {
+      this.notify(agent.id, "Cubicle", `You were restarted with a fresh session. ${carryOnChecking(task)}`);
     } else {
       this.schedule(agent.id);
     }
@@ -278,7 +297,7 @@ export class Orchestrator {
   /** A worker left the team (Settings): stop it and drop its mail. */
   forget(agentId: string) {
     this.turns.get(agentId)?.abort();
-    this.inboxes.delete(agentId);
+    this.store.setMail(agentId, []);
     this.clearRateLimit(agentId);
     this.budgetWarned.delete(agentId);
     this.compacted.delete(agentId);
@@ -312,6 +331,7 @@ export class Orchestrator {
       else this.turnTask.delete(agent.id);
       void this.consume(agent, run.follow(controller.signal), controller).finally(() => this.turnEnded(agent.id));
     }
+    this.options.onReattached?.(this.busyAgents());
     if (names.length > 0) {
       this.store.setResumed(names);
       this.start();
@@ -340,7 +360,7 @@ export class Orchestrator {
   }
 
   pendingMail(agentId: string): number {
-    return this.inboxes.get(agentId)?.length ?? 0;
+    return this.store.mail(agentId).length;
   }
 
   /** Resolves when no agent is running a turn and no inbox has mail (tests, demo). */
@@ -353,7 +373,7 @@ export class Orchestrator {
     return (
       this.turns.size === 0 &&
       this.settling === 0 &&
-      [...this.inboxes].every(([id, inbox]) => !needsTurn(inbox) || !this.store.running || this.store.agent(id)?.paused === true || this.isRateLimited(id))
+      this.store.agents().every((a) => !needsTurn(this.store.mail(a.id)) || !this.store.running || a.paused || this.isRateLimited(a.id))
     );
   }
 
@@ -371,8 +391,8 @@ export class Orchestrator {
     if (this.detached || !this.store.running || this.turns.has(agentId)) return;
     if (this.store.agent(agentId)?.paused) return; // mail waits until resumed
     if (this.isRateLimited(agentId)) return; // and until a rate limit resets
-    const inbox = this.inboxes.get(agentId);
-    if (!inbox || !needsTurn(inbox)) return; // quiet news rides along with the next real turn
+    const inbox = this.store.mail(agentId);
+    if (!needsTurn(inbox)) return; // quiet news rides along with the next real turn
     const agent = this.store.agent(agentId);
     if (!agent) return;
 
@@ -395,7 +415,8 @@ export class Orchestrator {
     // question would become work. Take the mail up to where it changes, in order; the rest waits.
     const firstIsAsk = inbox.find((item) => !item.quiet)?.mode === "ask";
     const cut = inbox.findIndex((item) => !item.quiet && (item.mode === "ask") !== firstIsAsk);
-    const items = cut === -1 ? inbox.splice(0) : inbox.splice(0, cut);
+    const items = cut === -1 ? [...inbox] : inbox.slice(0, cut);
+    this.store.setMail(agentId, inbox.slice(items.length));
     const controller = new AbortController();
     this.turns.set(agentId, controller);
     void this.runTurn(agent, items, controller).finally(() => this.turnEnded(agentId));
@@ -465,7 +486,7 @@ export class Orchestrator {
     this.turnInbox.delete(agentId);
     this.turnLive.delete(agentId);
     for (const item of again) if (item.messageId && this.store.message(item.messageId)) this.store.updateMessage(item.messageId, { delivery: "waiting" });
-    this.inboxes.set(agentId, [...again, ...(this.inboxes.get(agentId) ?? [])]);
+    this.store.setMail(agentId, [...again, ...this.store.mail(agentId)]);
   }
 
   /** The board, as a notice ahead of the mail (like the task re-send after a compaction). None if no board source is wired. */
@@ -521,7 +542,7 @@ export class Orchestrator {
     await this.options.deskSettled?.(agent.id);
     if (controller.signal.aborted || !store.running) {
       // Not for an agent removed meanwhile: mail nobody can read would keep the team from going quiet.
-      if (store.agent(agent.id)) this.inboxes.set(agent.id, [...inbox, ...(this.inboxes.get(agent.id) ?? [])]);
+      if (store.agent(agent.id)) store.setMail(agent.id, [...inbox, ...store.mail(agent.id)]);
       return this.finishTurn(agent, false, controller);
     }
     for (const item of inbox) if (item.messageId && store.message(item.messageId)) store.updateMessage(item.messageId, { delivery: "seen" });
@@ -788,9 +809,7 @@ export class Orchestrator {
         this.turnLive.get(agentId)?.delete(event.messageId); // it goes to the next turn below, once
         if (!sent) return false;
         const messageId = store.message(event.messageId) ? event.messageId : undefined;
-        const inbox = this.inboxes.get(agentId) ?? [];
-        inbox.push({ from: sent.from, text: sent.text, messageId, ...(sent.mode ? { mode: sent.mode } : {}) });
-        this.inboxes.set(agentId, inbox);
+        store.setMail(agentId, [...store.mail(agentId), { from: sent.from, text: sent.text, messageId, ...(sent.mode ? { mode: sent.mode } : {}) }]);
         if (messageId) store.updateMessage(messageId, { delivery: "waiting" });
         return false;
       }
@@ -825,6 +844,11 @@ export class Orchestrator {
   }
 }
 
+/** What a checker hears when its turn was cut off before it reported. */
+function carryOnChecking(task: Task): string {
+  return `You're still checking ${task.id} "${task.title}", and your worktree is as you left it. Run get_my_task for the details, finish the check, then report it: the task waits for you.`;
+}
+
 function rateLimitQuestion(name: string, plan: Extract<RateLimitPlan, { kind: "ask" }>, capHours: number): string {
   const why =
     plan.reason === "too_far"
@@ -847,7 +871,7 @@ export function sendBacks(task: Pick<Task, "reviews" | "qa" | "sentBack">): numb
 }
 
 /** Does this inbox hold anything that should start a turn (not just quiet news)? */
-function needsTurn(inbox: InboxItem[]): boolean {
+function needsTurn(inbox: readonly InboxItem[]): boolean {
   return inbox.some((item) => !item.quiet);
 }
 

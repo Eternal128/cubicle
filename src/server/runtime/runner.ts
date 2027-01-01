@@ -8,6 +8,7 @@
 //   closed      exists once the agent's input is closed: no more messages this turn
 //   exit.json   how it ended, and any messages that arrived too late
 //   runner.pid  this process, so Cubicle can stop the turn
+//   stop        exists once Cubicle has stopped the turn (written before it looks for runner.pid)
 //
 // Node built-ins plus one local file (atomic-write), so it runs from the built
 // JavaScript or straight from this TypeScript file.
@@ -27,9 +28,14 @@ interface RunSpec {
   prompt: string;
   /** Stop the turn after this long, whatever happens. */
   maxMs: number;
+  /** How long Claude Code gets to end after SIGTERM before it's killed (tests shorten it). */
+  killAfterMs?: number;
 }
 
 const POLL_MS = 150;
+const KILL_AFTER_MS = 3_000;
+/** After Claude Code exits: how long to wait for the last of its output. */
+const LAST_OUTPUT_MS = 1_000;
 
 const runDir = process.argv[2];
 if (!runDir) {
@@ -39,6 +45,16 @@ if (!runDir) {
 const file = (name: string) => join(runDir, name);
 const spec = JSON.parse(readFileSync(file("spec.json"), "utf8")) as RunSpec;
 writeFileAtomic(file("runner.pid"), String(process.pid));
+
+// Stopped before this process was up: Cubicle had no pid to signal, so it left
+// a file. Checked after runner.pid is written, so one of the two always works:
+// a stop that found no pid wrote its file before this line.
+const stopped = () => existsSync(file("stop"));
+if (stopped()) {
+  writeFileSync(file("closed"), "");
+  writeFileAtomic(file("exit.json"), JSON.stringify({ code: null, undelivered: [], at: Date.now() }));
+  process.exit(0);
+}
 
 const inputLine = (text: string) => `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] } })}\n`;
 
@@ -115,10 +131,25 @@ child.stdout.on("data", (chunk: Buffer) => {
 });
 child.stderr.on("data", (chunk: Buffer) => appendFileSync(file("err.log"), chunk));
 
-const poll = setInterval(readInput, POLL_MS);
+/** Ends Claude Code: asked first, then killed, so nothing keeps working after this process is gone. */
+let stopping = false;
+function stop() {
+  if (stopping) return;
+  stopping = true;
+  child.kill("SIGTERM");
+  setTimeout(() => {
+    child.kill("SIGKILL");
+    finish(null);
+  }, spec.killAfterMs ?? KILL_AFTER_MS);
+}
+
+const poll = setInterval(() => {
+  if (stopped()) stop();
+  readInput();
+}, POLL_MS);
 const limit = setTimeout(() => {
   appendFileSync(file("err.log"), `\nStopped after ${Math.round(spec.maxMs / 60_000)} minutes.\n`);
-  child.kill("SIGTERM");
+  stop();
 }, spec.maxMs);
 
 function finish(code: number | null, error?: string) {
@@ -136,12 +167,11 @@ function finish(code: number | null, error?: string) {
 }
 
 child.on("close", (code) => finish(code));
+// A process Claude Code left running can hold its output open, so "close" may never come.
+child.on("exit", (code) => setTimeout(() => finish(code), LAST_OUTPUT_MS));
 child.on("error", (error) => finish(-1, error.message));
 
 // Stopped by Cubicle (Stop team, pause, restart): stop Claude Code, then finish.
 for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
-  process.on(signal, () => {
-    child.kill("SIGTERM");
-    setTimeout(() => finish(null), 3000).unref();
-  });
+  process.on(signal, stop);
 }

@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { RuntimeKind } from "../shared/schemas.js";
 import type { SetupCheck } from "../shared/types.js";
+import { installedSdkVersion, SDK_INSTALL, SDK_VERSION } from "./runtime/agent-sdk.js";
 import { githubRepoPath } from "./workspace/git.js";
 
 export type Run = (cmd: string, args: string[], cwd: string) => Promise<string>;
@@ -14,15 +15,39 @@ export type Check = SetupCheck;
 
 const MIN_NODE: [number, number] = [22, 12];
 
+/**
+ * The oldest Claude Code Cubicle runs agents on: the version
+ * `npm run check:desk-walls` passed on (PR #121, and again in #138). Agents'
+ * file tools are kept in their folder by settings that an older version may
+ * ignore without a word, so an untested one is refused. Lower this only after
+ * that check passes on the older version.
+ */
+export const MIN_CLAUDE_CODE = "2.1.334";
+
+/** Is this `claude --version` output new enough? One we can't read isn't. */
+export function claudeVersionOk(output: string): boolean {
+  const found = /^(\d+)\.(\d+)\.(\d+)\b/.exec(output.trim())?.slice(1).map(Number);
+  if (!found) return false;
+  const min = MIN_CLAUDE_CODE.split(".").map(Number);
+  const differs = min.findIndex((part, i) => part !== found[i]);
+  return differs === -1 || found[differs]! > min[differs]!;
+}
+
 export function nodeVersionOk(version: string): boolean {
   const [major = 0, minor = 0] = version.replace(/^v/, "").split(".").map(Number);
   return major > MIN_NODE[0] || (major === MIN_NODE[0] && minor >= MIN_NODE[1]);
 }
 
-const runReal: Run = async (cmd, args, cwd) => {
-  const { stdout, stderr } = await promisify(execFile)(cmd, args, { cwd, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
-  return `${stdout}${stderr}`.trim();
-};
+/** Long enough for a slow first start or a slow network, short enough that Cubicle's start doesn't look frozen. */
+const ANSWER_WITHIN_MS = 20_000;
+
+/** Runs a check's command, and ends it if it doesn't answer in time (`gh auth status` asks GitHub, which may not reply). */
+export const runWithin =
+  (ms: number): Run =>
+  async (cmd, args, cwd) => {
+    const { stdout, stderr } = await promisify(execFile)(cmd, args, { cwd, env: { ...process.env, GH_PROMPT_DISABLED: "1" }, timeout: ms, killSignal: "SIGKILL" });
+    return `${stdout}${stderr}`.trim();
+  };
 
 async function attempt(run: Run, cmd: string, args: string[], cwd: string): Promise<string | null> {
   try {
@@ -40,11 +65,23 @@ export interface CheckOptions {
   runtime?: RuntimeKind;
   /** The environment agents start from, to see CODEX_API_KEY or ANTHROPIC_API_KEY (tests pass their own). */
   env?: Record<string, string | undefined>;
+  /** The installed Agent SDK's version, or null without it. Left out: looked up (tests pass their own). */
+  sdkVersion?: string | null;
 }
 
-export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion = process.version, options: CheckOptions = {}): Promise<Check[]> {
+export async function runChecks(repoDir: string, runCommand: Run = runWithin(ANSWER_WITHIN_MS), nodeVersion = process.version, options: CheckOptions = {}): Promise<Check[]> {
   const checks: Check[] = [];
   const add = (c: Check) => checks.push(c);
+  // Commands ended for not answering: they're there, so "not found" would send you the wrong way.
+  const silent = new Set<string>();
+  const run: Run = async (cmd, args, cwd) => {
+    try {
+      return await runCommand(cmd, args, cwd);
+    } catch (error) {
+      if ((error as { killed?: boolean }).killed) silent.add(cmd);
+      throw error;
+    }
+  };
 
   add({
     name: "Node.js",
@@ -82,7 +119,18 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     // Codex sandboxes its own agents; this sandbox is only for Cubicle's run of QA's tests, which goes on QA's word without it.
     add({ ...(await sandboxCheck(run, repoDir, options)), name: "QA test runs", required: false });
   } else if (options.runtime === "agent-sdk") {
-    // The Agent SDK brings its own Claude Code, so only the key matters. It's paid from the API key's account.
+    // The Agent SDK brings its own Claude Code, so that isn't checked. It's an optional install, and only the
+    // version Cubicle is tested with will do: the desk walls rest on the Claude Code inside it.
+    const sdk = options.sdkVersion === undefined ? installedSdkVersion() : options.sdkVersion;
+    add({
+      name: "Agent SDK",
+      ok: sdk === SDK_VERSION,
+      detail: sdk === null ? "not installed" : sdk === SDK_VERSION ? sdk : `${sdk}: Cubicle needs ${SDK_VERSION}`,
+      fix: `Run \`${SDK_INSTALL}\` (with npx: see "Running on an API key" in the README), or set "runtime": "claude" in .cubicle/config.json`,
+      command: SDK_INSTALL,
+      required: true,
+    });
+    // Turns are paid from the API key's account.
     const key = Boolean((options.env ?? process.env).ANTHROPIC_API_KEY);
     add({
       name: "Anthropic API key",
@@ -94,12 +142,15 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     add(await sandboxCheck(run, repoDir, options));
   } else {
     const claude = await attempt(run, "claude", ["--version"], repoDir);
+    const tooOld = claude !== null && !claudeVersionOk(claude);
     add({
       name: "Claude Code",
-      ok: claude !== null,
-      detail: claude ?? "not found",
-      fix: "Install Claude Code (https://claude.com/claude-code) and sign in by running `claude` once",
-      command: "npm install -g @anthropic-ai/claude-code",
+      ok: claude !== null && !tooOld,
+      detail: claude === null ? (silent.has("claude") ? "didn't answer `claude --version`" : "not found") : tooOld ? `${claude}: Cubicle needs ${MIN_CLAUDE_CODE} or newer` : claude,
+      fix: tooOld
+        ? "Update Claude Code with `claude update`. Older versions may not keep agents' file tools inside their own folder."
+        : "Install Claude Code (https://claude.com/claude-code) and sign in by running `claude` once",
+      command: tooOld ? "claude update" : "npm install -g @anthropic-ai/claude-code",
       required: true,
     });
 
@@ -124,7 +175,7 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     add({
       name: "GitHub CLI",
       ok: gh !== null,
-      detail: gh !== null ? "signed in" : "not installed or not signed in",
+      detail: gh !== null ? "signed in" : silent.has("gh") ? "didn't answer `gh auth status`" : "not installed or not signed in",
       fix: "Install gh (https://cli.github.com) and run `gh auth login`. Without it, Cubicle pushes branches and gives you a link to open each PR.",
       command: "gh auth login",
       required: false,

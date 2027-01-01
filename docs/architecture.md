@@ -63,7 +63,7 @@ Cubicle runs an [MCP](https://modelcontextprotocol.io) server with one endpoint 
 | `list_tasks` | ✓ | ✓ | The board: every task, who has it, its PR |
 | `create_task` | ✓ | | Write up a task **with its spec**: goal, acceptance criteria, edge cases, risk tier. Cubicle checks it before it can be assigned. With `issue`, its PR closes that GitHub issue (only one you handed over). |
 | `edit_task` | ✓ | | Fix a task nobody has started yet |
-| `drop_task` | ✓ | | Take a task nobody has started off the board, when you no longer want it |
+| `drop_task` | ✓ | | Take a task nobody is on off the board (not started, or you closed its pull request), when you no longer want it |
 | `assign_task` | ✓ | | Give a task to a free worker. Cubicle makes their branch and wakes them. |
 | `get_my_task` | | ✓ | Read your task and branch |
 | `update_task` | | ✓ | Say you've started, with a one-line note |
@@ -188,12 +188,12 @@ The full picture, with what leaves your machine and the residual risks, is in th
 | A command (or a script it starts) reaches outside its desk | Every command runs in **Claude Code's sandbox**: writes only in the agent's desk, no reading of key folders, the network only to allowed websites. It fails closed. See [ADR 020](decisions/020-sandboxed-commands.md). |
 | A key ends up in a pushed branch | Before any push, Cubicle scans every commit on the branch for private keys and API tokens, and refuses. |
 | An agent runs something dangerous | Each role has a **tool allow-list**. `git push`, `git merge`, `gh pr merge` and `rm -rf` are always denied, and chained shell commands need approval, so they're refused. |
-| Another program acting as an agent | Each agent's tool endpoint needs a secret that's new every run, handed to Claude Code in a private file, never on the command line. |
+| Another program acting as an agent | Each agent's tool endpoint needs a secret that's new every run (an agent still in a turn from before a restart keeps its own until the next start), handed to Claude Code in a private file, never on the command line. |
 | An agent leaking your shell's secrets | Agents get your shell's environment minus anything that looks secret (tokens, keys, passwords, URLs with a password). Claude Code's own variables (`CLAUDE_*`, `ANTHROPIC_*`) are kept. You choose what else to give them (`env`, `passEnv`). |
 | Runaway cost | A spending cap per turn and per agent. At the cap the agent stops and raises a question. |
 | Bad branches or AI-attributed commits | `open_pull_request` refuses any branch that isn't `feat/<name>`, and any commit with an AI co-author line. |
 | Merging unreviewed code | There is no merge tool. You merge. |
-| A web page poking at Cubicle | The server only listens on `127.0.0.1` and rejects requests from other hosts or origins, which blocks DNS rebinding and cross-site requests. |
+| A web page poking at Cubicle | The server only listens on `127.0.0.1` and rejects requests from other hosts, and from any page but its own (another localhost port counts as another page). |
 
 ## Tests
 

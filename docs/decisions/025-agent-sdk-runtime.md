@@ -21,6 +21,13 @@ A third runtime, `"runtime": "agent-sdk"` in `.cubicle/config.json` (zod-checked
 - **Take messages mid-turn.** `deliver` isn't implemented, so a message sent during a turn starts the next one. The SDK can stream input; that's a follow-up.
 
 ## Consequences
-- One new dependency, `@anthropic-ai/claude-agent-sdk`, pinned. It's Anthropic's own and brings the Claude Code binary for each platform as an optional dependency.
+- One new dependency, `@anthropic-ai/claude-agent-sdk`, pinned (since changed: see the update below). It's Anthropic's own and brings the Claude Code binary for each platform as an optional dependency.
 - The CLI stays the default: it uses your Claude plan, and its turns survive restarts.
 - Verified: unit tests with a fake `query()` (options, events, failures, stopping), and a real run of Cubicle on its own repo with a key whose account held credits.
+
+## Update: the SDK is an optional install
+The SDK's own Claude Code is about 400 MB, and npm downloaded it for everyone: 386 MB of the 459 MB that installing Cubicle took on an Apple silicon Mac. Only this runtime uses it. So it's now an optional peer dependency, pinned to the same version, and imported only when a turn runs.
+
+- Whoever picks `"agent-sdk"` installs the SDK once, next to Cubicle. Doctor checks it's there and is the pinned version, and gives the command. A turn without it fails with the same command.
+- Doctor wants exactly the pinned version, because the rules that keep file tools in the desk are enforced by the Claude Code inside the SDK.
+- The cost: one more step for people on an API key, and again when Cubicle moves to a newer SDK.

@@ -16,6 +16,17 @@ afterEach(() => app.close());
 
 const url = (path: string) => `${app.url}${path}`;
 
+/** A raw request's status: fetch() won't let a test set Host or the Sec-Fetch headers. */
+const send = (options: { path: string; method?: string; headers?: Record<string, string> }) =>
+  new Promise<number>((resolve, reject) => {
+    request({ host: "127.0.0.1", port: app.port, ...options }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    })
+      .on("error", reject)
+      .end();
+  });
+
 describe("HTTP API", () => {
   it("serves the state", async () => {
     const state = await (await fetch(url("/api/state"))).json();
@@ -24,23 +35,42 @@ describe("HTTP API", () => {
   });
 
   it("rejects other hosts (DNS rebinding)", async () => {
-    // fetch() won't let us set Host, so use a raw request.
-    const port = new URL(app.url).port;
-    const status = await new Promise<number>((resolve, reject) => {
-      request({ host: "127.0.0.1", port, path: "/api/state", headers: { host: "evil.example.com" } }, (res) => {
-        res.resume();
-        resolve(res.statusCode ?? 0);
-      })
-        .on("error", reject)
-        .end();
-    });
-    expect(status).toBe(403);
+    expect(await send({ path: "/api/state", headers: { host: "evil.example.com" } })).toBe(403);
   });
 
   it("rejects cross-site requests", async () => {
     const res = await fetch(url("/api/team/start"), { method: "POST", headers: { origin: "https://evil.example.com" } });
     expect(res.status).toBe(403);
     expect(app.store.running).toBe(false);
+  });
+
+  it("rejects pages on another localhost port, and takes its own on both names", async () => {
+    const { port } = app;
+    const start = (host: string, origin: string) => send({ method: "POST", path: "/api/team/start", headers: { host, origin, "content-type": "text/plain" } });
+    for (const origin of ["http://localhost:3000", "http://127.0.0.1:3000", `http://127.0.0.1:${port}`, `https://localhost:${port}`, "http://localhost", "null", ""]) {
+      expect(await start(`localhost:${port}`, origin), origin).toBe(403);
+    }
+    expect(app.store.running).toBe(false);
+    for (const host of [`localhost:${port}`, `127.0.0.1:${port}`]) expect(await start(host, `http://${host}`), host).toBe(200);
+    app.orchestrator.stop();
+  });
+
+  it("rejects another page's plain GETs to the API, which carry no Origin, but lets a link open the office", async () => {
+    const get = (path: string, site?: string) => send({ path, headers: { host: `localhost:${app.port}`, ...(site ? { "sec-fetch-site": site } : {}) } });
+    for (const site of ["cross-site", "same-site"]) {
+      expect(await get("/api/setup", site), site).toBe(403);
+      expect(await get("/", site), site).toBe(200);
+    }
+    for (const site of ["same-origin", "none", undefined]) expect(await get("/api/setup", site), String(site)).toBe(200);
+  });
+
+  it("answers 400 to an address that isn't a valid URL", async () => {
+    const server = createHttpServer({ store: app.store, tools: app.tools, orchestrator: app.orchestrator, webRoot: "src/web", authorizeMcp: () => false });
+    await listenOnFreePort(server, 0);
+    const { port } = server.address() as { port: number };
+    expect((await fetch(`http://localhost:${port}/%ZZ`)).status).toBe(400);
+    await new Promise((done) => server.close(done));
+    server.closeAllConnections();
   });
 
   it("validates bodies", async () => {
@@ -59,6 +89,19 @@ describe("HTTP API", () => {
     expect(ok.status).toBe(200);
     const { ticketId } = await ok.json();
     expect(app.store.task(ticketId)).toMatchObject({ ticket: true, branch: "feature/PROJ-1-retry" });
+    app.orchestrator.stop();
+  });
+
+  it("leaves a stopped team stopped when it refuses a message, a ticket or a nudge", async () => {
+    const post = async (path: string, body: object = {}) => (await fetch(url(path), { method: "POST", body: JSON.stringify(body) })).status;
+    expect(await post("/api/messages", { text: "PROJ-1: Retry uploads", branch: "main" })).toBe(409);
+    expect(await post("/api/messages", { text: "Hello", to: "nobody" })).toBe(404);
+    expect(await post("/api/agents/nobody/nudge")).toBe(404);
+    await expect(app.ask("PROJ-1: Retry uploads", "main")).rejects.toThrow(/never works on/);
+    expect(app.store.running).toBe(false);
+
+    expect(await post("/api/messages", { text: "Hello", to: "ada" })).toBe(200);
+    expect(app.store.running).toBe(true);
     app.orchestrator.stop();
   });
 
@@ -221,6 +264,14 @@ describe("the port", () => {
 });
 
 describe("listenOnFreePort", () => {
+  it("says so when the last port there is is taken", async () => {
+    const { createServer } = await import("node:http");
+    const first = createServer();
+    await listenOnFreePort(first, 65535).catch(() => undefined); // someone else may have it: taken all the same
+    await expect(listenOnFreePort(createServer(), 65535)).rejects.toThrow("Port 65535 is in use. Pass a different one with --port.");
+    first.close();
+  });
+
   it("moves to the next port when one is taken", async () => {
     const { createServer } = await import("node:http");
     const { listenOnFreePort } = await import("../../src/server/app.js");
