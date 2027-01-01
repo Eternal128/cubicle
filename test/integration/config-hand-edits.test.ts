@@ -29,7 +29,7 @@ const edit = (change: (config: CubicleConfig) => CubicleConfig) => saveConfig(di
 async function saveSettings(change: (form: Settings) => Settings) {
   const url = `${app.url.replace("localhost", "127.0.0.1")}/api/settings`;
   const form = change((await (await fetch(url)).json()) as Settings);
-  return fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Origin: app.url }, body: JSON.stringify(form) });
+  return fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Origin: new URL(url).origin }, body: JSON.stringify(form) });
 }
 
 it("keeps hand edits when Settings is saved, and saves what the form changed", async () => {
