@@ -184,7 +184,9 @@ export class MemoryWorkspace implements Workspace {
   /** Where half-removed desk folders were moved to, in order (tests). */
   readonly movedAside: string[] = [];
 
-  async removeDesk(workerName: string): Promise<string | null> {
+  async removeDesk(name: string): Promise<string | null> {
+    // A desk's folder is the lowercase name, as in the git workspace: an id finds it too.
+    const workerName = [...this.desks.keys()].find((n) => n.toLowerCase() === name.toLowerCase()) ?? name;
     this.calls.push(`removeDesk ${workerName}`);
     if (this.removeGate) {
       this.removeGate.started();

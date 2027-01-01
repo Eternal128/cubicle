@@ -6,6 +6,7 @@
 import { type AgentSkill, skillsFor } from "../../shared/agent-skills.js";
 import { skillTitle } from "../../shared/skills.js";
 import { type AuditGate, CHECKER_ROLES, type CheckerRole, checker, checkerForGate, GATE_ORDER, isAuditor } from "../../shared/checkers.js";
+import { isAbandoned } from "../../shared/held.js";
 import { branchForTask, isValidBranch, partBranch, ticketBranchProblem } from "../../shared/names.js";
 import { type Agent, type BuildReport, type CheckGate, type Choice, type CodeReview, PLAN_KEEP, PLAN_START, type QaResult, type ReviewFinding, type RiskReason, type Task, type TaskSpec } from "../../shared/types.js";
 import type { CommentInput, MessageMode, SandboxSettings } from "../../shared/schemas.js";
@@ -240,6 +241,11 @@ export class ToolHost {
   private evidencePosting = new Map<string, Promise<void>>();
   /** Tasks whose tests Cubicle is running now. QA's desk stays until the run ends. */
   private testRuns = new Set<string>();
+  /**
+   * Builders being handed a task right now, and which. Setting up their desk takes a while, and until it's done
+   * they still look free: without this, a second hand-over meanwhile would leave one of the two tasks with nobody on it.
+   */
+  private handing = new Map<string, string>();
   /** The background runs, from start to recorded, so tests can wait for them. */
   private pending = new Set<Promise<void>>();
 
@@ -341,6 +347,11 @@ export class ToolHost {
     return task;
   }
 
+  /** Marked as being built, with nobody on it or about to be: free to assign, drop or finish. */
+  private abandoned(task: Task): boolean {
+    return isAbandoned(task, this.store.agents()) && ![...this.handing.values()].includes(task.id);
+  }
+
   private moveTask(task: Task, to: Task["status"], patch: Partial<Task> = {}) {
     try {
       transition(task, to);
@@ -382,7 +393,7 @@ export class ToolHost {
     return [
       ...tasks.map(
         (t) =>
-          `- ${t.id} [${label(t.status)}] "${t.title}" (assignee: ${name(t.assigneeId)}${t.prUrl ? `, PR: ${t.prUrl}` : ""}${t.pr ? `, ${prSummary(t.pr)}` : ""}${t.note ? `, note: ${t.note}` : ""}${this.blockers(t).length > 0 ? `, waits for: ${this.blockers(t).map((b) => b.id).join(", ")}` : ""})`,
+          `- ${t.id} [${label(t.status)}] "${t.title}" (assignee: ${name(t.assigneeId)}${t.prUrl ? `, PR: ${t.prUrl}` : ""}${t.pr ? `, ${prSummary(t.pr)}` : ""}${t.note ? `, note: ${t.note}` : ""}${this.abandoned(t) ? ", nobody is on it" : ""}${this.blockers(t).length > 0 ? `, waits for: ${this.blockers(t).map((b) => b.id).join(", ")}` : ""})`,
       ),
       "",
       `Workers: ${workers}`,
@@ -931,19 +942,8 @@ export class ToolHost {
   private async finishReport(report: QaReport, run: { exitCode: number | null; output: string; timedOut?: boolean; sandboxed?: boolean } | null, noSandbox?: string): Promise<string> {
     const { taskId, agentId, branch, head, qaChanges, input, command, builtFirst } = report;
     // The run can take minutes: if the PR was merged or closed meanwhile, there's nothing to record.
-    const still = this.store.task(taskId);
-    const qaCheck = still?.checks?.find((c) => c.gate === "qa");
-    if (!still || still.status !== "checks" || qaCheck?.status !== "running" || this.store.agent(agentId)?.taskId !== taskId) {
-      if (still?.qaRun) this.store.updateTask(taskId, { qaRun: undefined });
-      if (still && this.store.agent(agentId)?.taskId === taskId) {
-        await this.releaseChecker(still); // its desk was kept for the run
-        await this.dispatchWaitingChecks();
-      }
-      const moved = `${taskId} moved on while the tests ran (it's ${label(still?.status ?? "done")}), so there's nothing to record. You're free.`;
-      if (run) this.notify(agentId, "Cubicle", moved, undefined, { wake: false }); // QA was told they'd hear when the run ended
-      return moved;
-    }
-    const task = still;
+    if (!this.stillTesting(taskId, agentId)) return this.nothingToRecord(taskId, agentId, run !== null);
+    const task = this.task(taskId);
 
     // QA's turn goes on during the run. Every gate judged `head`, so a commit or an edit made since
     // would skip them: record nothing, push nothing, and have QA report again so the gates run on the new head.
@@ -963,6 +963,8 @@ export class ToolHost {
     const passed = input.result === "pass" && (run ? run.exitCode === 0 : true);
     const written = qaChanges.filter((c) => !c.status.startsWith("D")).map((c) => c.path);
     const ids = await this.workspace.fileIds(head, written);
+    // Pushing takes a while too. From here to the verdict nothing waits.
+    if (!this.stillTesting(taskId, agentId)) return this.nothingToRecord(taskId, agentId, run !== null);
     const owned = ownedAfter(task.qaOwned, qaChanges, ids); // deleted or renamed-away tests aren't QA's any more
     const timedOut = run?.timedOut === true;
     const ran = run && !timedOut ? run : null;
@@ -1007,6 +1009,25 @@ export class ToolHost {
     if (noSandbox) this.store.addMessage("Cubicle", "human", `Cubicle couldn't check QA's tests on "${task.title}": ${noSandbox}. Run \`cubicle doctor\` for the fix, and run \`${command}\` on the branch yourself before you merge.`);
     if (run || noSandbox) this.notify(agentId, "Cubicle", `${reply} You're free.`, undefined, { wake: false }); // QA's call returned before the run ended, so the verdict comes here
     return reply;
+  }
+
+  /** Does the task still wait for this QA's verdict? */
+  private stillTesting(taskId: string, agentId: string): boolean {
+    const task = this.store.task(taskId);
+    return task?.status === "checks" && task.checks?.find((c) => c.gate === "qa")?.status === "running" && this.store.agent(agentId)?.taskId === taskId;
+  }
+
+  /** The task moved on before QA's result could be recorded: QA is freed, and told if they were waiting to hear (`tell`). */
+  private async nothingToRecord(taskId: string, agentId: string, tell: boolean): Promise<string> {
+    const task = this.store.task(taskId);
+    if (task?.qaRun) this.store.updateTask(taskId, { qaRun: undefined });
+    if (task && this.store.agent(agentId)?.taskId === taskId) {
+      await this.releaseChecker(task); // its desk was kept for the run
+      await this.dispatchWaitingChecks();
+    }
+    const moved = `${taskId} moved on while the tests ran (it's ${label(task?.status ?? "done")}), so there's nothing to record. You're free.`;
+    if (tell) this.notify(agentId, "Cubicle", moved, undefined, { wake: false }); // QA was told they'd hear when the run ended
+    return moved;
   }
 
   /**
@@ -1215,15 +1236,15 @@ export class ToolHost {
   }
 
   /**
-   * The lead takes a task nobody has started off the board: the human asked
-   * for less, or the plan changed. Not for work in progress: that has a
-   * builder, a branch and maybe a pull request to deal with first.
+   * The lead takes a task nobody is on off the board: the human asked for
+   * less, the plan changed, or they closed its pull request. Not for work in
+   * progress: that has a builder to deal with first.
    */
   dropTask(agentId: string, input: { taskId: string }): string {
     this.requirePlanner(this.agent(agentId));
     const task = this.task(input.taskId);
-    if (task.status !== "backlog" && task.status !== "spec_ready") {
-      throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody has started can be dropped. Send the builder a message instead.`);
+    if (task.status !== "backlog" && task.status !== "spec_ready" && !this.abandoned(task)) {
+      throw new ToolError(`${task.id} is ${label(task.status)}; only tasks nobody is on can be dropped. Send the builder a message instead.`);
     }
     // A ticket is the human's own request: the lead splits it into parts and may drop a part, never the ticket.
     if (task.ticket) throw new ToolError(`${task.id} is the human's ticket, so it isn't yours to drop. Drop one of its parts, or ask the human with ask_human.`);
@@ -1232,18 +1253,31 @@ export class ToolHost {
       throw new ToolError(`${listed(waiting.map((t) => `${t.id} "${t.title}"`))} ${waiting.length === 1 ? "waits" : "wait"} for ${task.id}. Change what ${waiting.length === 1 ? "it waits" : "they wait"} for with edit_task, or drop ${waiting.length === 1 ? "it" : "them"} first.`);
     }
     this.store.removeTask(task.id);
-    return `Dropped ${task.id} "${task.title}".`;
+    return `Dropped ${task.id} "${task.title}".${task.branch ? ` Its branch ${task.branch} is kept in git.` : ""}`;
   }
 
   private checkDeps(ids: string[], self?: string): string[] {
     const deps = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
     for (const id of deps) {
       if (id === self) throw new ToolError("A task can't wait for itself.");
-      const dep = this.store.task(id);
-      if (!dep) throw new ToolError(`No task ${id} to wait for. Use list_tasks to see the ids.`);
-      if (self && dep.dependsOn?.includes(self)) throw new ToolError(`${id} already waits for ${self}; they can't wait for each other.`);
+      if (!this.store.task(id)) throw new ToolError(`No task ${id} to wait for. Use list_tasks to see the ids.`);
+      if (self && this.waitsFor(id, self)) throw new ToolError(`${id} already waits for ${self}; they can't wait for each other.`);
     }
     return deps;
+  }
+
+  /** Does `from` wait for `target`, directly or through the tasks it waits for? */
+  private waitsFor(from: string, target: string): boolean {
+    const seen = new Set<string>();
+    const next = [from];
+    for (let id = next.pop(); id !== undefined; id = next.pop()) {
+      if (seen.has(id)) continue; // a loop saved by an older version must not hang this
+      seen.add(id);
+      const deps = this.store.task(id)?.dependsOn ?? [];
+      if (deps.includes(target)) return true;
+      next.push(...deps);
+    }
+    return false;
   }
 
   /** Tasks this one waits for that aren't done yet. */
@@ -1258,13 +1292,17 @@ export class ToolHost {
     const lead = this.agent(agentId);
     this.requirePlanner(lead);
     const task = this.task(input.taskId);
-    if (task.ticket) {
+    // Once assembled it has a pull request of its own, and a builder: if they left, someone else can take it.
+    if (task.ticket && !this.abandoned(task)) {
       throw new ToolError(`${task.id} is a ticket: Cubicle builds it from its parts. Assign its parts instead (list_tasks shows them).`);
     }
     const worker = this.findAgentByName(input.workerName);
     if (!worker || worker.role !== "worker") {
       throw new ToolError(`No worker called "${input.workerName}". Workers: ${this.store.workers().map((w) => w.name).join(", ")}.`);
     }
+    // Both read before the first wait below, so two hand-overs can't pick the same builder or the same task.
+    if (this.handing.has(worker.id)) throw new ToolError(`${worker.name} is being given ${this.handing.get(worker.id)} right now. Pick a free worker, or wait.`);
+    if ([...this.handing.values()].includes(task.id)) throw new ToolError(`${task.id} is being given to someone right now. Check list_tasks, then try again.`);
     let parked: SentBackTask | undefined;
     if (worker.taskId && worker.taskId !== task.id) {
       const current = this.store.task(worker.taskId);
@@ -1282,7 +1320,7 @@ export class ToolHost {
         parked = current;
       }
     }
-    if (task.assigneeId && task.assigneeId !== worker.id && isActive(task.status)) {
+    if (task.assigneeId && task.assigneeId !== worker.id && isActive(task.status) && !this.abandoned(task)) {
       throw new ToolError(`Task ${task.id} is assigned to ${this.store.agent(task.assigneeId)?.name}.`);
     }
     if (task.awaitingApproval) {
@@ -1298,11 +1336,29 @@ export class ToolHost {
       throw new ToolError(`${task.id} is ${label(task.status)}; only tasks with a checked spec (spec ready) can be assigned.`);
     }
     if (task.assigneeId !== worker.id) this.checkSkillFit(task, worker);
+    this.handing.set(worker.id, task.id);
+    try {
+      return await this.handOut(task, worker, parked);
+    } finally {
+      this.handing.delete(worker.id);
+    }
+  }
 
+  /** Sets up the builder's desk on the task's branch, then gives them the task. */
+  private async handOut(task: Task, worker: Agent, parked: SentBackTask | undefined): Promise<string> {
     const taken = this.store.tasks().flatMap((t) => (t.branch && t.id !== task.id ? [t.branch] : []));
     const ticket = task.partOf ? this.store.task(task.partOf) : undefined;
     const branch = task.branch ?? (ticket ? partBranch(ticket.id, task.title, taken) : branchForTask(task.title, taken));
+    // The last builder's desk may still have the branch, and git checks a branch out in one desk at a time.
+    const last = task.assigneeId && task.assigneeId !== worker.id ? task.assigneeId : null;
+    const before = last ? this.store.agent(last) : undefined;
+    const onBranch = !!last && !!task.branch && (!before || before.branch === task.branch);
+    if (onBranch && before && this.busy(before.id)) throw new ToolError(`${before.name} is finishing a turn on ${task.branch}. Try again after it ends.`);
     try {
+      if (onBranch) {
+        if (before) this.store.updateAgent(before.id, { branch: null });
+        this.tellSaved(await this.removeDesk(before?.name ?? last!)); // someone who left: their id is their desk's folder
+      }
       // A part starts from the ticket's branch, so it has every part folded in so far.
       this.tellSaved((await this.workspace.createDesk(worker.name, branch, ticket?.branch ?? undefined)).saved);
     } catch (error) {
@@ -1701,7 +1757,12 @@ export class ToolHost {
         this.store.updateTask(ticket.id, { note });
         this.store.addMessage("Cubicle", "human", `Ticket "${ticket.title}" (${branch}) is built, but ${note.charAt(0).toLowerCase()}${note.slice(1)} Cubicle tries again every minute.`);
       };
-      const flagged = (await this.workspace.branchCommits(branch)).flatMap(findAiAttribution);
+      let flagged: string[];
+      try {
+        flagged = (await this.workspace.branchCommits(branch)).flatMap(findAiAttribution);
+      } catch (error) {
+        return fail((error as Error).message); // thrown from here, it would stop every check of the other tasks too
+      }
       if (flagged.length > 0) return fail(`some commits have AI attribution lines (${flagged[0]}).`);
       try {
         await this.refuseSecrets(branch);
@@ -1976,7 +2037,12 @@ export class ToolHost {
   /** The human marks a task done (after merging, or for local review). */
   async markDone(taskId: string): Promise<void> {
     const task = this.task(taskId);
+    if (isActive(task.status)) {
+      if (!this.abandoned(task)) throw new ToolError(`Someone is still building "${task.title}". Wait for them to hand it in, or ask the lead to change it.`);
+      if (task.partOf) throw new ToolError(`"${task.title}" is part of a ticket, and its work isn't in the ticket's branch yet. Ask the lead to assign it again or drop it.`);
+    }
     await this.abandonChecks(task, "Marked done before this check finished");
+    if (task.status === "assigned") this.moveTask(task, "in_progress"); // a task never jumps from assigned to done
     this.moveTask(task, "done", { note: "Done", ...(task.checks ? { checks: this.store.task(task.id)!.checks } : {}) });
     await this.releaseDesk(task);
     await this.dispatchWaitingChecks();
@@ -2192,8 +2258,7 @@ export class ToolHost {
       return;
     }
     const builder = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
-    if (!builder) return;
-    const route = commentRoute(task, builder);
+    const route = commentRoute(task, builder ?? { taskId: null }); // with no builder, a send-back reaches the lead
     if (route === "wait") return;
 
     // Read at the moment of handover, so a comment sent while the desk was being set up goes in the same notice.
@@ -2205,7 +2270,7 @@ export class ToolHost {
     };
     if (route === "tell") {
       this.store.updateTask(task.id, take());
-      if (fresh.length > 0) this.notify(builder.id, "Cubicle", feedbackNotice(task, fresh));
+      if (fresh.length > 0 && builder) this.notify(builder.id, "Cubicle", feedbackNotice(task, fresh));
       return;
     }
     await this.sendBack(task, {
@@ -2251,7 +2316,7 @@ export class ToolHost {
         await this.abandonChecks(task, "The PR was closed before this check finished");
         this.moveTask(task, "assigned", { note: "PR closed without merging" });
         await this.dispatchWaitingChecks();
-        if (task.assigneeId) this.notify(this.store.lead().id, "Cubicle", `The PR for ${task.id} was closed without merging.`);
+        if (task.assigneeId) this.notify(this.store.lead().id, "Cubicle", `The PR for ${task.id} "${task.title}" was closed without merging. Nobody is on it now. If the human still wants it, assign it again; if they don't, drop it. Ask them if you don't know which.`);
       } else if (state === "open" && task.status === "checks") {
         // QA holds the branch (reconcileChecks moved it along): GitHub feedback waits until it reaches you.
       } else if (state === "open") {
@@ -2344,26 +2409,57 @@ export class ToolHost {
     },
   ): Promise<boolean> {
     const worker = task.assigneeId ? this.store.agent(task.assigneeId) : undefined;
-    if (!worker || !task.branch) return false;
-    if (worker.taskId && worker.taskId !== task.id) {
+    if (!task.branch) return false;
+    if (!worker) return this.sendToLead(task, how);
+    const handed = this.handing.get(worker.id);
+    if (handed === task.id) {
+      this.store.updateTask(task.id, { pr: undefined }); // already on its way back: seen again if that fails
+      return false;
+    }
+    if (handed || (worker.taskId && worker.taskId !== task.id)) {
       const note = `${how.waiting} waiting for ${worker.name}`;
       // Forget the health so the problem is seen as new (and sent) once they're free.
       this.store.updateTask(task.id, { note, pr: undefined, waitingSince: task.waitingSince ?? Date.now() });
       return false;
     }
+    this.handing.set(worker.id, task.id);
     try {
       this.tellSaved((await this.workspace.createDesk(worker.name, task.branch)).saved);
       await how.prepare?.(worker);
     } catch (error) {
       this.store.log(worker.id, "error", `Couldn't set up the desk: ${(error as Error).message}`);
+      if (this.store.task(task.id)) this.store.updateTask(task.id, { pr: undefined }); // the problem is seen as new again, so the next check retries
       return false;
+    } finally {
+      this.handing.delete(worker.id);
     }
+    // Merged, closed or marked done while the desk was being set up: there's nothing to send back.
+    const now = this.store.task(task.id);
+    if (now?.status !== "review" && now?.status !== "checks") return false;
     const patch = typeof how.patch === "function" ? how.patch() : how.patch;
     this.moveTask(task, "in_progress", { ...patch, note: how.note, sentBack: how.waiting });
     this.store.updateAgent(worker.id, { taskId: task.id, branch: task.branch });
     this.notify(worker.id, "Cubicle", how.notice());
     this.notify(this.store.lead().id, "Cubicle", how.leadNote(worker.name));
     return true;
+  }
+
+  /**
+   * A task needs more work and its builder has left the team. Nobody could
+   * ever pick it up where it is, so it goes back to assigned with nobody on
+   * it, and the lead hears what it needs and gives it to someone else.
+   */
+  private sendToLead(task: Task, how: { waiting: string; patch?: Partial<Task> | (() => Partial<Task>); prepare?: unknown; notice: () => string }): false {
+    const patch = typeof how.patch === "function" ? how.patch() : how.patch;
+    this.moveTask(task, "assigned", { ...patch, assigneeId: null, pr: undefined, note: `${how.waiting}: its builder left the team` });
+    // With a `prepare` step the notice says what Cubicle already did in the builder's desk, and there's no desk.
+    const what = how.prepare ? "" : ` Once they have it, pass this on with send_message:\n\n${how.notice()}`;
+    this.notify(
+      this.store.lead().id,
+      "Cubicle",
+      `${task.id} "${task.title}" needs more work (${how.waiting}), and whoever built it has left the team. Nobody is on it now: assign it to a free worker, who continues on ${task.branch}.${what}`,
+    );
+    return false;
   }
 
   private async releaseDesk(task: Task) {

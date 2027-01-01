@@ -354,7 +354,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     stalls.check();
     // Checks also settle without a PR link (no GitHub remote), so they count too.
     const comments = store.tasks().some((t) => t.pendingComments?.length); // waiting for a builder who was busy
-    if (comments || store.tasksWithStatus("checks").length > 0 || store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
+    const ticket = tools?.openTicket()?.status === "backlog"; // built, but its pull request couldn't be opened last time
+    if (comments || ticket || store.tasksWithStatus("checks").length > 0 || store.tasksWithStatus("review").some((t) => t.prUrl)) void tools?.syncPullRequests();
   }, syncMs);
   sync.unref();
 

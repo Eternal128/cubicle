@@ -110,7 +110,7 @@ export function createMcpServer(agent: Agent, tools: ToolHost): McpServer {
   if (has("drop_task")) {
     server.registerTool(
       "drop_task",
-      { description: "Take a task nobody has started off the board, when the human no longer wants it or the plan changed.", inputSchema: dropTaskInput },
+      { description: "Take a task nobody is on off the board (not started, or its pull request was closed), when the human no longer wants it or the plan changed.", inputSchema: dropTaskInput },
       (input) => respond(() => tools.dropTask(id, input)),
     );
   }
