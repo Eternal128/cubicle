@@ -464,6 +464,7 @@ It's built and tested on macOS and Linux. Windows hasn't been tested yet, and re
 | A task stays "In review" after you merge | Cubicle checks GitHub every minute. Click **Check PRs** on the task board to check right away |
 | An agent asks you to raise its budget | Raise **Budget per agent** in Settings (<kbd>,</kbd>) |
 | Agents won't start: "Sandbox is required" | Claude Code's sandbox can't run here. On Linux install `bubblewrap` and `socat` (`cubicle doctor` gives the command); on Windows use WSL2. Or turn the sandbox off in Settings |
+| "This repo has Cubicle's own files committed to git" | The repo came with a `.cubicle/` folder. Its settings could start programs on your machine, so Cubicle doesn't read it. The message gives the command to delete it, or to take it out of git if it's yours |
 | Something else | Look in `.cubicle/cubicle.log`, and please [open an issue](https://github.com/Eternal128/cubicle/issues) |
 
 </details>

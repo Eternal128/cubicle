@@ -99,7 +99,7 @@ export { initialState } from "./core/team.js";
 
 /** Listens on `port`, or the next free one (up to 20 tries) if it's taken. 0 picks any. */
 export async function listenOnFreePort(server: Server, port: number): Promise<void> {
-  const tries = port === 0 ? 1 : 20;
+  const tries = port === 0 ? 1 : Math.min(20, 65536 - port); // 65535 is the last port there is
   for (let i = 0; i < tries; i++) {
     try {
       await new Promise<void>((resolve, reject) => {
@@ -113,7 +113,7 @@ export async function listenOnFreePort(server: Server, port: number): Promise<vo
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EADDRINUSE" || i === tries - 1) {
         throw (error as NodeJS.ErrnoException).code === "EADDRINUSE"
-          ? new Error(`Ports ${port} to ${port + tries - 1} are all in use. Pass a different one with --port.`)
+          ? new Error(`${tries === 1 ? `Port ${port} is` : `Ports ${port} to ${port + tries - 1} are all`} in use. Pass a different one with --port.`)
           : error;
       }
     }
@@ -211,7 +211,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   // processes can call an agent's tools.
   // Workers added later in Settings get theirs when they first need it.
   // Saved privately (not in demo mode), so an agent still working from before a
-  // restart can still reach its tools once Cubicle is back.
+  // restart can still reach its tools once Cubicle is back (ADR 011). Only those
+  // agents keep theirs: every other saved secret is dropped at start.
   const secretsFile = demo ? null : join(workspace.root, ".cubicle", "secrets.json");
   const mcpTokens = new Map<string, string>(secretsFile ? loadSecrets(secretsFile) : []);
   const tokenFor = (agentId: string): string => {
@@ -221,6 +222,10 @@ export async function createApp(options: AppOptions): Promise<App> {
       if (secretsFile) saveSecrets(secretsFile, mcpTokens);
     }
     return token ?? "";
+  };
+  const keepTokensOf = (agentIds: string[]) => {
+    for (const id of [...mcpTokens.keys()]) if (!agentIds.includes(id)) mcpTokens.delete(id);
+    if (secretsFile && existsSync(secretsFile)) saveSecrets(secretsFile, mcpTokens);
   };
   const authorizeMcp = (agentId: string, header: string | undefined) => {
     const expected = tokenFor(agentId);
@@ -244,6 +249,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     // Skills load through Claude Code's Skill tool from the pack Cubicle installs; Codex has neither, so its agents work without them.
     agentSkills: () => liveConfig.agentSkills && config.runtime !== "codex",
     boardText: () => tools?.listTasks() ?? "",
+    onReattached: keepTokensOf,
     onToolCall: (agentId) => stalls.toolCall(agentId),
   });
   const stalls = new StallWatch(store, {
@@ -345,9 +351,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     // Codex and Agent SDK turns run inside this process and can't be picked up again, so they stop with Cubicle.
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime === "claude",
     async ask(request, branch) {
+      if (branch) await tools.startTicket(request, branch); // first: a refused ticket mustn't start the team
       if (!store.running) orchestrator.start();
-      if (branch) await tools.startTicket(request, branch);
-      else tools.humanMessage(request);
+      if (!branch) tools.humanMessage(request);
     },
     async close(closeOptions = {}) {
       clearInterval(sync);

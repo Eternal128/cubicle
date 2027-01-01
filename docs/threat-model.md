@@ -52,8 +52,9 @@ The builders and QA still hold all three legs, in a narrowed form. That's what t
 | Work starts before you agree | With "Ask me before starting a plan" (on by default), nothing is handed out until you click Start. Cubicle enforces it, not the lead's prompt. | `assign_task` refuses unstarted plans |
 | Bad code reaches you | QA tests it against the spec. Security, accessibility and performance auditors and a code reviewer read it, each in its own context, separate from the builder's. Cubicle checks each verdict is consistent: no approval over a blocking finding. | Checks pipeline; [ADR 019](decisions/019-auditors-and-rooms.md) |
 | Unreviewed code is merged | There is no merge tool, and there never will be. You merge. | — |
-| Another program acts as an agent | Each agent's tool endpoint needs a secret that's new every run, passed in a private file, never on the command line. | `app.ts`, MCP server |
-| A web page attacks the local server | It listens only on `127.0.0.1` and refuses requests whose Host or Origin isn't this machine, which blocks DNS rebinding and cross-site requests. | `http/server.ts` |
+| Another program acts as an agent | Each agent's tool endpoint needs a secret that's new every run (an agent still in a turn from before a restart keeps its own until the next start), passed in a private file, never on the command line. | `app.ts`, MCP server |
+| A repo you cloned brings its own `.cubicle/`, whose settings can start programs or turn the sandbox off | Cubicle refuses to start, and reads nothing there, if git tracks any file in `.cubicle/` or the folder is a link. It can't tell for a folder that arrived outside git (an unpacked zip). | `own-folder.ts` |
+| A web page attacks the local server | It listens only on `127.0.0.1` and refuses requests whose Host isn't this machine, which blocks DNS rebinding. A request from a web page must come from the office's own page, port included, so sites and other apps on localhost (one an agent wrote, say) are refused too. | `http/server.ts` |
 | Runaway spending | A cap per turn and per agent. At the cap, the agent stops and asks you. | Settings → Running |
 
 ## What's left to you (residual risks)
