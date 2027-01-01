@@ -327,7 +327,8 @@ export function App() {
       )}
       {selected && !blogOpen && !replaying && (
         <Suspense fallback={<DrawerSkeleton />}>
-          <AgentDrawer state={state} agentId={selected} onClose={() => setSelected(null)} />
+          {/* Keyed: another agent is another drawer. Sharing one would carry your message and console over to them. */}
+          <AgentDrawer key={selected} state={state} agentId={selected} onClose={() => setSelected(null)} />
         </Suspense>
       )}
     </div>

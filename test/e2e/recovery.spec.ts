@@ -129,3 +129,23 @@ test("a message you're writing survives looking at the board", async ({ page }) 
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator("#chat-input")).toHaveValue("");
 });
+
+test("another agent's drawer starts clean, and your message waits with the one it was for", async ({ page }) => {
+  await page.goto(`${HOSTED_URL}/?speed=fast`);
+  await expect(page.locator(".pixel-person")).toHaveCount(8);
+  const ada = page.getByRole("dialog", { name: "Ada" });
+  const linus = page.getByRole("dialog", { name: "Linus" });
+  await page.getByRole("button", { name: /^Ada, worker/ }).press("Enter");
+  await ada.getByLabel(/Command to run in/).fill("git status");
+  await ada.getByRole("button", { name: "Run" }).click();
+  await expect(ada.locator(".console-out")).toContainText("working tree clean");
+  await ada.getByPlaceholder("Message Ada…").fill("Only for Ada");
+
+  await page.getByRole("button", { name: /^Linus, worker/ }).press("Enter");
+  await expect(linus.getByPlaceholder("Message Linus…")).toHaveValue("");
+  await expect(linus.getByLabel(/Command to run in/)).toHaveValue("");
+  await expect(linus.locator(".console-out")).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^Ada, worker/ }).press("Enter");
+  await expect(ada.getByPlaceholder("Message Ada…")).toHaveValue("Only for Ada");
+});
