@@ -139,7 +139,9 @@ export class Orchestrator {
     const agent = this.store.agent(agentId);
     // An Ask goes live only into an Ask turn: delivered into a Build turn, the question could still become work.
     const askIntoBuild = mode === "ask" && !agent?.askOnly;
-    if (agent && !options.nextTurn && !askIntoBuild && this.turns.has(agentId) && !agent.paused && this.runtime.deliver) {
+    // A turn that was stopped is still here until its process is gone, and would take the message with it.
+    const turn = this.turns.get(agentId);
+    if (agent && !options.nextTurn && !askIntoBuild && turn && !turn.signal.aborted && !agent.paused && this.runtime.deliver) {
       const id = messageId ?? `notice_${globalThis.crypto.randomUUID().slice(0, 8)}`;
       if (this.runtime.deliver(agentId, id, liveMessage(from, text, askNote(agent.role, mode)))) {
         this.liveSent.set(id, { from, text, mode });
