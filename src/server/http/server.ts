@@ -223,11 +223,14 @@ export function createHttpServer(deps: HttpDeps): Server {
         const body = parse(sendMessageBody, await readJson(req));
         if (body.branch && body.to) return send(res, 400, { error: "A ticket goes to the lead: leave out `to` when you give a branch." });
         if (body.branch && body.mode === "ask") return send(res, 400, { error: 'A ticket is always built: leave out `mode: "ask"` when you give a branch.' });
-        if (!store.running) orchestrator.start();
+        // The team starts only once the message is sure to go through: a refused one mustn't start a stopped team.
         if (body.branch) {
           const ticket = await tools.startTicket(body.text, body.branch);
+          if (!store.running) orchestrator.start();
           return send(res, 200, { ok: true, ticketId: ticket.id });
         }
+        if (body.to !== undefined && !store.agent(body.to)) throw new HttpError(404, `No agent ${body.to}.`);
+        if (!store.running) orchestrator.start();
         tools.humanMessage(body.text, body.to, body.mode);
         send(res, 200, { ok: true });
       },
@@ -279,6 +282,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       method: "POST",
       pattern: /^\/api\/agents\/([\w-]+)\/nudge$/,
       handle: (_req, res, [id]) => {
+        if (!store.agent(id!)) throw new HttpError(404, `No agent ${id}.`);
         if (!store.running) orchestrator.start();
         tools.nudge(id!);
         send(res, 200, { ok: true });

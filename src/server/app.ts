@@ -345,9 +345,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     // Codex and Agent SDK turns run inside this process and can't be picked up again, so they stop with Cubicle.
     keepAgentsRunning: () => !demo && liveConfig.keepAgentsRunning && config.runtime === "claude",
     async ask(request, branch) {
+      if (branch) await tools.startTicket(request, branch); // first: a refused ticket mustn't start the team
       if (!store.running) orchestrator.start();
-      if (branch) await tools.startTicket(request, branch);
-      else tools.humanMessage(request);
+      if (!branch) tools.humanMessage(request);
     },
     async close(closeOptions = {}) {
       clearInterval(sync);

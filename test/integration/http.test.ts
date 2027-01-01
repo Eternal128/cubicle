@@ -83,6 +83,19 @@ describe("HTTP API", () => {
     app.orchestrator.stop();
   });
 
+  it("leaves a stopped team stopped when it refuses a message, a ticket or a nudge", async () => {
+    const post = async (path: string, body: object = {}) => (await fetch(url(path), { method: "POST", body: JSON.stringify(body) })).status;
+    expect(await post("/api/messages", { text: "PROJ-1: Retry uploads", branch: "main" })).toBe(409);
+    expect(await post("/api/messages", { text: "Hello", to: "nobody" })).toBe(404);
+    expect(await post("/api/agents/nobody/nudge")).toBe(404);
+    await expect(app.ask("PROJ-1: Retry uploads", "main")).rejects.toThrow(/never works on/);
+    expect(app.store.running).toBe(false);
+
+    expect(await post("/api/messages", { text: "Hello", to: "ada" })).toBe(200);
+    expect(app.store.running).toBe(true);
+    app.orchestrator.stop();
+  });
+
   it("streams a snapshot, then live events", async () => {
     const controller = new AbortController();
     const res = await fetch(url("/api/events"), { signal: controller.signal });
