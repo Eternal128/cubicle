@@ -470,19 +470,18 @@ export class GitWorkspace implements Workspace {
    * the desk, if something can't be saved.
    */
   private async saveUncommitted(desk: TrustedDesk, workerName: string): Promise<string | null> {
-    const status = await deskGit(desk, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all").catch(() => null);
-    if (status === null) return null; // Not a working checkout any more: nothing git can save.
+    const status = await deskGit(desk, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=all").catch((error: Error) => {
+      // Not "nothing to save": the folder can be full of work. (One with no working git link never gets here: it's moved aside.)
+      throw new Error(`Cubicle couldn't tell whether ${workerName}'s desk has uncommitted work, so it was left as it is (${error.message}). Fix or move ${desk.path} yourself, then try again.`);
+    });
     const branch = await deskGit(desk, "symbolic-ref", "-q", "--short", "HEAD").catch(() => null);
     const notes: string[] = [];
 
     if (!branch) {
       // Commits made on a detached HEAD would be unreachable once the desk goes.
       const ref = `refs/cubicle/saved/${workerName.toLowerCase()}-${Date.now()}`;
-      const head = await deskGit(desk, "rev-parse", "HEAD").catch(() => null);
-      if (head) {
-        await deskGit(desk, "update-ref", ref, head);
-        notes.push(`Its commits are kept at ${ref}.`);
-      }
+      await deskGit(desk, "update-ref", ref, await deskGit(desk, "rev-parse", "HEAD"));
+      notes.push(`Its commits are kept at ${ref}.`);
     }
 
     if (status !== "") {

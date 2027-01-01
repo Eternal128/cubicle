@@ -294,6 +294,15 @@ describe("GitWorkspace", () => {
     });
   });
 
+  it("keeps the desk when git can't say what's uncommitted in it", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Ada", "feat/unreadable");
+    writeFileSync(join(desk.path, "work.js"), "hours of work\n");
+    git(repo, "config", "status.showUntrackedFiles", "nonsense"); // git status now fails; other commands don't read it
+    await expect(ws.removeDesk("Ada")).rejects.toThrow(/^Cubicle couldn't tell whether Ada's desk has uncommitted work, so it was left as it is/);
+    expect(readFileSync(join(desk.path, "work.js"), "utf8")).toBe("hours of work\n");
+  });
+
   it("lists only tracked changes when asked to leave untracked files out", async () => {
     const ws = await open(repo);
     const desk = await ws.createDesk("Ada", "feat/tracked");
