@@ -1731,7 +1731,12 @@ export class ToolHost {
         this.store.updateTask(ticket.id, { note });
         this.store.addMessage("Cubicle", "human", `Ticket "${ticket.title}" (${branch}) is built, but ${note.charAt(0).toLowerCase()}${note.slice(1)} Cubicle tries again every minute.`);
       };
-      const flagged = (await this.workspace.branchCommits(branch)).flatMap(findAiAttribution);
+      let flagged: string[];
+      try {
+        flagged = (await this.workspace.branchCommits(branch)).flatMap(findAiAttribution);
+      } catch (error) {
+        return fail((error as Error).message); // thrown from here, it would stop every check of the other tasks too
+      }
       if (flagged.length > 0) return fail(`some commits have AI attribution lines (${flagged[0]}).`);
       try {
         await this.refuseSecrets(branch);

@@ -1,7 +1,7 @@
 // Tickets: one branch the human names, built in parts by several workers at
 // once, folded together, and shipped as one pull request. Through the real
 // tool host and orchestrator, with the in-memory repo and the scripted team.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/server/app.js";
 import type { MemoryWorkspace } from "../../src/server/workspace/memory.js";
 import { demoApp } from "../helpers.js";
@@ -173,5 +173,50 @@ describe("building a ticket's parts", () => {
     ws.commit(b.branch!, "B");
     await app.tools.openPullRequest("linus", handoff(2));
     await expect(app.tools.createTask("lead", { ...spec(["X"]), title: "One more thing" })).rejects.toThrow(/can't take new parts/);
+  });
+});
+
+describe("a ticket whose pull request couldn't be opened", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** An office whose every-minute check the test turns by hand, with a ticket's only part folded in. */
+  async function builtTicket(breakIt: (ws: MemoryWorkspace) => void) {
+    await app.close();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    app = await demoApp({ checkers: [] });
+    ws = app.workspace as MemoryWorkspace;
+    const ticket = await app.tools.startTicket("PROJ-12: Retry uploads", BRANCH);
+    await app.tools.createTask("lead", { ...spec(["It retries"]), title: "Retry uploads" });
+    const part = app.store.tasks().find((t) => t.partOf === ticket.id)!;
+    await app.tools.assignTask("lead", { taskId: part.id, workerName: "Ada" });
+    ws.commit(part.branch!, "Retry", ["src/upload.ts"]);
+    breakIt(ws);
+    await app.tools.openPullRequest("ada", handoff(1));
+    return app.store.task(ticket.id)!;
+  }
+
+  it("is tried again every minute, as the message says", async () => {
+    const ticket = await builtTicket((on) => void vi.spyOn(on, "openPullRequest").mockRejectedValueOnce(new Error("The network is down.")));
+    expect(ticket).toMatchObject({ status: "backlog", note: "Couldn't open its pull request: The network is down." });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ticket.status).toBe("review");
+    expect(ticket.prUrl).toBeTruthy();
+  });
+
+  it("says so when git can't read its branch, and doesn't stop the other checks", async () => {
+    const ticket = await builtTicket((on) => {
+      const real = on.branchCommits.bind(on);
+      let broken = true;
+      vi.spyOn(on, "branchCommits").mockImplementation(async (branch, from) => {
+        if (branch !== BRANCH || !broken) return real(branch, from);
+        broken = false;
+        throw new Error("git log failed.");
+      });
+    });
+    expect(ticket).toMatchObject({ status: "backlog", note: "Couldn't open its pull request: git log failed." });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ticket.status).toBe("review");
   });
 });
