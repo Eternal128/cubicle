@@ -193,7 +193,7 @@ The full picture, with what leaves your machine and the residual risks, is in th
 | Runaway cost | A spending cap per turn and per agent. At the cap the agent stops and raises a question. |
 | Bad branches or AI-attributed commits | `open_pull_request` refuses any branch that isn't `feat/<name>`, and any commit with an AI co-author line. |
 | Merging unreviewed code | There is no merge tool. You merge. |
-| A web page poking at Cubicle | The server only listens on `127.0.0.1` and rejects requests from other hosts or origins, which blocks DNS rebinding and cross-site requests. |
+| A web page poking at Cubicle | The server only listens on `127.0.0.1` and rejects requests from other hosts, and from any page but its own (another localhost port counts as another page). |
 
 ## Tests
 

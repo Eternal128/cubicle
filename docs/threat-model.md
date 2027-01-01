@@ -54,7 +54,7 @@ The builders and QA still hold all three legs, in a narrowed form. That's what t
 | Unreviewed code is merged | There is no merge tool, and there never will be. You merge. | — |
 | Another program acts as an agent | Each agent's tool endpoint needs a secret that's new every run, passed in a private file, never on the command line. | `app.ts`, MCP server |
 | A repo you cloned brings its own `.cubicle/`, whose settings can start programs or turn the sandbox off | Cubicle refuses to start, and reads nothing there, if git tracks any file in `.cubicle/` or the folder is a link. It can't tell for a folder that arrived outside git (an unpacked zip). | `own-folder.ts` |
-| A web page attacks the local server | It listens only on `127.0.0.1` and refuses requests whose Host or Origin isn't this machine, which blocks DNS rebinding and cross-site requests. | `http/server.ts` |
+| A web page attacks the local server | It listens only on `127.0.0.1` and refuses requests whose Host isn't this machine, which blocks DNS rebinding. A request from a web page must come from the office's own page, port included, so sites and other apps on localhost (one an agent wrote, say) are refused too. | `http/server.ts` |
 | Runaway spending | A cap per turn and per agent. At the cap, the agent stops and asks you. | Settings → Running |
 
 ## What's left to you (residual risks)

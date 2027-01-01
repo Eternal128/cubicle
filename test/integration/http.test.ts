@@ -16,6 +16,17 @@ afterEach(() => app.close());
 
 const url = (path: string) => `${app.url}${path}`;
 
+/** A raw request's status: fetch() won't let a test set Host or the Sec-Fetch headers. */
+const send = (options: { path: string; method?: string; headers?: Record<string, string> }) =>
+  new Promise<number>((resolve, reject) => {
+    request({ host: "127.0.0.1", port: app.port, ...options }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    })
+      .on("error", reject)
+      .end();
+  });
+
 describe("HTTP API", () => {
   it("serves the state", async () => {
     const state = await (await fetch(url("/api/state"))).json();
@@ -24,23 +35,33 @@ describe("HTTP API", () => {
   });
 
   it("rejects other hosts (DNS rebinding)", async () => {
-    // fetch() won't let us set Host, so use a raw request.
-    const port = new URL(app.url).port;
-    const status = await new Promise<number>((resolve, reject) => {
-      request({ host: "127.0.0.1", port, path: "/api/state", headers: { host: "evil.example.com" } }, (res) => {
-        res.resume();
-        resolve(res.statusCode ?? 0);
-      })
-        .on("error", reject)
-        .end();
-    });
-    expect(status).toBe(403);
+    expect(await send({ path: "/api/state", headers: { host: "evil.example.com" } })).toBe(403);
   });
 
   it("rejects cross-site requests", async () => {
     const res = await fetch(url("/api/team/start"), { method: "POST", headers: { origin: "https://evil.example.com" } });
     expect(res.status).toBe(403);
     expect(app.store.running).toBe(false);
+  });
+
+  it("rejects pages on another localhost port, and takes its own on both names", async () => {
+    const { port } = app;
+    const start = (host: string, origin: string) => send({ method: "POST", path: "/api/team/start", headers: { host, origin, "content-type": "text/plain" } });
+    for (const origin of ["http://localhost:3000", "http://127.0.0.1:3000", `http://127.0.0.1:${port}`, `https://localhost:${port}`, "http://localhost", "null", ""]) {
+      expect(await start(`localhost:${port}`, origin), origin).toBe(403);
+    }
+    expect(app.store.running).toBe(false);
+    for (const host of [`localhost:${port}`, `127.0.0.1:${port}`]) expect(await start(host, `http://${host}`), host).toBe(200);
+    app.orchestrator.stop();
+  });
+
+  it("rejects another page's plain GETs to the API, which carry no Origin, but lets a link open the office", async () => {
+    const get = (path: string, site?: string) => send({ path, headers: { host: `localhost:${app.port}`, ...(site ? { "sec-fetch-site": site } : {}) } });
+    for (const site of ["cross-site", "same-site"]) {
+      expect(await get("/api/setup", site), site).toBe(403);
+      expect(await get("/", site), site).toBe(200);
+    }
+    for (const site of ["same-origin", "none", undefined]) expect(await get("/api/setup", site), String(site)).toBe(200);
   });
 
   it("validates bodies", async () => {
