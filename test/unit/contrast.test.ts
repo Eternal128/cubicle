@@ -45,7 +45,7 @@ describe("text contrast", () => {
     it(`is readable in ${theme}`, () => {
       const low: string[] = [];
       const color = (name: string) => t[name] ?? (/var\(--([\w-]+)\)/.exec(themeRaw[theme]![name] ?? "")?.[1] ? t[/var\(--([\w-]+)\)/.exec(themeRaw[theme]![name]!)![1]!] : undefined);
-      for (const text of ["ink", "ink-2", "ink-3", "accent", "working-text", "waiting-text", "error-text"]) {
+      for (const text of ["ink", "ink-2", "ink-3", "accent", "working-text", "waiting-text", "error-text", "qa-ink"]) {
         for (const surface of ["bg", "surface", "surface-2", "sunken"]) {
           const ratio = contrast(color(text)!, t[surface]!);
           if (ratio < 4.5) low.push(`--${text} on --${surface}: ${ratio.toFixed(2)}`);
