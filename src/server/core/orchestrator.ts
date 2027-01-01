@@ -194,7 +194,7 @@ export class Orchestrator {
     }
     for (const agent of this.store.checkers()) {
       const task = this.unfinishedCheck(agent);
-      if (!task || this.hasOpenQuestion(agent.id) || this.pendingMail(agent.id) > 0 || this.isRateLimited(agent.id)) continue;
+      if (!task || this.hasOpenQuestion(agent.id) || needsTurn(this.store.mail(agent.id)) || this.isRateLimited(agent.id)) continue;
       this.notify(agent.id, "Cubicle", `Cubicle was restarted and its tools work again. ${carryOnChecking(task)}`);
     }
     const lead = this.store.lead();
@@ -235,7 +235,7 @@ export class Orchestrator {
     this.store.log(agent.id, "system", "Resumed");
     const check = this.unfinishedCheck(agent);
     // Pausing threw the turn away. Nobody else can finish the check they hold, so they're told to.
-    if (check && this.store.running && !this.hasOpenQuestion(agent.id) && this.pendingMail(agent.id) === 0) {
+    if (check && this.store.running && !this.hasOpenQuestion(agent.id) && !needsTurn(this.store.mail(agent.id))) {
       this.notify(agent.id, "Cubicle", `You were paused and can work again. ${carryOnChecking(check)}`);
     } else this.schedule(agent.id);
   }

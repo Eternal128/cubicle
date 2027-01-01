@@ -108,6 +108,22 @@ describe("a checker who ended their turn without reporting", () => {
     expect(after.promptsOf("edsger")).toEqual([expect.stringContaining("still checking")]);
   });
 
+  it.each([
+    ["Cubicle starts again", (o: Office) => o.orchestrator.start()],
+    ["it's resumed", (o: Office) => (o.orchestrator.start(), o.orchestrator.resume("edsger"))],
+  ])("is told to finish even with news waiting that needs no answer, when %s", async (how, act) => {
+    const o = office(EDSGER);
+    await silentCheck(o);
+    o.orchestrator.pause("edsger");
+    o.orchestrator.stop();
+    o.orchestrator.notify("edsger", "Cubicle", "Just so you know.", undefined, { wake: false });
+    if (how === "Cubicle starts again") o.store.updateAgent("edsger", { paused: false });
+    act(o);
+    await o.orchestrator.whenIdle();
+    expect(o.promptsOf("edsger")).toHaveLength(2);
+    expect(o.promptsOf("edsger")[1]).toMatch(/Just so you know\..*still checking/s);
+  });
+
   it("isn't told anything once the check is reported", async () => {
     const o = office(EDSGER);
     const task = await silentCheck(o);
