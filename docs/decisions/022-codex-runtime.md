@@ -69,7 +69,7 @@ Codex reports tokens only: `input_tokens`, `cached_input_tokens`, `output_tokens
 | No network unless allowed | the sandbox's allowed websites | **No network for anyone**, even with Cubicle's sandbox off. Codex has no per-command deny list we can set from outside, so with a network a worker could `git push` or `gh pr merge`. Allowed websites aren't mapped yet (Codex's per-domain rules need permission profiles and a proxy feature we couldn't test). |
 | Never "full auto with no sandbox" | fail closed | Never `danger-full-access`, `--dangerously-bypass-approvals-and-sandbox` or `--trust`. `approval_policy="never"`: nothing is escalated out of the sandbox, it's refused. |
 | Agents can't loosen their own limits | `--setting-sources`, denied config files | `--ignore-user-config` and `--ignore-rules`: your `~/.codex/config.toml` and rules don't apply. A repo's `.codex/` isn't loaded (untrusted projects skip it) and stays read-only in the sandbox. |
-| Shell secrets stay yours | agentEnv | Same filter, minus Claude's variables, plus `CODEX_API_KEY`. `ignore_default_excludes=false` keeps variables named like keys, secrets and tokens (the MCP secret included) out of the agent's commands. |
+| Shell secrets stay yours | agentEnv | Same filter, minus Claude's variables, plus `CODEX_API_KEY`. `ignore_default_excludes=false` keeps variables named like keys, secrets and tokens (the MCP secret included) out of the agent's commands. Extra MCP servers' header values travel in variables ending in `_TOKEN` for that reason, and the variables in a server's `env` are listed in `shell_environment_policy.exclude`. |
 | No AI attribution | Claude Code settings | Codex can tell the model to add `Co-authored-by: Codex` when your ChatGPT account has commit attribution on. Cubicle's existing check refuses such commits at `open_pull_request`, so it's caught, but the agent then has to fix it. Turn attribution off in your Codex account, or use an API key. |
 
 ### What the adapter doesn't do (both are optional in the port)
@@ -96,6 +96,7 @@ Tested (deterministic, no network): a fake `codex` (`test/fixtures/fake-codex.mj
 - That a worker can `git commit` inside the sandbox with the extra folders. Read from `permissions.rs` (an explicit writable folder wins over the default `.git` protection), never run, on macOS or Linux.
 - That `developer_instructions` applies again on a resumed session.
 - That MCP calls to Cubicle go through with `approve`, and that `required` fails fast when Cubicle is down.
+- That `shell_environment_policy.exclude` hides an extra server's variables from commands while the server still gets them.
 - That a resumed thread's usage really comes back as a running total (read from the source).
 - Linux and Windows: Codex's sandbox needs on those systems weren't checked.
 

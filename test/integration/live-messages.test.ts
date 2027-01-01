@@ -35,7 +35,8 @@ function turn(runtime: ClaudeCodeRuntime, onEvent: (e: AgentEvent) => void) {
 
 describe.skipIf(process.platform === "win32")("live messages through the Claude Code runtime", () => {
   it("delivers a message mid-turn, reports when it's seen, and ends with one result covering both", async () => {
-    const runtime = new ClaudeCodeRuntime({ command: FAKE, runsDir: runs() });
+    // A step long enough for the message to get in, however busy the machine is.
+    const runtime = new ClaudeCodeRuntime({ command: FAKE, runsDir: runs(), env: { FAKE_STEP_MS: "2000" } });
     let delivered = false;
     const events = await turn(runtime, (e) => {
       if (e.type === "tool" && !delivered) delivered = runtime.deliver("ada", "msg_1", "Also make it blue");

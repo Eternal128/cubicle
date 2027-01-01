@@ -20,10 +20,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Role } from "../../shared/types.js";
 import { z } from "zod";
+import { writeFileAtomic } from "./atomic-write.js";
 import { StreamParser } from "./stream-parser.js";
 import type { AgentEvent, AgentRuntime, ReattachedRun, RuntimeSettings, TurnRequest } from "./types.js";
 import { agentEnv } from "./agent-env.js";
@@ -221,6 +222,8 @@ export interface ClaudeCodeOptions {
   skillPacksDir?: string;
   /** The newer flags the installed Claude Code has. Left out: none (detected once when the runtime starts its first turn). */
   flags?: ClaudeFlags;
+  /** Whether a live pid is this run's runner. Tests pass their own; Cubicle uses isRunner. */
+  isRunner?: (pid: number, dir: string) => boolean;
 }
 
 /** The extra servers this role gets. */
@@ -373,6 +376,37 @@ function isAlive(pid: number): boolean {
 }
 
 /**
+ * Whether the live process `pid` is the runner of the run in `dir`, told by the
+ * run folder on its command line. After a crash or a reboot, the pid a run left
+ * behind can belong to any other program: following it would never end, and
+ * stopping it would kill that program. Where a command line can't be read
+ * (Windows), the pid is all there is.
+ */
+export function isRunner(pid: number, dir: string): boolean {
+  let command: string;
+  try {
+    command = readFileSync(`/proc/${pid}/cmdline`, "utf8"); // Linux, where ps may not be installed
+  } catch {
+    const ps = spawnSync("ps", ["-ww", "-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000 });
+    if (ps.error || ps.stderr) return true; // no ps, or it may not look
+    command = ps.stdout;
+  }
+  // Just the folder's name, which is unique: ps can escape letters in the rest of the path.
+  return command.includes(basename(dir));
+}
+
+const runSpec = z.object({ agentId: z.string(), cwd: z.string() });
+
+/** A run's spec.json, or null if it's missing or unreadable (Cubicle died while writing it, say). */
+function readSpec(dir: string): z.infer<typeof runSpec> | null {
+  try {
+    return runSpec.parse(JSON.parse(readFileSync(join(dir, "spec.json"), "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Each turn runs in a detached runner process (runner.ts) that owns Claude
  * Code, writing its output to the run's folder. Cubicle follows that file. So
  * when Cubicle closes, the turn keeps going, and when it starts again it picks
@@ -439,7 +473,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
       prompt: request.prompt,
       maxMs: MAX_TURN_MS,
     };
-    writeFileSync(join(dir, "spec.json"), JSON.stringify(spec), { mode: 0o600 });
+    writeFileAtomic(join(dir, "spec.json"), JSON.stringify(spec), 0o600);
     // Its own session: Ctrl+C in Cubicle's terminal, or closing it, doesn't reach the turn.
     // The runner passes its own environment on to Claude Code: your shell's, minus what looks secret.
     const { env } = agentEnv(this.options.shellEnv ?? process.env, this.options.passEnv, this.options.env);
@@ -453,8 +487,9 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     const runs: ReattachedRun[] = [];
     for (const name of readdirSync(this.runsDir).sort()) {
       const dir = join(this.runsDir, name);
-      if (!existsSync(join(dir, "spec.json")) || existsSync(join(dir, "consumed"))) continue;
-      const spec = JSON.parse(readFileSync(join(dir, "spec.json"), "utf8")) as { agentId: string; cwd: string };
+      if (existsSync(join(dir, "consumed"))) continue;
+      const spec = readSpec(dir);
+      if (!spec) continue; // its runner can't have started either: one broken run mustn't keep Cubicle from opening
       const cursor = existsSync(join(dir, "cursor")) ? Number(readFileSync(join(dir, "cursor"), "utf8")) || 0 : 0;
       runs.push({ agentId: spec.agentId, follow: (signal) => this.follow(spec.agentId, dir, spec.cwd, signal, cursor) });
     }
@@ -478,6 +513,8 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     // exiting, so a quick restart never picks it back up.
     const onAbort = () => {
       writeFileSync(join(dir, "consumed"), "");
+      // Before looking for the pid: a runner that isn't up yet has none to signal, and finds this file instead.
+      writeFileSync(join(dir, "stop"), "");
       this.stopRun(dir);
     };
     signal.addEventListener("abort", onAbort, { once: true });
@@ -490,6 +527,7 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     let last: Extract<AgentEvent, { type: "done" }> | null = null;
     let failed: Extract<AgentEvent, { type: "error" }> | null = null;
     const started = Date.now();
+    let known = false; // the pid has been checked to be this run's runner
     try {
       for (;;) {
         const exited = readExit(dir) !== null; // a half-written file counts as not yet
@@ -528,6 +566,13 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         // A runner killed outright never writes exit.json.
         const pid = readPid(dir);
         if (pid && !isAlive(pid)) break;
+        if (pid && !known) {
+          if (!this.isRunner(pid, dir)) {
+            if (readExit(dir)) continue; // it finished between the two looks: read the rest
+            break;
+          }
+          known = true;
+        }
         if (!pid && Date.now() - started > 15_000) {
           failed = { type: "error", message: "The turn's runner didn't start." };
           break;
@@ -559,10 +604,15 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     }
   }
 
+  private isRunner(pid: number, dir: string): boolean {
+    return (this.options.isRunner ?? isRunner)(pid, dir);
+  }
+
   /** Stops a turn: the runner and Claude Code share a process group. */
   private stopRun(dir: string) {
     const pid = readPid(dir);
-    if (!pid) return;
+    // Someone else's process now. (A dead runner's group can still hold Claude Code, so that one is signalled.)
+    if (!pid || (isAlive(pid) && !this.isRunner(pid, dir))) return;
     try {
       process.kill(-pid, "SIGTERM");
     } catch {

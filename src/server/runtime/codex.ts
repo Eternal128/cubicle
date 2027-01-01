@@ -24,6 +24,10 @@ export const MCP_SERVER_NAME = "cubicle";
 export const MCP_TOKEN_ENV = "CUBICLE_MCP_TOKEN";
 
 const MAX_TURN_MS = 60 * 60_000;
+/** How long Codex gets to end after SIGTERM before it's killed. */
+const KILL_AFTER_MS = 3_000;
+/** After Codex exits: how long to wait for the last of its output. */
+const LAST_OUTPUT_MS = 1_000;
 
 export interface CodexOptions {
   /** Path to the `codex` binary. */
@@ -38,6 +42,8 @@ export interface CodexOptions {
   passEnv?: string[];
   /** The shell environment agents start from (tests pass their own). */
   shellEnv?: Record<string, string | undefined>;
+  /** Milliseconds between SIGTERM and SIGKILL when a turn is stopped (tests shorten it). */
+  killAfterMs?: number;
 }
 
 /** The lead, the reviewer and the auditors read; builders and QA write. */
@@ -71,9 +77,13 @@ function tomlTable(entries: [string, string][]): string {
   return `{ ${entries.map(([k, v]) => `${tomlString(k)} = ${tomlString(v)}`).join(", ")} }`;
 }
 
-/** The name of the variable that carries one secret value for an extra MCP server. */
+/**
+ * The name of the variable that carries one secret value for an extra MCP
+ * server. It ends in _TOKEN because Codex hides variables named like that from
+ * the commands an agent runs (shell_environment_policy).
+ */
 function secretVar(server: string, index: number): string {
-  return `CUBICLE_MCP_${server.replace(/[^A-Za-z0-9]/g, "_").toUpperCase()}_${index}`;
+  return `CUBICLE_MCP_${server.replace(/[^A-Za-z0-9]/g, "_").toUpperCase()}_${index}_TOKEN`;
 }
 
 /**
@@ -85,6 +95,8 @@ function secretVar(server: string, index: number): string {
 export function mcpOverrides(
   request: Pick<TurnRequest, "mcpUrl" | "mcpToken"> & { agent: Pick<TurnRequest["agent"], "role"> },
   extra: Record<string, McpServer> = {},
+  /** Variables you set for the agents themselves: their commands keep seeing these. */
+  configured: Record<string, string> = {},
 ): { args: string[]; env: Record<string, string> } {
   const args: string[] = [];
   const env: Record<string, string> = { [MCP_TOKEN_ENV]: request.mcpToken };
@@ -98,13 +110,17 @@ export function mcpOverrides(
   // `codex exec` cancels any tool call that asks for approval. Cubicle's server checks every call itself.
   set(`${cubicle}.default_tools_approval_mode`, tomlString("approve"));
 
+  const hidden = new Set<string>();
   for (const [name, server] of serversFor(request.agent.role, extra)) {
     const key = `mcp_servers.${name}`;
     if ("command" in server) {
       set(`${key}.command`, tomlString(server.command));
       if (server.args.length > 0) set(`${key}.args`, tomlArray(server.args));
       const names = Object.keys(server.env);
-      for (const variable of names) env[variable] = server.env[variable] ?? "";
+      for (const variable of names) {
+        env[variable] = server.env[variable] ?? "";
+        if (!(variable in configured)) hidden.add(variable);
+      }
       if (names.length > 0) set(`${key}.env_vars`, tomlArray(names));
     } else {
       set(`${key}.url`, tomlString(server.url));
@@ -115,6 +131,8 @@ export function mcpOverrides(
       if (headers.length > 0) set(`${key}.env_http_headers`, tomlTable(headers));
     }
   }
+  // These are for the server. Codex passes its whole environment on to commands, whatever a secret is called (DATABASE_URL).
+  if (hidden.size > 0) set("shell_environment_policy.exclude", tomlArray([...hidden].sort()));
   return { args, env };
 }
 
@@ -250,7 +268,7 @@ export class CodexRuntime implements AgentRuntime {
   }
 
   async *runTurn(request: TurnRequest): AsyncIterable<AgentEvent> {
-    const mcp = mcpOverrides(request, this.options.mcpServers);
+    const mcp = mcpOverrides(request, this.options.mcpServers, this.options.env);
     const writeDirs = readsOnly(request.agent.role) ? [] : gitWriteDirs(request.cwd);
     const args = codexArgs(request, mcp.args, this.options, writeDirs);
     const env = codexEnv(this.options.shellEnv ?? process.env, this.options.passEnv, this.options.env, mcp.env);
@@ -258,19 +276,33 @@ export class CodexRuntime implements AgentRuntime {
     const child = spawn(this.options.command ?? "codex", args, { cwd: request.cwd, env, stdio: ["pipe", "pipe", "pipe"] });
     let spawnError: NodeJS.ErrnoException | null = null;
     let stderr = "";
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    let killing: ReturnType<typeof setTimeout> | undefined;
     const exited = new Promise<number | null>((resolveExit) => {
       child.on("error", (error) => {
         spawnError = error;
         resolveExit(null);
       });
       child.on("close", (code) => resolveExit(code));
+      child.on("exit", (code) => {
+        clearTimeout(killing);
+        // A process Codex left running can hold its output open, so "close" may never come.
+        setTimeout(() => {
+          lines.close();
+          resolveExit(code);
+        }, LAST_OUTPUT_MS).unref();
+      });
     });
     child.stderr.on("data", (chunk: Buffer) => (stderr = `${stderr}${chunk.toString("utf8")}`.slice(-8000)));
     child.stdin.on("error", () => undefined); // it exited before reading the prompt: the exit says why
     child.stdin.end(request.prompt);
 
     const stop = () => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+      if (killing || child.exitCode !== null || child.signalCode !== null) return;
+      child.kill("SIGTERM");
+      // Kept after this turn is given up on: Codex must not go on working in a desk someone else may get.
+      killing = setTimeout(() => child.kill("SIGKILL"), this.options.killAfterMs ?? KILL_AFTER_MS);
+      killing.unref();
     };
     request.signal.addEventListener("abort", stop, { once: true });
     if (request.signal.aborted) stop();
@@ -284,7 +316,7 @@ export class CodexRuntime implements AgentRuntime {
     let done: Extract<AgentEvent, { type: "done" }> | null = null;
     let failed: string | null = null;
     try {
-      for await (const raw of createInterface({ input: child.stdout, crlfDelay: Infinity })) {
+      for await (const raw of lines) {
         for (const event of parser.feed(raw)) {
           if (event.type === "done") done = event;
           else if (event.type === "error") failed = event.message;
