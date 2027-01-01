@@ -14,6 +14,24 @@ export type Check = SetupCheck;
 
 const MIN_NODE: [number, number] = [22, 12];
 
+/**
+ * The oldest Claude Code Cubicle runs agents on: the version
+ * `npm run check:desk-walls` passed on (PR #121, and again in #138). Agents'
+ * file tools are kept in their folder by settings that an older version may
+ * ignore without a word, so an untested one is refused. Lower this only after
+ * that check passes on the older version.
+ */
+export const MIN_CLAUDE_CODE = "2.1.334";
+
+/** Is this `claude --version` output new enough? One we can't read isn't. */
+export function claudeVersionOk(output: string): boolean {
+  const found = /^(\d+)\.(\d+)\.(\d+)\b/.exec(output.trim())?.slice(1).map(Number);
+  if (!found) return false;
+  const min = MIN_CLAUDE_CODE.split(".").map(Number);
+  const differs = min.findIndex((part, i) => part !== found[i]);
+  return differs === -1 || found[differs]! > min[differs]!;
+}
+
 export function nodeVersionOk(version: string): boolean {
   const [major = 0, minor = 0] = version.replace(/^v/, "").split(".").map(Number);
   return major > MIN_NODE[0] || (major === MIN_NODE[0] && minor >= MIN_NODE[1]);
@@ -94,12 +112,15 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     add(await sandboxCheck(run, repoDir, options));
   } else {
     const claude = await attempt(run, "claude", ["--version"], repoDir);
+    const tooOld = claude !== null && !claudeVersionOk(claude);
     add({
       name: "Claude Code",
-      ok: claude !== null,
-      detail: claude ?? "not found",
-      fix: "Install Claude Code (https://claude.com/claude-code) and sign in by running `claude` once",
-      command: "npm install -g @anthropic-ai/claude-code",
+      ok: claude !== null && !tooOld,
+      detail: claude === null ? "not found" : tooOld ? `${claude}: Cubicle needs ${MIN_CLAUDE_CODE} or newer` : claude,
+      fix: tooOld
+        ? "Update Claude Code with `claude update`. Older versions may not keep agents' file tools inside their own folder."
+        : "Install Claude Code (https://claude.com/claude-code) and sign in by running `claude` once",
+      command: tooOld ? "claude update" : "npm install -g @anthropic-ai/claude-code",
       required: true,
     });
 

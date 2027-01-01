@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatChecks, nodeVersionOk, type Run, runChecks } from "../../src/server/doctor.js";
+import { claudeVersionOk, formatChecks, MIN_CLAUDE_CODE, nodeVersionOk, type Run, runChecks } from "../../src/server/doctor.js";
 
 /** A fake machine: commands map to output, or throw if missing. */
 function machine(answers: Record<string, string | null>): Run {
@@ -15,7 +15,7 @@ const READY = {
   "git --version": "git version 2.55.0",
   "git rev-parse --show-toplevel": "/repo",
   "git rev-parse --abbrev-ref HEAD": "main",
-  "claude --version": "2.1.333 (Claude Code)",
+  "claude --version": "2.1.334 (Claude Code)",
   "git remote get-url origin": "git@github.com:me/app.git",
   "gh auth status": "Logged in",
   "bwrap --version": "bubblewrap 0.11.0",
@@ -45,6 +45,17 @@ describe("cubicle doctor", () => {
     const { text, ok } = formatChecks(checks);
     expect(ok).toBe(false);
     expect(text).toMatch(/✗ Claude Code\s+not found\n\s+→ Install Claude Code/);
+  });
+
+  it("refuses a Claude Code older than the one the desk walls were checked on", async () => {
+    expect(claudeVersionOk(`${MIN_CLAUDE_CODE} (Claude Code)`)).toBe(true);
+    for (const newer of ["2.1.335", "2.2.0", "3.0.0"]) expect(claudeVersionOk(newer), newer).toBe(true);
+    for (const bad of ["2.1.333 (Claude Code)", "2.0.999", "1.9.999", "", "unknown"]) expect(claudeVersionOk(bad), bad).toBe(false);
+
+    const checks = await runChecks("/repo", machine({ ...READY, "claude --version": "1.0.0 (Claude Code)" }), "v22.17.0", LINUX);
+    const { text, ok } = formatChecks(checks);
+    expect(ok).toBe(false);
+    expect(text).toMatch(/✗ Claude Code\s+1\.0\.0 \(Claude Code\): Cubicle needs 2\.1\.334 or newer\n\s+→ Update Claude Code/);
   });
 
   it("only warns when GitHub isn't set up", async () => {

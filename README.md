@@ -47,7 +47,7 @@ npx cubicle-ai "Add a CONTRIBUTING.md with setup, test and PR steps"
 | --- | --- | --- | --- |
 | [Node.js](https://nodejs.org) | 22.12 or newer | `node --version` | [nodejs.org](https://nodejs.org), or `brew install node` on macOS |
 | Git | any recent | `git --version` | Comes with macOS (Xcode tools) and most Linux; else [git-scm.com](https://git-scm.com) |
-| [Claude Code](https://claude.com/claude-code) | latest | `claude --version` | `npm install -g @anthropic-ai/claude-code`, then run `claude` once to sign in |
+| [Claude Code](https://claude.com/claude-code) | 2.1.334 or newer | `claude --version` | `npm install -g @anthropic-ai/claude-code`, then run `claude` once to sign in |
 | [GitHub CLI](https://cli.github.com) | optional | `gh auth status` | `brew install gh` or [cli.github.com](https://cli.github.com), then `gh auth login` |
 
 Claude Code is the team's brain: every agent is a Claude Code session, on your Claude plan or API key. The GitHub CLI is optional: with it, finished work arrives as pull requests; without it, it waits on local branches for you.
