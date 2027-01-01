@@ -188,6 +188,14 @@ export class GitWorkspace implements Workspace {
     private readonly privatePaths: (root: string) => string[] = () => [],
   ) {}
 
+  /** Ends each command runInDesk has under way. */
+  private readonly deskRuns = new Set<() => void>();
+
+  close(): void {
+    for (const abandon of this.deskRuns) abandon();
+    this.deskRuns.clear();
+  }
+
   private gh(args: string[]): Promise<string> {
     return exec("gh", args, this.root, {}, this.limits.fetchMs);
   }
@@ -845,6 +853,9 @@ export class GitWorkspace implements Workspace {
       const done = (exitCode: number | null, extra = "") => {
         if (settled) return;
         settled = true;
+        this.deskRuns.delete(abandon);
+        // Whatever the tests left that ignored SIGTERM: it would go on writing in a desk someone else gets next.
+        if (group) kill("SIGKILL");
         clearTimeout(timer);
         clearTimeout(hard);
         try {
@@ -854,6 +865,19 @@ export class GitWorkspace implements Workspace {
         }
         resolve({ exitCode, output: `${output}${extra}`.trim().split("\n").slice(-40).join("\n") });
       };
+      // Cubicle is closing. Never settles the run: the next start finds it unfinished and has QA report again.
+      const abandon = () => {
+        settled = true;
+        kill("SIGKILL");
+        clearTimeout(timer);
+        clearTimeout(hard);
+        try {
+          cleanUp();
+        } catch {
+          // As above.
+        }
+      };
+      this.deskRuns.add(abandon);
       child.stdout.on("data", keep);
       child.stderr.on("data", keep);
       let hard: ReturnType<typeof setTimeout> | undefined;

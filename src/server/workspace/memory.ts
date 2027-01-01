@@ -292,6 +292,9 @@ export class MemoryWorkspace implements Workspace {
     return scripted ?? { exitCode: 0, output: " ✓ all tests passed (demo)" };
   }
 
+  /** Nothing runs in a pretend desk. */
+  close(): void {}
+
   async branchCommits(branch: string, from?: string): Promise<string[]> {
     const fork = this.forkedAt.get(branch);
     const skip = from && fork?.from === from ? fork.count : 0;

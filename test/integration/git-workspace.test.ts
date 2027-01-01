@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { type AddressInfo, createServer as createTcpServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { removedTests } from "../../src/server/core/spec.js";
 import { agentEnv } from "../../src/server/runtime/agent-env.js";
 import { repoPrivatePaths } from "../../src/server/runtime/claude-code.js";
@@ -313,6 +313,38 @@ describe("GitWorkspace", () => {
     writeFileSync(join(repo, ".cubicle", "runs", "mcp.json"), "RUN-SECRET\n");
     const run = await ws.runInDesk("Margaret", "cat ../../../.env ../../secrets.json ../../runs/mcp.json 2>/dev/null; cat ../../../README.md", 30_000, { sandbox: true });
     if (!run.noSandbox) expect(run).toEqual({ exitCode: 0, output: "# test" }); // the rest of the repo stays readable
+  }, 30_000);
+
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /** Starts a process that ignores SIGTERM and writes its pid to `pid` once it does. */
+  const stubborn = `node -e "process.on('SIGTERM', () => {}); require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000)" > /dev/null 2>&1`;
+
+  it.skipIf(process.platform === "win32")("kills what a test run leaves behind, even if it ignores being asked", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Margaret", "feat/qa-stubborn");
+    const run = await ws.runInDesk("Margaret", `${stubborn} & until [ -s pid ]; do :; done; echo done`, 30_000);
+    expect(run).toEqual({ exitCode: 0, output: "done" });
+    const pid = Number(readFileSync(join(desk.path, "pid"), "utf8"));
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), 5_000);
+  }, 30_000);
+
+  it.skipIf(process.platform === "win32")("ends a test run when Cubicle closes, without calling it a result", async () => {
+    const ws = await open(repo);
+    const desk = await ws.createDesk("Margaret", "feat/qa-closing");
+    let settled = false;
+    void ws.runInDesk("Margaret", stubborn, 30_000).then(() => (settled = true));
+    await vi.waitFor(() => expect(readFileSync(join(desk.path, "pid"), "utf8")).not.toBe(""), 10_000);
+    const pid = Number(readFileSync(join(desk.path, "pid"), "utf8"));
+    ws.close();
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), 5_000);
+    expect(settled).toBe(false);
   }, 30_000);
 
   it("lists only tracked changes when asked to leave untracked files out", async () => {

@@ -208,6 +208,11 @@ export interface Workspace {
    * `noSandbox`: that's this machine, not the branch, so it isn't a failed run.
    */
   runInDesk(workerName: string, command: string, timeoutMs: number, options?: { sandbox?: boolean }): Promise<{ exitCode: number | null; output: string; noSandbox?: string }>;
+  /**
+   * Cubicle is closing: ends every runInDesk command still going, and what it
+   * started. Those runs never resolve, so none is recorded as a failed one.
+   */
+  close(): void;
   /** Files in a worker's desk that aren't committed (changed, deleted or new). `untracked: false` leaves out new files git doesn't track. */
   uncommitted(workerName: string, options?: { untracked?: boolean }): Promise<string[]>;
 }

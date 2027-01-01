@@ -352,6 +352,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     async close(closeOptions = {}) {
       clearInterval(sync);
       consoles.stopAll();
+      workspace.close();
       if (closeOptions.keepAgents) {
         // Leave them to finish their turns; the next start picks them back up.
         orchestrator.detach();
