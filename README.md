@@ -293,7 +293,7 @@ Then ask Claude to _"have the team add dark mode"_, or type `/mcp__cubicle__team
 | `turnBudgetUsd` | 1 | Spending cap for one turn. Claude Code checks it between model calls, so a turn can go over by up to one call |
 | `rateLimitMaxWaitHours` | 6 | An agent stopped by a Claude plan rate limit waits for the reset and carries on. If the reset is further off than this, or unknown, Cubicle asks you |
 | `agentBudgetUsd` | 5 | Total cap per agent. At the cap, the agent stops and asks you to raise it. Click the spend in the top bar to see each agent against it, and what each task cost |
-| `qa`, `reviewer`, `security`, `accessibility`, `performance` | not hired | The checkers. `{ "enabled": true }` hires one; `name` and `model` are optional |
+| `qa`, `reviewer`, `security`, `accessibility`, `performance` | all on | The checkers. `{ "enabled": false }` turns one off. To set a `name` or `model`, keep `"enabled": true` next to it: without it, the checker is off |
 | `testCommand` | the detected test command | The command Cubicle runs to check QA's work. Builders and QA may run it, and the detected test, lint, type-check and build commands, when each is a plain command |
 | `workerAllowedTools` | none | Extra commands builders may run, beyond the project's own (for example `Bash(make e2e:*)`) |
 | `baseBranch` | your current branch | Where new branches start from |
@@ -484,8 +484,6 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [AGENTS.md](AGENTS.
 
 ## Roadmap
 
-- [ ] **Cost per task:** what each task and merged PR cost
-- [ ] **Start from a GitHub issue,** and close it with the PR
 - [ ] **Docker sandboxes:** run each agent in its own container
 - [ ] **More brains:** other coding agents behind the same runtime interface (Codex is in, [experimental](#using-codex-instead-of-claude-code-experimental))
 - [ ] **Windows support,** tested in CI
