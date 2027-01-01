@@ -12,7 +12,8 @@
 //
 // A ticket itself waits in the backlog while its parts are built, then moves
 // on like any task once Cubicle has assembled it.
-import type { Task, TaskStatus } from "../../shared/types.js";
+import { checker, isChecker } from "../../shared/checkers.js";
+import type { Agent, Task, TaskStatus } from "../../shared/types.js";
 
 const ALLOWED: Record<TaskStatus, readonly TaskStatus[]> = {
   backlog: ["spec_ready"],
@@ -44,6 +45,18 @@ export function transition(task: Pick<Task, "id" | "status" | "title">, to: Task
 
 export function label(status: TaskStatus): string {
   return status === "spec_ready" ? "spec ready" : status === "review" ? "ready for review" : status.replace("_", " ");
+}
+
+/**
+ * Is this agent the one who should be working on the task it holds right now?
+ * A builder while it's being built; a checker while its own check is running,
+ * except when Cubicle is running QA's tests and there's nothing for QA to do.
+ */
+export function isWorkingOn(agent: Pick<Agent, "id" | "role" | "taskId">, task: Task): boolean {
+  if (agent.taskId !== task.id) return false;
+  if (!isChecker(agent.role)) return isActive(task.status);
+  const { gate } = checker(agent.role);
+  return task.status === "checks" && !task.qaRun && !!task.checks?.some((c) => c.gate === gate && c.status === "running");
 }
 
 /** True while a worker is on the task. */

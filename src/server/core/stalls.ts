@@ -1,10 +1,11 @@
-// Owns spotting stalled agents: one that holds a task it should be working on
+// Owns spotting stalled agents: one that holds a task it should be working on (or checking)
 // and makes no tool call for N minutes gets one nudge, and after another N
 // minutes, one action item. Only tool calls count as activity, never what the
 // agent writes. The timers live in memory, so a restart of Cubicle starts them
 // again instead of acting on old timestamps.
 import type { Agent, Task } from "../../shared/types.js";
 import type { Store } from "./store.js";
+import { isWorkingOn } from "./tasks.js";
 
 export interface StallWatchOptions {
   /** N, read on every check (.cubicle/config.json: nudgeAfterMinutes). */
@@ -81,10 +82,10 @@ export class StallWatch {
     }
   }
 
-  /** The task this agent should be working on now (not one in checks or review). */
+  /** The task this agent should be working on now: a builder's while they build it, a checker's while they check it. */
   private taskToWorkOn(agent: Agent): Task | undefined {
     const task = agent.taskId ? this.store.task(agent.taskId) : undefined;
-    return task && (task.status === "assigned" || task.status === "in_progress") ? task : undefined;
+    return task && isWorkingOn(agent, task) ? task : undefined;
   }
 
   /** A reason for being quiet that isn't a stall. */

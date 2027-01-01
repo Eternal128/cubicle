@@ -13,6 +13,7 @@ import { askNote, briefFor, type InboxItem, turnPrompt } from "./prompts.js";
 import { PEOPLE_SEND_BACKS } from "./review.js";
 import { planRateLimit, type RateLimitPlan, restingActivity, resumesAt, waitingOnRateLimit } from "./rate-limit.js";
 import type { Store } from "./store.js";
+import { isWorkingOn } from "./tasks.js";
 
 export interface OrchestratorOptions {
   turnBudgetUsd: number;
@@ -177,9 +178,9 @@ export class Orchestrator {
   }
 
   /**
-   * After a stop or a restart of Cubicle, workers that were mid-task get a
-   * note to carry on (their worktree and session are as they left them), and
-   * the lead hears about backlog waiting for free workers, or about its plan
+   * After a stop or a restart of Cubicle, workers that were mid-task and
+   * checkers that were mid-check get a note to carry on (their worktree and
+   * session are as they left them), and the lead hears about backlog waiting for free workers, or about its plan
    * if one still waits for the human. Agents waiting on the human are left
    * alone until the answer arrives.
    */
@@ -193,6 +194,11 @@ export class Orchestrator {
         "Cubicle",
         `Cubicle was restarted and its tools work again. Carry on with ${task.id} "${task.title}" on ${task.branch}: your worktree is as you left it. Check git status and git log first; if your work is committed and tested, open_pull_request.`,
       );
+    }
+    for (const agent of this.store.checkers()) {
+      const task = this.unfinishedCheck(agent);
+      if (!task || this.hasOpenQuestion(agent.id) || this.pendingMail(agent.id) > 0 || this.isRateLimited(agent.id)) continue;
+      this.notify(agent.id, "Cubicle", `Cubicle was restarted and its tools work again. ${carryOnChecking(task)}`);
     }
     const lead = this.store.lead();
     this.options.resumeTestRuns?.();
@@ -230,13 +236,23 @@ export class Orchestrator {
       activity: restingActivity(agent),
     });
     this.store.log(agent.id, "system", "Resumed");
-    this.schedule(agent.id);
+    const check = this.unfinishedCheck(agent);
+    // Pausing threw the turn away. Nobody else can finish the check they hold, so they're told to.
+    if (check && this.store.running && !this.hasOpenQuestion(agent.id) && this.pendingMail(agent.id) === 0) {
+      this.notify(agent.id, "Cubicle", `You were paused and can work again. ${carryOnChecking(check)}`);
+    } else this.schedule(agent.id);
+  }
+
+  /** The task whose check this checker holds and hasn't reported on. */
+  private unfinishedCheck(agent: Agent): Task | undefined {
+    const task = agent.role !== "worker" && agent.taskId ? this.store.task(agent.taskId) : undefined;
+    return task && isWorkingOn(agent, task) ? task : undefined;
   }
 
   /**
    * A fresh start for one agent: stops its turn and forgets its Claude Code
    * session (a clean context), keeping its task, branch and work. A worker
-   * mid-task is told to pick it up again.
+   * mid-task, or a checker mid-check, is told to pick it up again.
    */
   restart(agentId: string) {
     const agent = this.requireAgent(agentId);
@@ -252,6 +268,8 @@ export class Orchestrator {
         "Cubicle",
         `You were restarted with a fresh session. Your task is ${task.id} "${task.title}" on ${task.branch}, and your worktree is as you left it. Run get_my_task, check git status and git log, then carry on.`,
       );
+    } else if (task && this.unfinishedCheck(agent)) {
+      this.notify(agent.id, "Cubicle", `You were restarted with a fresh session. ${carryOnChecking(task)}`);
     } else {
       this.schedule(agent.id);
     }
@@ -825,6 +843,11 @@ export class Orchestrator {
         return true;
     }
   }
+}
+
+/** What a checker hears when its turn was cut off before it reported. */
+function carryOnChecking(task: Task): string {
+  return `You're still checking ${task.id} "${task.title}", and your worktree is as you left it. Run get_my_task for the details, finish the check, then report it: the task waits for you.`;
 }
 
 function rateLimitQuestion(name: string, plan: Extract<RateLimitPlan, { kind: "ask" }>, capHours: number): string {
