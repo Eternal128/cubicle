@@ -94,3 +94,25 @@ test("checking pull requests says when GitHub asked Cubicle to wait", async ({ p
   await page.getByRole("button", { name: "Check PRs" }).click();
   await expect(page.getByText("GitHub asked Cubicle to slow down. It checks again at 10:15.")).toBeVisible();
 });
+
+test("a full chat still follows new messages and counts unread ones, but not while you read back", async ({ page }) => {
+  const message = (n: number) => ({ id: `msg_${n}`, from: "lead", to: "human", text: `Update ${n}`, at: n });
+  await feed(page, { messages: Array.from({ length: 300 }, (_, n) => message(n)) }); // 300: the most the office keeps
+  await page.goto(SERVER);
+  const list = page.locator(".messages");
+  const fromEnd = () => list.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  await expect(page.getByText("Update 299", { exact: true })).toBeInViewport();
+  for (let n = 300; n < 310; n++) await push(page, { type: "message", message: message(n) });
+  await expect(page.getByText("Update 309", { exact: true })).toBeInViewport();
+  expect(await fromEnd()).toBeLessThanOrEqual(1);
+
+  await list.evaluate((el) => (el.scrollTop = 0));
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+  await push(page, { type: "message", message: message(310) });
+  await expect(page.getByText("Update 310", { exact: true })).toBeAttached();
+  expect(await fromEnd()).toBeGreaterThan(1000);
+
+  await page.getByRole("tab", { name: /Board/ }).click();
+  for (let n = 311; n < 314; n++) await push(page, { type: "message", message: message(n) });
+  await expect(page.getByRole("tab", { name: /Chat/ })).toHaveText("Chat3");
+});

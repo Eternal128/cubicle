@@ -1,8 +1,9 @@
-import { type FormEvent, type KeyboardEvent, type RefObject, Suspense, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type RefObject, Suspense, useRef, useState } from "react";
 import type { MessageMode } from "../../shared/schemas.js";
 import type { Agent, Message, TeamState } from "../../shared/types.js";
 import { api } from "../data/client.js";
 import { agentColor } from "../office/colors.js";
+import { useFollow } from "../ui/follow.js";
 import { clock } from "../ui/time.js";
 import { IssuePicker, PanelSkeleton } from "./lazy.js";
 
@@ -48,10 +49,8 @@ export function ChatPanel({
   const listRef = useRef<HTMLOListElement>(null);
   const byId = new Map(state.agents.map((a) => [a.id, a]));
 
-  useEffect(() => {
-    const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [state.messages.length]);
+  const newest = state.messages.at(-1);
+  const onScroll = useFollow(listRef, newest?.id, newest?.from === "human");
 
   async function send(text: string, as: MessageMode = mode) {
     const trimmed = text.trim();
@@ -86,7 +85,7 @@ export function ChatPanel({
         )}
       </header>
 
-      <ol className="messages" ref={listRef} aria-live="polite">
+      <ol className="messages" ref={listRef} onScroll={onScroll} aria-live="polite">
         {state.messages.length === 0 ? (
           <li className="chat-empty">
             <p>Tell {lead?.name ?? "the lead"} what you want built. They'll split it into tasks, hand them out, and report back.</p>

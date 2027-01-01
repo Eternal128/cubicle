@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { TeamState } from "../shared/types.js";
 import { HOSTED_DEMO } from "./data/client.js";
-import { openQuestions, readyToMerge } from "./data/reducer.js";
+import { openQuestions, readyToMerge, unreadSince } from "./data/reducer.js";
 import { useDebrief } from "./data/useDebrief.js";
 import { useTeam } from "./data/useTeam.js";
 import { BlogSkeleton } from "./blog/BlogSkeleton.js";
@@ -368,12 +368,12 @@ function ResumedToast({ resumed }: { resumed: TeamState["resumed"] }) {
 
 /** Messages to you that arrived while the chat wasn't showing. */
 function useUnread(state: TeamState | null, showing: boolean): number {
-  const seen = useRef(0);
-  const toHuman = state?.messages.filter((m) => m.to === "human").length ?? 0;
+  const seen = useRef<string | null>(null);
+  const newest = state?.messages.at(-1)?.id ?? null;
   useEffect(() => {
-    if (showing) seen.current = toHuman;
-  }, [showing, toHuman]);
-  return showing ? 0 : Math.max(0, toHuman - seen.current);
+    if (showing) seen.current = newest;
+  }, [showing, newest]);
+  return showing || !state ? 0 : unreadSince(state.messages, seen.current);
 }
 
 /** Only in the hosted demo: what this is and how to get the real thing. A strip under the top bar, never over the office. */

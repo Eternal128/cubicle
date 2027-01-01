@@ -9,6 +9,7 @@ import { initials } from "../../shared/names.js";
 import type { TeamState } from "../../shared/types.js";
 import { agentColor, STATUS_LABEL } from "../office/colors.js";
 import { contextLeft } from "../ui/context.js";
+import { useFollow } from "../ui/follow.js";
 import { clock, spend, tokenCount } from "../ui/time.js";
 
 const KIND_LABEL = { text: "Said", tool: "Did", result: "Result", error: "Problem", system: "Turn" } as const;
@@ -26,10 +27,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
   const [sentAt, setSentAt] = useState<number | null>(null);
 
   useEffect(() => closeRef.current?.focus(), [agentId]);
-  useEffect(() => {
-    const list = logRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [entries.length]);
+  const onLogScroll = useFollow(logRef, entries.at(-1)?.id);
 
   if (!agent) return null;
   const task = agent.taskId ? state.tasks.find((t) => t.id === agent.taskId) : undefined;
@@ -201,7 +199,7 @@ export function AgentDrawer({ state, agentId, onClose }: { state: TeamState; age
       <DeskConsole agent={agent} />
 
       <h3 className="log-title">Activity</h3>
-      <ol className="log" ref={logRef}>
+      <ol className="log" ref={logRef} onScroll={onLogScroll}>
         {entries.length === 0 && <li className="muted small">Nothing yet. Activity shows up here as {agent.name} works.</li>}
         {entries.map((e) => (
           <li key={e.id} className={`log-entry k-${e.kind}`}>

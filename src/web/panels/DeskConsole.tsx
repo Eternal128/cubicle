@@ -4,6 +4,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import type { Agent } from "../../shared/types.js";
 import { api, type ConsoleRun, HOSTED_DEMO } from "../data/client.js";
+import { useFollow } from "../ui/follow.js";
 
 const POLL_MS = 400;
 const LOCAL_URL = /(https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{2,5})?(?:\/[^\s"'<>)]*)?)/g;
@@ -36,10 +37,8 @@ export function DeskConsole({ agent }: { agent: Agent }) {
     };
   }, [run?.id]);
 
-  useEffect(() => {
-    const out = outRef.current;
-    if (out) out.scrollTop = out.scrollHeight;
-  }, [lines.length]);
+  // A new array with every chunk, even at the 2,000-line cap. A command's first line: you just ran it.
+  const onScroll = useFollow(outRef, lines, lines.length === 1);
 
   const start = async (e: FormEvent) => {
     e.preventDefault();
@@ -83,7 +82,7 @@ export function DeskConsole({ agent }: { agent: Agent }) {
       </form>
       {error && <p className="error small">{error}</p>}
       {lines.length > 0 && (
-        <pre className="console-out" ref={outRef} aria-live="polite">
+        <pre className="console-out" ref={outRef} onScroll={onScroll} aria-live="polite">
           {lines.map((line, i) => (
             <span key={i}>
               {linkify(line)}
