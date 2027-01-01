@@ -1,7 +1,8 @@
-// What you type in Settings survives: no server replaces another while you name it.
+// What you type in Settings survives: no server replaces another while you
+// name it, and no command rule loses its spaces.
 import { describe, expect, it } from "vitest";
 import type { McpServer } from "../../src/shared/schemas.js";
-import { duplicateServer, newServerName, serverDrafts, serversFrom } from "../../src/web/panels/settings-edits.js";
+import { duplicateServer, linesOf, newServerName, serverDrafts, serversFrom } from "../../src/web/panels/settings-edits.js";
 
 const command = (name: string): McpServer => ({ command: name, args: [], env: {}, for: ["worker"] });
 const draft = (name: string) => ({ name, server: command(`${name}-mcp`) });
@@ -23,5 +24,11 @@ describe("MCP servers in Settings", () => {
     // server2 was removed: counting rows alone would call this one server3 too.
     expect(newServerName([draft("git"), draft("server3")], "server")).toBe("server4");
     expect(newServerName([draft("git"), draft("server3")], "remote")).toBe("remote3");
+  });
+});
+
+describe("lists edited as text", () => {
+  it("has one entry per line, spaces inside kept, blank lines dropped", () => {
+    expect(linesOf("Bash(npm test:*)\n\n  Bash(make test:*) \n")).toEqual(["Bash(npm test:*)", "Bash(make test:*)"]);
   });
 });

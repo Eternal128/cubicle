@@ -1,6 +1,6 @@
-// The Settings window's edits, kept as you type them: MCP servers as rows, not
-// as a record by name. Turned into settings only when saving, so a half-typed
-// name never costs another server. Pure.
+// The Settings window's edits, kept as you type them: lists as raw text, and
+// MCP servers as rows, not as a record by name. Turned into settings only when
+// saving, so a half-typed line or name never costs another entry. Pure.
 import type { McpServer, Settings } from "../../shared/schemas.js";
 
 /** One row in the list of extra MCP servers. Two rows may share a name while you type; saving refuses it. */
@@ -28,4 +28,12 @@ export function newServerName(drafts: ServerDraft[], kind: "server" | "remote"):
   let n = drafts.length + 1;
   while (drafts.some((d) => d.name === `${kind}${n}`)) n++;
   return `${kind}${n}`;
+}
+
+/** A list edited as text: one entry per line, without the blanks. */
+export function linesOf(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }

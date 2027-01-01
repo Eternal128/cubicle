@@ -13,7 +13,7 @@ import { allowRulesFor } from "../../shared/stack.js";
 import { api, HOSTED_DEMO } from "../data/client.js";
 import { Icon } from "../ui/Icon.js";
 import { Modal } from "../ui/Modal.js";
-import { duplicateServer, newServerName, type ServerDraft, serverDrafts, serversFrom } from "./settings-edits.js";
+import { duplicateServer, linesOf, newServerName, type ServerDraft, serverDrafts, serversFrom } from "./settings-edits.js";
 
 type Tab = "team" | "spending" | "project" | "tools" | "office" | "setup";
 const TABS: [Tab, string][] = [
@@ -208,19 +208,7 @@ export function SettingsModal({
               </label>
               <label className="field">
                 <span>Extra commands workers may run</span>
-                <textarea
-                  rows={3}
-                  value={form.workerAllowedTools.join("\n")}
-                  placeholder={"Bash(make test:*)\nBash(pnpm test:*)"}
-                  onChange={(e) =>
-                    update({
-                      workerAllowedTools: e.target.value
-                        .split("\n")
-                        .map((l) => l.trim())
-                        .filter(Boolean),
-                    })
-                  }
-                />
+                <CommandsField commands={form.workerAllowedTools} onChange={(workerAllowedTools) => update({ workerAllowedTools })} />
                 <small>One Claude Code permission rule per line, like your project's test command.</small>
               </label>
               <SandboxFields key={sitesVersion} sandbox={form.sandbox} onChange={(sandbox) => update({ sandbox })} />
@@ -286,6 +274,22 @@ export function SettingsModal({
         </form>
       )}
     </Modal>
+  );
+}
+
+/** Permission rules as text. Keeps what you type as-is: a space or a new line at the end is where the next word goes. */
+function CommandsField({ commands, onChange }: { commands: string[]; onChange: (commands: string[]) => void }) {
+  const [text, setText] = useState(commands.join("\n"));
+  return (
+    <textarea
+      rows={3}
+      value={text}
+      placeholder={"Bash(make test:*)\nBash(pnpm test:*)"}
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(linesOf(e.target.value));
+      }}
+    />
   );
 }
 
@@ -704,10 +708,7 @@ function SandboxFields({ sandbox, onChange }: { sandbox: Settings["sandbox"]; on
               setText(e.target.value);
               onChange({
                 ...sandbox,
-                allowedDomains: e.target.value
-                  .split("\n")
-                  .map((l) => l.trim().toLowerCase())
-                  .filter(Boolean),
+                allowedDomains: linesOf(e.target.value.toLowerCase()),
               });
             }}
           />

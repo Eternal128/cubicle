@@ -33,6 +33,15 @@ test("naming an MCP server never replaces another one", async ({ page }) => {
   await expect(settings.getByLabel("git command", { exact: true })).toHaveValue("git-mcp --stdio");
 });
 
+test("command rules can be typed, with spaces and new lines", async ({ page }) => {
+  const settings = await openSettings(page);
+  await settings.getByRole("tab", { name: "Running" }).click();
+  const rules = settings.getByLabel("Extra commands workers may run");
+  await rules.fill("");
+  await rules.pressSequentially("Bash(make test:*)\nBash(pnpm test:*)");
+  await expect(rules).toHaveValue("Bash(make test:*)\nBash(pnpm test:*)");
+});
+
 test("a window keeps focus inside, holds the office's shortcuts, and gives focus back", async ({ page }) => {
   const settings = await openSettings(page);
   await expect(settings.getByRole("button", { name: "Close (Esc)" })).toBeFocused();
