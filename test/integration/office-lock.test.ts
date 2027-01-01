@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../../src/server/app.js";
-import { lockOffice } from "../../src/server/office-lock.js";
+import { lockOffice, processStart } from "../../src/server/office-lock.js";
 import { configSchema } from "../../src/shared/schemas.js";
 
 const FAKE = fileURLToPath(new URL("../fixtures/fake-claude.mjs", import.meta.url));
@@ -69,6 +69,38 @@ describe("the office lock", () => {
     expect(JSON.parse(readFileSync(join(d, "office.lock"), "utf8")).pid).toBe(process.pid);
     next.release();
     expect(existsSync(join(d, "office.lock"))).toBe(false);
+  });
+
+  it("takes over a lock whose process number now belongs to another program, and only then", () => {
+    const d = dir();
+    lockOffice(d).release();
+    const path = join(d, "office.lock");
+    const left = (lock: object) => writeFileSync(path, JSON.stringify(lock));
+    const deps = { alive: () => true, processStart: () => "Tuesday" };
+
+    left({ pid: 4321, processStart: "Monday" });
+    lockOffice(d, deps).release();
+
+    for (const lock of [{ pid: 4321, processStart: "Tuesday" }, { pid: 4321 }]) {
+      left(lock); // the same process, or a lock from an older Cubicle that doesn't say
+      expect(() => lockOffice(d, deps)).toThrow(`If process 4321 isn't Cubicle, delete ${path} and try again.`);
+    }
+    left({ pid: 4321, processStart: "Monday" });
+    expect(() => lockOffice(d, { ...deps, processStart: () => null })).toThrow(/already running/); // the system doesn't say: play safe
+  });
+
+  it("takes over a lock with its own process number, as in a container restarted after a crash", () => {
+    const d = dir();
+    lockOffice(d).release();
+    writeFileSync(join(d, "office.lock"), JSON.stringify({ pid: process.pid }));
+    lockOffice(d).release();
+  });
+
+  it.skipIf(process.platform === "win32")("knows a process by when it started", () => {
+    expect(processStart(process.pid)).toBeTruthy();
+    expect(processStart(process.pid)).toBe(processStart(process.pid));
+    expect(processStart(process.ppid)).not.toBeNull();
+    expect(processStart(2 ** 30)).toBeNull();
   });
 
   it("waits for a lock still being written, but not forever", () => {

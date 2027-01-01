@@ -154,7 +154,7 @@ describe("the base-branch test guard", () => {
 
   it("flags deleted tests and tests moved out of a test path, not edits or moves within tests", () => {
     const changes = parseNameStatus(
-      ["M\ttests/cart.test.ts", "D\ttests/old.test.ts", "R092\ttests/theme.test.ts\tsrc/theme-check.ts", "R100\ttests/a.test.ts\ttests/unit/a.test.ts", "A\tsrc/new.ts"].join("\n"),
+      ["M", "tests/cart.test.ts", "D", "tests/old.test.ts", "R092", "tests/theme.test.ts", "src/theme-check.ts", "R100", "tests/a.test.ts", "tests/unit/a.test.ts", "A", "src/new.ts", ""].join("\0"),
     );
     expect(changes[2]).toEqual({ status: "R092", from: "tests/theme.test.ts", path: "src/theme-check.ts" });
     expect(removedTests(changes)).toEqual(["tests/old.test.ts", "tests/theme.test.ts → src/theme-check.ts"]);

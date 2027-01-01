@@ -35,7 +35,7 @@ export function readHistory(cubicleDir: string): SavedHistory {
   try {
     state = JSON.parse(readFileSync(statePath, "utf8")) as Partial<TeamState>;
   } catch {
-    throw new Error(`${statePath} isn't valid JSON, so there's nothing to report on. Cubicle rewrites it on its next run.`);
+    throw new Error(`${statePath} isn't valid JSON, so there's nothing to report on. On its next start Cubicle sets it aside and begins a new one.`);
   }
 
   const eventsPath = join(cubicleDir, "events.jsonl");

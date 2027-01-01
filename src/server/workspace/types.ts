@@ -2,6 +2,7 @@
 // interface. The real adapter uses git worktrees and the gh CLI; the demo
 // adapter keeps it all in memory.
 import type { Issue, PrStatus } from "../../shared/types.js";
+import type { SecretFinding } from "../core/secret-scan.js";
 
 export interface Desk {
   /** Absolute path the worker runs in. */
@@ -192,8 +193,12 @@ export interface Workspace {
    * at `maxChars`: what the reviewer reads. Returns whether it was cut.
    */
   branchDiff(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
-  /** Every commit's patch on the branch (base..branch), oldest last: what pushing it would publish, history included. */
-  branchHistoryPatch(branch: string, maxChars: number): Promise<{ patch: string; cut: boolean }>;
+  /**
+   * Credentials any commit on the branch adds (base..branch, merges and files
+   * git calls binary included): what pushing it would publish. Throws if the
+   * history can't be read to the end, so nothing unscanned is pushed.
+   */
+  branchSecrets(branch: string): Promise<SecretFinding[]>;
 
   /**
    * Runs a command in a worker's desk and reports how it went: Cubicle's own
@@ -203,6 +208,11 @@ export interface Workspace {
    * `noSandbox`: that's this machine, not the branch, so it isn't a failed run.
    */
   runInDesk(workerName: string, command: string, timeoutMs: number, options?: { sandbox?: boolean }): Promise<{ exitCode: number | null; output: string; noSandbox?: string }>;
+  /**
+   * Cubicle is closing: ends every runInDesk command still going, and what it
+   * started. Those runs never resolve, so none is recorded as a failed one.
+   */
+  close(): void;
   /** Files in a worker's desk that aren't committed (changed, deleted or new). `untracked: false` leaves out new files git doesn't track. */
   uncommitted(workerName: string, options?: { untracked?: boolean }): Promise<string[]>;
 }

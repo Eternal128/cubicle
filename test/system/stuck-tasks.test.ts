@@ -110,3 +110,17 @@ describe("editing a ticket", () => {
     expect(store.task(ticket.id)!.status).toBe("backlog");
   });
 });
+
+describe("tasks that would wait for each other in a circle", () => {
+  it("are refused, however long the circle", async () => {
+    const { store, tools } = await open({ checkers: [] });
+    for (const title of ["A", "B", "C"]) {
+      await tools.createTask("lead", { title, description: "Context.", goal: "It works", acceptance: ["It works"], risk: "low" });
+    }
+    const [a, b, c] = store.tasks().map((t) => t.id) as [string, string, string];
+    await tools.editTask("lead", { taskId: a, dependsOn: [b] });
+    await tools.editTask("lead", { taskId: b, dependsOn: [c] });
+    await expect(tools.editTask("lead", { taskId: c, dependsOn: [a] })).rejects.toThrow(`${a} already waits for ${c}`);
+    expect(store.assignable().map((t) => t.id)).toEqual([c]);
+  });
+});

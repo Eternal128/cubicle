@@ -86,4 +86,20 @@ describe("the background test run: what gets pushed is what was checked", () => 
     expect(t.push).toHaveBeenCalledWith(t.branch, expect.any(String), expect.any(String), head);
     expect(t.store.task(t.task.id)!.qa).toMatchObject({ passed: true, verified: true });
   });
+
+  it.each([0, 1])("records no verdict when the task is finished while QA's tests are being pushed (exit %i)", async (exitCode) => {
+    const t = await setup();
+    t.push.mockImplementationOnce(async () => {
+      await t.tools.markDone(t.task.id);
+      return null;
+    });
+    t.run.finish({ exitCode, output: "ran" });
+    await t.tools.whenTestsDone();
+    const after = t.store.task(t.task.id)!;
+    expect(after.status).toBe("done");
+    expect(after.qa).toBeUndefined();
+    expect(after.checks!.find((c) => c.gate === "qa")!.status).toBe("skipped");
+    expect(t.store.agent("margaret")!.taskId).toBeNull();
+    expect(t.notify).toHaveBeenLastCalledWith("margaret", "Cubicle", expect.stringContaining("moved on while the tests ran"), undefined, { wake: false });
+  });
 });

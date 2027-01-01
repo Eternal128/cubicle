@@ -5,40 +5,40 @@ name: Release
 #   - to npm, through npm's trusted publishing (no token): npx cubicle-ai
 #   - as a GitHub Release with the packed file attached:
 #     npm install -g https://github.com/Eternal128/cubicle/releases/download/v1.0.0/cubicle-ai-1.0.0.tgz
+#
+# Only the last two jobs can publish anything, and neither runs this repo's
+# code or its dependencies: those run in jobs that can only read.
 on:
   push:
     tags: ["v*.*.*"]
 
 permissions:
-  contents: write
-  # npm trusted publishing: npm checks this run's identity (repo + this
-  # workflow file) instead of a token, and signs provenance linking the
-  # published package to this run. Set up on npmjs.com: CONTRIBUTING.md.
-  id-token: write
+  contents: read
 
 jobs:
-  release:
+  # Everything a pull request must pass, the browser test included, on the tagged commit.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  package:
+    name: Pack and smoke-test
+    needs: ci
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-          cache: npm
-      - name: Use npm 11.5.1 or newer (trusted publishing needs it)
-        run: |
-          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" || npm install -g npm@11
-          npm --version
-      - run: npm ci
-      - run: git config --global user.email "ci@example.com" && git config --global user.name "CI"
-      - run: npm run typecheck
-      - run: npm test
       - name: Check the tag matches package.json
         run: test "v$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME}"
       - name: Take this version's release notes from the changelog
         run: |
           awk -v v="${GITHUB_REF_NAME#v}" '/^## /{p = ($2 == v); next} p' CHANGELOG.md > release-notes.md
           test -s release-notes.md || { echo "CHANGELOG.md has no '## ${GITHUB_REF_NAME#v}' section"; exit 1; }
+      - run: npm ci
       - name: Leave the build script out of the package
         # `prepare` builds a clone on `npm install`. The package already has
         # dist/ built (npm ci ran it above), and newer npm versions warn on
@@ -52,19 +52,67 @@ jobs:
             fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
           '
       - run: npm pack
-      - name: Smoke-test the packed install
+      - run: node scripts/smoke-package.mjs cubicle-ai-*.tgz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package
+          path: |
+            cubicle-ai-*.tgz
+            release-notes.md
+          if-no-files-found: error
+
+  npm:
+    name: Publish to npm
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # npm trusted publishing: npm checks this run's identity (repo + this
+      # workflow file) instead of a token, and signs provenance linking the
+      # published package to this run. Set up on npmjs.com: CONTRIBUTING.md.
+      id-token: write
+    steps:
+      # Only for its history: nothing from the checkout is run.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tagged commit is on main
         run: |
-          npm install -g ./cubicle-ai-*.tgz
-          cubicle --version
-          cubicle --demo --no-open --port 4810 & sleep 3
-          curl -sf http://localhost:4810/api/state > /dev/null
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "${GITHUB_REF_NAME} isn't on main. Merge it first, then tag main."; exit 1; }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Use npm 11.5.1 or newer (trusted publishing needs it)
+        run: |
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)" || npm install -g npm@11
+          npm --version
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package
+          path: ${{ runner.temp }}/release
       - name: Publish to npm
-        # From the folder, not the .tgz: provenance needs package.json. The
-        # contents are the same as the smoke-tested file (no build runs).
-        # Fails if npm doesn't trust this workflow (see CONTRIBUTING.md), and
-        # then no GitHub Release is made either.
-        run: npm publish --access public --provenance
-      - name: Publish the GitHub Release
-        env:
+        # From a folder, not the .tgz: provenance needs package.json. It's the
+        # smoke-tested file, unpacked; --ignore-scripts because nothing in it
+        # may run here. Fails if npm doesn't trust this workflow (see
+        # CONTRIBUTING.md), and then no GitHub Release is made either.
+        run: |
+          tar -xzf "$RUNNER_TEMP"/release/cubicle-ai-*.tgz -C "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release/package"
+          npm publish --access public --provenance --ignore-scripts
+
+  # A job of its own, so it can be re-run alone if it fails after npm has the version.
+  github:
+    name: Publish the GitHub Release
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: package
+      - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" ./cubicle-ai-*.tgz --title "Cubicle ${GITHUB_REF_NAME}" --notes-file release-notes.md
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "${GITHUB_REF_NAME}" ./cubicle-ai-*.tgz --verify-tag --title "Cubicle ${GITHUB_REF_NAME}" --notes-file release-notes.md

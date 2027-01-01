@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatChecks, nodeVersionOk, type Run, runChecks } from "../../src/server/doctor.js";
+import { claudeVersionOk, formatChecks, MIN_CLAUDE_CODE, nodeVersionOk, type Run, runChecks, runWithin } from "../../src/server/doctor.js";
+import { SDK_INSTALL, SDK_VERSION } from "../../src/server/runtime/agent-sdk.js";
 
 /** A fake machine: commands map to output, or throw if missing. */
 function machine(answers: Record<string, string | null>): Run {
@@ -15,7 +16,7 @@ const READY = {
   "git --version": "git version 2.55.0",
   "git rev-parse --show-toplevel": "/repo",
   "git rev-parse --abbrev-ref HEAD": "main",
-  "claude --version": "2.1.333 (Claude Code)",
+  "claude --version": "2.1.334 (Claude Code)",
   "git remote get-url origin": "git@github.com:me/app.git",
   "gh auth status": "Logged in",
   "bwrap --version": "bubblewrap 0.11.0",
@@ -45,6 +46,28 @@ describe("cubicle doctor", () => {
     const { text, ok } = formatChecks(checks);
     expect(ok).toBe(false);
     expect(text).toMatch(/✗ Claude Code\s+not found\n\s+→ Install Claude Code/);
+  });
+
+  it("refuses a Claude Code older than the one the desk walls were checked on", async () => {
+    expect(claudeVersionOk(`${MIN_CLAUDE_CODE} (Claude Code)`)).toBe(true);
+    for (const newer of ["2.1.335", "2.2.0", "3.0.0"]) expect(claudeVersionOk(newer), newer).toBe(true);
+    for (const bad of ["2.1.333 (Claude Code)", "2.0.999", "1.9.999", "", "unknown"]) expect(claudeVersionOk(bad), bad).toBe(false);
+
+    const checks = await runChecks("/repo", machine({ ...READY, "claude --version": "1.0.0 (Claude Code)" }), "v22.17.0", LINUX);
+    const { text, ok } = formatChecks(checks);
+    expect(ok).toBe(false);
+    expect(text).toMatch(/✗ Claude Code\s+1\.0\.0 \(Claude Code\): Cubicle needs 2\.1\.334 or newer\n\s+→ Update Claude Code/);
+  });
+
+  it("ends a command that doesn't answer, and says so instead of 'not found'", async () => {
+    const hangs = runWithin(100)(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], process.cwd());
+    await expect(hangs).rejects.toMatchObject({ killed: true });
+
+    const silent: Run = (cmd, args, cwd) =>
+      cmd === "claude" || cmd === "gh" ? Promise.reject(Object.assign(new Error("ended"), { killed: true })) : machine(READY)(cmd, args, cwd);
+    const { text } = formatChecks(await runChecks("/repo", silent, "v22.17.0", LINUX));
+    expect(text).toMatch(/✗ Claude Code\s+didn't answer `claude --version`/);
+    expect(text).toMatch(/! GitHub CLI\s+didn't answer `gh auth status`/);
   });
 
   it("only warns when GitHub isn't set up", async () => {
@@ -117,7 +140,7 @@ describe("cubicle doctor", () => {
 
   describe("with the Agent SDK runtime", () => {
     const SDK = { ...READY, "claude --version": null };
-    const opts = (env: Record<string, string> = {}) => ({ ...LINUX, runtime: "agent-sdk" as const, env });
+    const opts = (env: Record<string, string> = {}) => ({ ...LINUX, runtime: "agent-sdk" as const, env, sdkVersion: SDK_VERSION });
 
     it("needs an API key, not a Claude Code install", async () => {
       const checks = await runChecks("/repo", machine(SDK), "v22.17.0", opts({ ANTHROPIC_API_KEY: "sk-ant-test" }));
@@ -125,6 +148,14 @@ describe("cubicle doctor", () => {
       expect(checks.find((c) => c.name === "Anthropic API key")).toMatchObject({ ok: true, detail: "ANTHROPIC_API_KEY is set" });
       expect(checks.find((c) => c.name === "Sandbox")).toBeDefined();
       expect(formatChecks(checks).ok).toBe(true);
+    });
+
+    it("fails without the SDK or with another version of it, and gives the install command", async () => {
+      for (const sdkVersion of [null, "0.3.100"]) {
+        const checks = await runChecks("/repo", machine(SDK), "v22.17.0", { ...opts({ ANTHROPIC_API_KEY: "sk-ant-test" }), sdkVersion });
+        expect(checks.find((c) => c.name === "Agent SDK")).toMatchObject({ ok: false, required: true, command: SDK_INSTALL });
+        expect(formatChecks(checks).ok).toBe(false);
+      }
     });
 
     it("fails without a key, and says where to get one", async () => {

@@ -111,17 +111,38 @@ describe("mcpOverrides", () => {
     const worker = mcpOverrides(base, mcpServers);
     const c = overrides(worker.args);
     expect(c.get("mcp_servers.docs.url")).toBe('"https://docs.example.com/mcp"');
-    expect(c.get("mcp_servers.docs.env_http_headers")).toBe('{ "Authorization" = "CUBICLE_MCP_DOCS_0" }');
+    expect(c.get("mcp_servers.docs.env_http_headers")).toBe('{ "Authorization" = "CUBICLE_MCP_DOCS_0_TOKEN" }');
     expect(c.get("mcp_servers.db.command")).toBe('"db-mcp"');
     expect(c.get("mcp_servers.db.args")).toBe('["--ro"]');
     expect(c.get("mcp_servers.db.env_vars")).toBe('["DB_PASSWORD"]');
     expect(c.has("mcp_servers.planner.url")).toBe(false); // the lead's, not a worker's
-    expect(worker.env).toMatchObject({ CUBICLE_MCP_DOCS_0: "Bearer docs-secret", DB_PASSWORD: "pw-secret" });
+    expect(worker.env).toMatchObject({ CUBICLE_MCP_DOCS_0_TOKEN: "Bearer docs-secret", DB_PASSWORD: "pw-secret" });
     expect(worker.args.join(" ")).not.toMatch(/docs-secret|pw-secret/);
 
     const lead = overrides(mcpOverrides({ ...base, agent: { role: "lead" } }, mcpServers).args);
     expect(lead.has("mcp_servers.planner.url")).toBe(true);
     expect(lead.has("mcp_servers.docs.url")).toBe(false);
+  });
+});
+
+describe("extra servers' secrets and the agent's commands", () => {
+  const base = { mcpUrl: "http://127.0.0.1:4747/mcp/ada", mcpToken: "t", agent: { role: "worker" as Role } };
+
+  it("names header variables so Codex's default filter hides them from commands", () => {
+    const { mcpServers } = configSchema.parse({ mcpServers: { github: { url: "https://x.example.com/mcp", headers: { Authorization: "Bearer a", "X-Team": "b" }, for: ["worker"] } } });
+    const { env } = mcpOverrides(base, mcpServers);
+    // Codex drops names with KEY, SECRET or TOKEN in them (ignore_default_excludes=false).
+    for (const name of Object.keys(env)) expect(name).toMatch(/KEY|SECRET|TOKEN/);
+    expect(Object.values(env)).toEqual(expect.arrayContaining(["Bearer a", "b"]));
+  });
+
+  it("excludes a server's own variables by name, but not what you set for the agents", () => {
+    const { mcpServers } = configSchema.parse({
+      mcpServers: { db: { command: "db-mcp", env: { DATABASE_URL: "postgres://u:p@h/db", REGION: "eu" }, for: ["worker"] } },
+    });
+    const exclude = mcpOverrides(base, mcpServers, { REGION: "us" }).args.find((a) => a.startsWith("shell_environment_policy.exclude="));
+    expect(exclude).toBe('shell_environment_policy.exclude=["DATABASE_URL"]');
+    expect(mcpOverrides(base).args.join(" ")).not.toContain("shell_environment_policy.exclude");
   });
 });
 
