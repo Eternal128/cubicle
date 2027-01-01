@@ -19,10 +19,16 @@ export function nodeVersionOk(version: string): boolean {
   return major > MIN_NODE[0] || (major === MIN_NODE[0] && minor >= MIN_NODE[1]);
 }
 
-const runReal: Run = async (cmd, args, cwd) => {
-  const { stdout, stderr } = await promisify(execFile)(cmd, args, { cwd, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
-  return `${stdout}${stderr}`.trim();
-};
+/** Long enough for a slow first start or a slow network, short enough that Cubicle's start doesn't look frozen. */
+const ANSWER_WITHIN_MS = 20_000;
+
+/** Runs a check's command, and ends it if it doesn't answer in time (`gh auth status` asks GitHub, which may not reply). */
+export const runWithin =
+  (ms: number): Run =>
+  async (cmd, args, cwd) => {
+    const { stdout, stderr } = await promisify(execFile)(cmd, args, { cwd, env: { ...process.env, GH_PROMPT_DISABLED: "1" }, timeout: ms, killSignal: "SIGKILL" });
+    return `${stdout}${stderr}`.trim();
+  };
 
 async function attempt(run: Run, cmd: string, args: string[], cwd: string): Promise<string | null> {
   try {
@@ -42,9 +48,19 @@ export interface CheckOptions {
   env?: Record<string, string | undefined>;
 }
 
-export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion = process.version, options: CheckOptions = {}): Promise<Check[]> {
+export async function runChecks(repoDir: string, runCommand: Run = runWithin(ANSWER_WITHIN_MS), nodeVersion = process.version, options: CheckOptions = {}): Promise<Check[]> {
   const checks: Check[] = [];
   const add = (c: Check) => checks.push(c);
+  // Commands ended for not answering: they're there, so "not found" would send you the wrong way.
+  const silent = new Set<string>();
+  const run: Run = async (cmd, args, cwd) => {
+    try {
+      return await runCommand(cmd, args, cwd);
+    } catch (error) {
+      if ((error as { killed?: boolean }).killed) silent.add(cmd);
+      throw error;
+    }
+  };
 
   add({
     name: "Node.js",
@@ -97,7 +113,7 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     add({
       name: "Claude Code",
       ok: claude !== null,
-      detail: claude ?? "not found",
+      detail: claude ?? (silent.has("claude") ? "didn't answer `claude --version`" : "not found"),
       fix: "Install Claude Code (https://claude.com/claude-code) and sign in by running `claude` once",
       command: "npm install -g @anthropic-ai/claude-code",
       required: true,
@@ -124,7 +140,7 @@ export async function runChecks(repoDir: string, run: Run = runReal, nodeVersion
     add({
       name: "GitHub CLI",
       ok: gh !== null,
-      detail: gh !== null ? "signed in" : "not installed or not signed in",
+      detail: gh !== null ? "signed in" : silent.has("gh") ? "didn't answer `gh auth status`" : "not installed or not signed in",
       fix: "Install gh (https://cli.github.com) and run `gh auth login`. Without it, Cubicle pushes branches and gives you a link to open each PR.",
       command: "gh auth login",
       required: false,

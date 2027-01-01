@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatChecks, nodeVersionOk, type Run, runChecks } from "../../src/server/doctor.js";
+import { formatChecks, nodeVersionOk, type Run, runChecks, runWithin } from "../../src/server/doctor.js";
 
 /** A fake machine: commands map to output, or throw if missing. */
 function machine(answers: Record<string, string | null>): Run {
@@ -45,6 +45,17 @@ describe("cubicle doctor", () => {
     const { text, ok } = formatChecks(checks);
     expect(ok).toBe(false);
     expect(text).toMatch(/✗ Claude Code\s+not found\n\s+→ Install Claude Code/);
+  });
+
+  it("ends a command that doesn't answer, and says so instead of 'not found'", async () => {
+    const hangs = runWithin(100)(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"], process.cwd());
+    await expect(hangs).rejects.toMatchObject({ killed: true });
+
+    const silent: Run = (cmd, args, cwd) =>
+      cmd === "claude" || cmd === "gh" ? Promise.reject(Object.assign(new Error("ended"), { killed: true })) : machine(READY)(cmd, args, cwd);
+    const { text } = formatChecks(await runChecks("/repo", silent, "v22.17.0", LINUX));
+    expect(text).toMatch(/✗ Claude Code\s+didn't answer `claude --version`/);
+    expect(text).toMatch(/! GitHub CLI\s+didn't answer `gh auth status`/);
   });
 
   it("only warns when GitHub isn't set up", async () => {
