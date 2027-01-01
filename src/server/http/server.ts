@@ -2,8 +2,9 @@
 // updates, the per-agent MCP endpoints, and the built UI as static files.
 //
 // Cubicle controls agents that can change your code, so it only listens on
-// 127.0.0.1 and refuses requests whose Host or Origin isn't this machine.
-// That blocks DNS-rebinding and cross-site requests from web pages.
+// 127.0.0.1, refuses requests whose Host isn't this machine, and takes requests
+// from a web page only when the page is its own. That blocks DNS rebinding, and
+// requests from every other page: a site, or an app on another localhost port.
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
@@ -72,13 +73,17 @@ function hostIsLocal(value: string | undefined): boolean {
   return LOCAL_HOSTS.has(host ?? "");
 }
 
-function originIsLocal(origin: string | undefined): boolean {
-  if (!origin) return true; // same-origin fetches and CLIs (Claude Code) send none
-  try {
-    return LOCAL_HOSTS.has(new URL(origin).hostname === "::1" ? "[::1]" : new URL(origin).hostname);
-  } catch {
-    return false;
-  }
+/**
+ * Is this request from the office's own page, or from no page at all (Claude
+ * Code, the bridge)? The port counts: another app on localhost, such as one an
+ * agent wrote and you're trying out, must not be able to use this API.
+ */
+function fromOwnPage(req: IncomingMessage): boolean {
+  const { host, origin } = req.headers;
+  if (origin !== undefined) return origin === `http://${host?.toLowerCase()}`;
+  // Browsers leave Origin out of a page's plain GETs, such as an image, but still say where they came from.
+  const site = req.headers["sec-fetch-site"];
+  return site === undefined || site === "same-origin" || site === "none";
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -218,11 +223,14 @@ export function createHttpServer(deps: HttpDeps): Server {
         const body = parse(sendMessageBody, await readJson(req));
         if (body.branch && body.to) return send(res, 400, { error: "A ticket goes to the lead: leave out `to` when you give a branch." });
         if (body.branch && body.mode === "ask") return send(res, 400, { error: 'A ticket is always built: leave out `mode: "ask"` when you give a branch.' });
-        if (!store.running) orchestrator.start();
+        // The team starts only once the message is sure to go through: a refused one mustn't start a stopped team.
         if (body.branch) {
           const ticket = await tools.startTicket(body.text, body.branch);
+          if (!store.running) orchestrator.start();
           return send(res, 200, { ok: true, ticketId: ticket.id });
         }
+        if (body.to !== undefined && !store.agent(body.to)) throw new HttpError(404, `No agent ${body.to}.`);
+        if (!store.running) orchestrator.start();
         tools.humanMessage(body.text, body.to, body.mode);
         send(res, 200, { ok: true });
       },
@@ -274,6 +282,7 @@ export function createHttpServer(deps: HttpDeps): Server {
       method: "POST",
       pattern: /^\/api\/agents\/([\w-]+)\/nudge$/,
       handle: (_req, res, [id]) => {
+        if (!store.agent(id!)) throw new HttpError(404, `No agent ${id}.`);
         if (!store.running) orchestrator.start();
         tools.nudge(id!);
         send(res, 200, { ok: true });
@@ -330,9 +339,11 @@ export function createHttpServer(deps: HttpDeps): Server {
     void (async () => {
       try {
         if (!hostIsLocal(req.headers.host)) throw new HttpError(403, "Cubicle only accepts requests to localhost");
-        if (!originIsLocal(req.headers.origin)) throw new HttpError(403, "Cross-origin requests aren't allowed");
-
         const url = new URL(req.url ?? "/", "http://localhost");
+        // A link from another page may open the office itself, just not use its API.
+        const api = url.pathname.startsWith("/api/") || url.pathname.startsWith("/mcp/");
+        if ((api || req.headers.origin !== undefined) && !fromOwnPage(req)) throw new HttpError(403, "Cubicle only accepts requests from its own page");
+
         let pathMatched = false;
         for (const route of routes) {
           const match = route.pattern.exec(url.pathname);
@@ -343,7 +354,7 @@ export function createHttpServer(deps: HttpDeps): Server {
           return;
         }
         if (pathMatched) throw new HttpError(405, "Method not allowed");
-        if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/mcp/")) throw new HttpError(404, "Not found");
+        if (api) throw new HttpError(404, "Not found");
         serveStatic(res, deps.webRoot, url.pathname);
       } catch (error) {
         if (res.headersSent) return res.end();
@@ -382,7 +393,13 @@ function serveStatic(res: ServerResponse, webRoot: string | null, pathname: stri
     return;
   }
   const root = resolve(webRoot);
-  let file = normalize(join(root, decodeURIComponent(pathname)));
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    throw new HttpError(400, "That address isn't a valid URL");
+  }
+  let file = normalize(join(root, path));
   if (!file.startsWith(root)) throw new HttpError(403, "Forbidden");
   if (!existsSync(file) || statSync(file).isDirectory()) file = join(root, "index.html"); // SPA fallback
   const immutable = file.includes(`${join(root, "assets")}`);

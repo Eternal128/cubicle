@@ -43,6 +43,7 @@ describe.skipIf(process.platform === "win32")("closing Cubicle while an agent wo
     first.tools.humanMessage("Plan something");
     await vi.waitFor(() => expect(first.store.lead().status).toBe("working"), { timeout: 5000, interval: 20 });
     const token = first.mcpToken("lead");
+    const idle = first.mcpToken("ada");
     await first.close({ keepAgents: true });
 
     // The secret survives, so the agent can still reach its tools after the restart.
@@ -54,6 +55,10 @@ describe.skipIf(process.platform === "win32")("closing Cubicle while an agent wo
     expect(second.resumed).toEqual(["Dr. Deadline"]);
     expect(second.store.snapshot().resumed?.names).toEqual(["Dr. Deadline"]);
     expect(second.mcpToken("lead")).toBe(token);
+    // Ada wasn't in a turn: her old secret stops working, here and on disk.
+    const asAda = await fetch(`${second.url}/mcp/ada`, { method: "POST", headers: { authorization: `Bearer ${idle}` }, body: "{}" });
+    expect(asAda.status).toBe(401);
+    expect(readFileSync(secrets, "utf8")).not.toContain(idle);
     await second.orchestrator.whenIdle();
     const lead = second.store.lead();
     expect(lead.turns).toBe(1);
@@ -65,6 +70,7 @@ describe.skipIf(process.platform === "win32")("closing Cubicle while an agent wo
     // Read to the end: a third start has nothing to pick up.
     const third = await open(dir);
     expect(third.resumed).toEqual([]);
+    expect(third.mcpToken("lead")).not.toBe(token); // the turn is over, so its secret is too
     await third.close();
   });
 
