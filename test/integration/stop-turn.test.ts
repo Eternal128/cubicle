@@ -83,6 +83,19 @@ function startRunner(spec: Record<string, unknown>, files: Record<string, string
   return { run, runner, ended: new Promise((resolve) => runner.on("exit", resolve)) };
 }
 
+describe.skipIf(process.platform === "win32")("stopping a Claude Code turn", () => {
+  it("stops a turn whose runner isn't up yet: Claude Code never starts", async () => {
+    const command = fakeCli(`writeFileSync("started", String(process.pid)); process.stdin.resume(); setTimeout(() => process.exit(), 8000);`);
+    const runtime = new ClaudeCodeRuntime({ runsDir: join(dir, "runs"), command, flags });
+    const controller = new AbortController();
+    const events = collect(runtime.runTurn(request(controller.signal)));
+    controller.abort(); // the runner was spawned a moment ago: it has written no pid
+    // Ends when the runner has: on its own only if it found the stop.
+    expect(await events).toContainEqual({ type: "error", message: "Stopped" });
+    expect(existsSync(join(dir, "started"))).toBe(false);
+  }, 20_000);
+
+});
 
 describe.skipIf(process.platform === "win32")("a run left behind by a crash or a reboot", () => {
   it("neither follows nor kills another program that now has the runner's pid", async () => {

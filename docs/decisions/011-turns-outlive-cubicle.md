@@ -14,6 +14,7 @@ Each turn runs in a small detached **runner** (`runtime/runner.ts`), started in 
 | `out.jsonl` | runner | Claude Code's stream-json output |
 | `in.jsonl` | Cubicle | Messages for the agent mid-turn ([ADR 010](010-live-messages.md)) |
 | `closed`, `exit.json` | runner | Input closed; how it ended, and any message that arrived too late |
+| `stop` | Cubicle | The turn was stopped. For a runner too new to have a pid to signal; it checks before it starts Claude Code |
 | `cursor`, `consumed` | Cubicle | How far it has read; read to the end |
 
 Cubicle follows `out.jsonl`. On close it stops reading without stopping the runner. On start it finds runs not read to the end, and follows each from its cursor. The line it was handling when it closed is read again rather than lost. Pause, restart and Stop team kill the runner's process group, and mark the run as read. Before following or signalling a pid an earlier run left behind, Cubicle checks that the process is really that run's runner (its command line names the run folder): after a reboot the number can belong to another program.

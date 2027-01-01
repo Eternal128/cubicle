@@ -513,6 +513,8 @@ export class ClaudeCodeRuntime implements AgentRuntime {
     // exiting, so a quick restart never picks it back up.
     const onAbort = () => {
       writeFileSync(join(dir, "consumed"), "");
+      // Before looking for the pid: a runner that isn't up yet has none to signal, and finds this file instead.
+      writeFileSync(join(dir, "stop"), "");
       this.stopRun(dir);
     };
     signal.addEventListener("abort", onAbort, { once: true });
