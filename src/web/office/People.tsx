@@ -13,6 +13,7 @@ import type { TeamState } from "../../shared/types.js";
 import type { Facing } from "./pixel/person.js";
 import { LoungeTag, NameTag, PixelPerson, type Pose } from "./pixel/PixelPerson.js";
 import { type Errand, errandsBetween, homeFor, type Place, resolve, samePlace } from "./choreography.js";
+import { prefersReducedMotion } from "../ui/motion.js";
 import { latestLine } from "./dialog.js";
 import { length, type Places, type Point, pointAt, route, type Spot } from "./paths.js";
 import { EMPTY_SCENE, onGrid, type Placed, sameScene, type Scene, sceneOf, translate } from "./scene.js";
@@ -37,10 +38,6 @@ interface Walker {
 interface Drawn {
   x: number;
   y: number;
-}
-
-function prefersReducedMotion(): boolean {
-  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
 export const People = memo(function People({

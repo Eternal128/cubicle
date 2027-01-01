@@ -8,6 +8,7 @@ import arrowLeft from "@phosphor-icons/core/regular/arrow-left.svg?raw";
 import arrowRight from "@phosphor-icons/core/regular/arrow-right.svg?raw";
 import arrowSquareOut from "@phosphor-icons/core/regular/arrow-square-out.svg?raw";
 import { SvgIcon } from "../ui/Icon.js";
+import { prefersReducedMotion } from "../ui/motion.js";
 import { REPO_URL, type Route, routeHref } from "../ui/site.js";
 import type { Block, Inline } from "./markdown.js";
 import { formatDate, type Post, readIndex, readPost, resolveLink, sortPosts } from "./posts.js";
@@ -138,7 +139,7 @@ function PostPage({ post, headingRef }: { post: Post; headingRef: HeadingRef }) 
                         // The hash holds the page, so jump to the section by hand.
                         e.preventDefault();
                         const target = document.getElementById(s.id);
-                        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+                        target?.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
                         target?.focus({ preventScroll: true });
                       }}
                     >
